@@ -131,15 +131,15 @@ final class AlertsLinkView: AlertsSurfaceView {
 enum NotificationGlyph {
     static let size: CGFloat = 24
 
-    static func symbolName(_ kind: NotificationKind) -> String {
+    static func icon(_ kind: NotificationKind) -> KeelIcon {
         switch kind {
-        case .fill: return "checkmark"
-        case .order: return "list.bullet"
-        case .reject: return "xmark.octagon"
-        case .priceAlert: return "bell"
-        case .optionRisk: return "exclamationmark.triangle"
-        case .connection: return "wifi.slash"
-        case .system: return "arrow.clockwise"
+        case .fill: .check
+        case .order: .list
+        case .reject: .error
+        case .priceAlert: .bell
+        case .optionRisk: .warning
+        case .connection: .wifiOff
+        case .system: .refresh
         }
     }
 
@@ -158,45 +158,7 @@ enum NotificationGlyph {
     static func draw(_ kind: NotificationKind, in rect: CGRect, theme: KeelTheme) {
         let ground = kind == .reject ? theme.dangerSoft : theme.controlSubtleFill
         KeelDrawing.fillRoundedRect(rect, radius: rect.width * 0.5, color: ground)
-        let box = rect.insetBy(dx: 5.5, dy: 5.5), color = ink(kind, theme: theme)
-        if kind == .connection {
-            drawNoConnection(in: box, color: color)
-        } else {
-            KeelDrawing.drawSymbol(named: symbolName(kind), in: box, pointSize: pointSize(kind), weight: .regular, color: color)
-        }
-    }
-
-    /// The tick and the bell of Apple are larger in their box than the other signs.
-    private static func pointSize(_ kind: NotificationKind) -> CGFloat {
-        switch kind {
-        case .fill: 9
-        case .priceAlert: 10
-        default: 11
-        }
-    }
-
-    /// Three thin waves with a line through them (`k-wifi-off`): the arcs of Apple's sign run together at this size.
-    @MainActor
-    private static func drawNoConnection(in rect: CGRect, color: NSColor) {
-        let unit = rect.width / 20
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * unit, y: rect.minY + y * unit) }
-        let sign = NSBezierPath()
-        for (radius, from, to) in [(8.5, 216, 240), (8.5, 256, 324), (4.75, 216, 253), (4.75, 293, 324)] as [(CGFloat, CGFloat, CGFloat)] {
-            for step in 0...8 {
-                let angle = (from + (to - from) * CGFloat(step) / 8) * .pi / 180
-                let place = point(10 + radius * cos(angle), 16.25 + radius * sin(angle))
-                if step == 0 { sign.move(to: place) } else { sign.line(to: place) }
-            }
-        }
-        sign.move(to: point(3.25, 3.25))
-        sign.line(to: point(16.75, 16.75))
-        sign.lineWidth = 1.5 * unit
-        sign.lineCapStyle = .round
-        sign.lineJoinStyle = .round
-        color.setStroke()
-        sign.stroke()
-        color.setFill()
-        NSBezierPath(ovalIn: CGRect(origin: point(8.75, 15), size: CGSize(width: 2.5 * unit, height: 2.5 * unit))).fill()
+        KeelDrawing.drawIcon(icon(kind), box: 13, in: rect, color: ink(kind, theme: theme))
     }
 }
 
@@ -252,7 +214,7 @@ final class NotificationRowView: AlertsSurfaceView {
         self.row = row
         self.isOnGlass = isOnGlass
         timeLink = AlertsLinkView(size: 11, theme: theme)
-        dismissButton = KeelIconButton(symbolName: "xmark", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        dismissButton = KeelIconButton(icon: .xmark, accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
         super.init(theme: theme)
         addSubview(timeLink)
         addSubview(dismissButton)
@@ -339,11 +301,13 @@ final class NotificationRowView: AlertsSurfaceView {
     // MARK: Layout and Drawing
 
     private static let textEdge: CGFloat = 8 + NotificationGlyph.size + 9
+    /// The words keep the room they always had; the button is a little larger and stands over the middle of it.
+    private static let dismissRoom: CGFloat = 20
 
     /// A long title takes a second line. The room for the button that dismisses is always kept, so that nothing moves under
     /// the pointer.
     private func titleLines(forWidth width: CGFloat) -> [String] {
-        let room = width - 6 - dismissButton.intrinsicContentSize.width - 9 - Self.textEdge
+        let room = width - 6 - Self.dismissRoom - 9 - Self.textEdge
         return KeelTypography.inTwoLines(row.title, font: titleFont, width: room)
     }
 
@@ -360,8 +324,7 @@ final class NotificationRowView: AlertsSurfaceView {
         let textTop = ((bounds.height - textHeight) * 0.5).rounded()
         let linkSize = timeLink.intrinsicContentSize
         place(timeLink, x: Self.textEdge, y: textTop + textHeight - 14 - 3, width: linkSize.width, height: 20)
-        let side = dismissButton.intrinsicContentSize
-        place(dismissButton, x: bounds.width - 6 - side.width, midY: bounds.midY)
+        place(dismissButton, x: bounds.width - 6 - Self.dismissRoom * 0.5 - dismissButton.sizeStyle.dimension * 0.5, midY: bounds.midY)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -386,7 +349,7 @@ final class NotificationRowView: AlertsSurfaceView {
         NotificationGlyph.draw(row.kind, in: glyph, theme: theme)
 
         let hasTrailing = row.isUnread || !dismissButton.isHidden
-        let trailing: CGFloat = dismissButton.isHidden ? (row.isUnread ? 8 : 0) : dismissButton.intrinsicContentSize.width
+        let trailing: CGFloat = dismissButton.isHidden ? (row.isUnread ? 8 : 0) : Self.dismissRoom
         let textRight = bounds.width - 6 - trailing - (hasTrailing ? 9 : 0)
         let textTop = ((bounds.height - textHeight) * 0.5).rounded()
         let secondLine = textTop + textHeight - 14

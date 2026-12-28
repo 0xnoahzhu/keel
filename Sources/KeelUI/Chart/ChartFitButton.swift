@@ -358,7 +358,7 @@ final class ChartOverlayGlassButton: KeelFlippedView, KeelThemeable {
                 alignment: .center
             )
         } else {
-            KeelDrawing.drawCross(in: rect, radius: 3.2, lineWidth: 1.3, color: theme.glassInk)
+            KeelDrawing.drawIcon(.xmark, box: 13, in: rect, color: theme.glassInk)
         }
     }
 

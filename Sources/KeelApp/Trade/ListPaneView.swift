@@ -178,13 +178,13 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         self.isEmbeddedInSidebar = isEmbeddedInSidebar
         self.theme = theme
         self.plusButton = KeelIconButton(
-            symbolName: "plus",
+            icon: .plus,
             accessibilityTitle: store.localizer.string("menu.item.addSymbol"),
             sizeStyle: .medium26,
             theme: theme
         )
         self.tilesButton = KeelIconButton(
-            symbolName: "square.grid.2x2",
+            icon: .grid,
             accessibilityTitle: store.localizer.string("watchlist.asTiles"),
             sizeStyle: .medium26,
             theme: theme
@@ -919,6 +919,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
                             }
                         )
                         created.cancelsAtOnce = true
+                        created.hasSmallIcon = true
                         created.onLeave = { [weak self] _ in
                             Task { @MainActor in
                                 self?.store.closeWatchlistAddSymbolField()
@@ -1636,7 +1637,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         let nameRect = CGRect(x: rect.minX + 10, y: rect.minY, width: max(0, rect.width - 32), height: rect.height)
         KeelTypography.drawSingleLine(state.displayName, in: nameRect, font: titleFont, color: state.theme.glassInk, alignment: .left)
         let chevRect = CGRect(x: nameRect.maxX + 2, y: rect.midY - 6.5, width: 13, height: 13)
-        KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1, color: state.theme.glassSecondaryInk)
+        KeelDrawing.drawIcon(.chevronDown, box: 13, in: chevRect, color: state.theme.glassSecondaryInk)
     }
 
     override public func mouseEntered(with event: NSEvent) {
@@ -2069,18 +2070,8 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    /// A thin arrow, 5.5 wide and 2.75 high in a place of 8 points.
     private func drawSortArrow(_ direction: SortDirection, in box: CGRect, color: NSColor) {
-        let arrow = NSBezierPath()
-        arrow.lineWidth = 0.9
-        arrow.lineCapStyle = .round
-        arrow.lineJoinStyle = .round
-        let rise: CGFloat = direction == .ascending ? 1.4 : -1.4
-        arrow.move(to: CGPoint(x: box.midX - 2.75, y: box.midY + rise))
-        arrow.line(to: CGPoint(x: box.midX, y: box.midY - rise))
-        arrow.line(to: CGPoint(x: box.midX + 2.75, y: box.midY + rise))
-        color.setStroke()
-        arrow.stroke()
+        KeelDrawing.drawIcon(.disclosure, box: 8, in: box, color: color, quarterTurns: direction == .ascending ? -1 : 1)
     }
 }
 
@@ -2408,6 +2399,9 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         return marks
     }
 
+    /// An icon is one point wider than its place, so that no tag behind it moves; it begins where the place begins.
+    private static func markBox(_ place: CGRect) -> CGRect { CGRect(x: place.minX, y: place.midY - 6.5, width: 13, height: 13) }
+
     private func changeInk(_ row: ListRowDisplayItem, none: NSColor) -> NSColor {
         switch row.changeTone {
         case .positive: theme.rise
@@ -2478,9 +2472,9 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                             case .held:
                                 KeelDrawing.fillRoundedRect(rect, radius: 3, color: secondaryInk)
                             case .alert:
-                                KeelDrawing.drawSymbol(named: "bell", in: rect, pointSize: 10.5, weight: .regular, color: rowSecondary)
+                                KeelDrawing.drawIcon(.bell, box: 13, in: Self.markBox(rect), color: rowSecondary)
                             case .draft:
-                                KeelDrawing.drawSymbol(named: KeelDrawing.pencilSymbolName, in: rect, pointSize: 10.5, weight: .regular, color: rowSecondary)
+                                KeelDrawing.drawIcon(.pencil, box: 13, in: Self.markBox(rect), color: rowSecondary)
                             case .halted:
                                 KeelTagView.draw(model: Self.haltedTag, in: rect, theme: theme, isOnFocusedSelectedRow: showStrongSelection)
                             case .delayed:

@@ -661,12 +661,18 @@ final class AlertNumberStepper: KeelFlippedView, KeelThemeable, KeelAccessibilit
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        if glassBody.frame != bounds { glassBody.frame = bounds }
+        placeGlass()
     }
 
     override func layout() {
         super.layout()
-        if glassBody.frame != bounds { glassBody.frame = bounds }
+        placeGlass()
+    }
+
+    /// 18 wide as in the design; the area that takes the click stays 20.
+    private func placeGlass() {
+        let seen = bounds.width > 2 ? bounds.insetBy(dx: 1, dy: 0) : bounds
+        if glassBody.frame != seen { glassBody.frame = seen }
     }
 
     private func halfRects(in rect: CGRect) -> (up: CGRect, down: CGRect) {
@@ -765,8 +771,9 @@ final class AlertNumberStepper: KeelFlippedView, KeelThemeable, KeelAccessibilit
         CGRect(x: rect.minX + inset, y: dividerY, width: max(0, rect.width - inset * 2), height: dividerH).fill()
 
         let ink = theme.glassInk
-        KeelDrawing.drawChevron(direction: .up, in: halves.up.insetBy(dx: 3, dy: 1), lineWidth: 1.35, color: ink)
-        KeelDrawing.drawChevron(direction: .down, in: halves.down.insetBy(dx: 3, dy: 1), lineWidth: 1.35, color: ink)
+        // Each arrow in the middle of a button 12 high beside the line between them (`aw-sb`).
+        KeelDrawing.drawIcon(.chevronUp, box: 10, in: CGRect(x: rect.minX, y: halves.up.maxY - 12, width: rect.width, height: 12), color: ink)
+        KeelDrawing.drawIcon(.chevronDown, box: 10, in: CGRect(x: rect.minX, y: halves.down.minY, width: rect.width, height: 12), color: ink)
     }
 
     override func draw(_ dirtyRect: NSRect) {

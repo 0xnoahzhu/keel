@@ -707,7 +707,7 @@ struct OneSidebarColorA187Tests {
             let toggleBody = mainCtrl.toolbarController.toolbarView.sidebarToggleGroup.glassBody
             let titleBody = listPane.titleGlassBody
             let plusButtons = descendants(of: KeelIconButton.self, in: listPane).filter { !$0.isHidden }
-            let plusButton = try #require(plusButtons.first(where: { $0.symbolName == "plus" }))
+            let plusButton = try #require(plusButtons.first(where: { $0.icon == .plus }))
             let plusBody = try #require(descendants(of: KeelGlassBody.self, in: plusButton).first)
             #expect(!toggleBody.isPlain && !descendants(of: NSGlassEffectView.self, in: toggleBody).isEmpty, "\(mode) sidebar toggle must be live glass")
             #expect(!titleBody.isPlain && !descendants(of: NSGlassEffectView.self, in: titleBody).isEmpty, "\(mode) list title must be live glass")

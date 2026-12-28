@@ -1019,7 +1019,7 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
             }
 
             let iconBox = CGRect(x: rRect.minX + 9, y: rRect.midY - 10, width: 20, height: 20)
-            SettingsPaneIcons.draw(pane.id, in: iconBox, color: theme.accent)
+            KeelDrawing.drawIcon(pane.id.icon, box: 20, in: iconBox, color: theme.accent)
 
             let textRect = CGRect(x: iconBox.maxX + 7.5, y: rRect.minY, width: max(0, rRect.maxX - 8 - (iconBox.maxX + 7.5)), height: rRect.height)
             KeelTypography.drawSingleLine(

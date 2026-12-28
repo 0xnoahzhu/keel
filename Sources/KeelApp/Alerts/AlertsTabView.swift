@@ -95,6 +95,7 @@ final class AlertsTabView: AlertsSurfaceView {
         alertsTitle = AlertsTextView(size: 11, lineHeight: 14, weight: .semibold, ink: .mutedOnGlass, theme: theme)
         alertsBadge = KeelBadgeView(style: .neutralCount(""), theme: theme)
         symbolChip = KeelChip(title: "", isSelected: false, theme: theme)
+        symbolChip.crossSize = 10
         addButton = KeelButton(title: "", role: .standard, size: .small, theme: theme)
         addButton.titleSize = 12
         alertsEmptyLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .mutedOnGlass, wraps: true, theme: theme)
@@ -1017,9 +1018,9 @@ final class AlertListRowView: AlertsTabRowView {
         noteLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .onGlass, wraps: true, theme: theme)
         noteLabel.strength = 0.85
         stateLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .mutedOnGlass, wraps: true, theme: theme)
-        editButton = KeelIconButton(symbolName: KeelDrawing.pencilSymbolName, accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        editButton = KeelIconButton(icon: .pencil, accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
         onSwitch = KeelSwitch(theme: theme)
-        deleteButton = KeelIconButton(symbolName: "trash", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        deleteButton = KeelIconButton(icon: .trash, accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
         deleteButton.isDestructive = true
         levelField = KeelTextField(size: .small, alignment: .right, theme: theme)
         levelField.usesFiguresFont = true
@@ -1127,9 +1128,14 @@ final class AlertListRowView: AlertsTabRowView {
         }
     }
 
+    /// A round button stands over the middle of a room of 20, so that the sentence keeps its width and its lines.
+    private static func room(of control: NSView) -> CGFloat {
+        control is KeelIconButton ? KeelMetrics.minClickableSize : control.intrinsicContentSize.width
+    }
+
     private func arrange(width: CGFloat, place: (NSView, CGRect) -> Void) -> CGFloat {
         let controls: [NSView] = [editButton, onSwitch, deleteButton]
-        let controlsWidth = controls.map(\.intrinsicContentSize.width).reduce(0, +) + Self.gap * CGFloat(controls.count)
+        let controlsWidth = controls.map(Self.room(of:)).reduce(0, +) + Self.gap * CGFloat(controls.count)
         let textWidth = max(40, width - 6 - controlsWidth - Self.textEdge)
 
         let sentenceHeight = sentenceLabel.height(forWidth: textWidth)
@@ -1174,9 +1180,9 @@ final class AlertListRowView: AlertsTabRowView {
         let middle = (height - extraHeight) * 0.5
         x = width - 6
         for control in controls.reversed() {
-            let size = control.intrinsicContentSize
-            x -= size.width
-            place(control, CGRect(x: x, y: (middle - size.height * 0.5).rounded(), width: size.width, height: size.height))
+            let size = control.intrinsicContentSize, room = Self.room(of: control)
+            x -= room
+            place(control, CGRect(x: x - (size.width - room) * 0.5, y: (middle - size.height * 0.5).rounded(), width: size.width, height: size.height))
             x -= Self.gap
         }
         bellMiddle = middle
@@ -1190,9 +1196,7 @@ final class AlertListRowView: AlertsTabRowView {
         let circle = CGRect(x: 8, y: bellMiddle - Self.bellSize * 0.5, width: Self.bellSize, height: Self.bellSize)
         let isRed = row?.freeLine != nil
         KeelDrawing.fillRoundedRect(circle, radius: Self.bellSize * 0.5, color: isRed ? theme.dangerSoft : theme.warningFill.withAlphaComponent(0.16))
-        KeelDrawing.drawSymbol(
-            named: "bell", in: circle.insetBy(dx: 5, dy: 5), pointSize: 11.5, color: isRed ? theme.dangerFill : theme.warningFill
-        )
+        KeelDrawing.drawIcon(.bell, box: 12, in: circle, color: isRed ? theme.dangerFill : theme.warningFill)
     }
 }
 

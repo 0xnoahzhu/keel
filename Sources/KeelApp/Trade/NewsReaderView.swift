@@ -56,7 +56,7 @@ public final class NewsReaderView: KeelGroundView, KeelThemeable {
         self.theme = theme
         self.providerButton = KeelPullDownButton(title: "", style: .plain, size: .small, theme: theme)
         self.list = PageRowList(accessibilityLabel: localizer.string("detail.tab.news"), theme: theme)
-        self.backButton = KeelButton(title: "", leadingSymbolName: "chevron.left", size: .small, theme: theme)
+        self.backButton = KeelButton(title: "", leadingIcon: .chevronLeft, size: .small, theme: theme)
         self.unreadLink = PageLinkView(title: "", theme: theme)
         self.replayLink = PageLinkView(title: "", theme: theme)
         self.articleView = NewsArticleTextView(theme: theme)

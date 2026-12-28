@@ -683,7 +683,6 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
                     PeekThemePalette.drawIcon(
                         named: icon,
                         in: CGRect(x: leadX, y: topY + 2.5, width: 12.0, height: 12.0),
-                        pointSize: 10.5,
                         color: iconColor
                     )
                     leadX += 16.0

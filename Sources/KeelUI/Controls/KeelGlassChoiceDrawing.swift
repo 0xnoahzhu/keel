@@ -261,7 +261,7 @@ extension KeelDrawing {
             case .off:
                 break
             case .on:
-                drawCheckmark(in: rect, lineWidth: 1.7, color: theme.onTint)
+                drawIcon(.tick, box: 12, in: rect, color: theme.onTint)
             case .mixed:
                 let dash = CGRect(x: rect.midX - 4, y: rect.midY - 0.9, width: 8, height: 1.8)
                 fillRoundedRect(dash, radius: 0.9, color: theme.onTint)

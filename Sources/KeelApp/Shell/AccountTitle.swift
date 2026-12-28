@@ -185,9 +185,9 @@ final class AccountTitleView: KeelFlippedView, KeelThemeable {
             numberText, in: CGRect(x: Self.inset, y: 0, width: numberWidth, height: bounds.height), font: font, color: ink, alignment: .left
         )
         guard isButton else { return }
-        KeelDrawing.drawChevron(
-            direction: .down, in: CGRect(x: tagView.frame.maxX + Self.gap + 1, y: bounds.midY - 4, width: 8, height: 8),
-            lineWidth: 1.2, color: ink.withAlphaComponent(ink.alphaComponent * 0.8)
+        KeelDrawing.drawIcon(
+            .chevronDown, box: 10, in: CGRect(x: tagView.frame.maxX + Self.gap + 1, y: bounds.midY - 4, width: 8, height: 8),
+            color: ink.withAlphaComponent(ink.alphaComponent * 0.8)
         )
         if window?.firstResponder === self { KeelDrawing.drawFocusRing(bounds, radius: 6, color: theme.focusRing) }
     }

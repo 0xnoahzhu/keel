@@ -2248,20 +2248,13 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
                 let starBg = state.isStarPressed ? state.theme.glassPress : state.theme.glassHover
                 KeelDrawing.fillRoundedRect(state.starRect, radius: starRadius, color: starBg)
             }
-            let starSymbol = state.isPinned ? "star.fill" : "star"
             let starColor: NSColor
             if state.isPinned {
                 starColor = state.theme.warningFill
             } else {
                 starColor = state.theme.glassInk.withAlphaComponent(state.isStarHovered ? 1 : 0.6)
             }
-            KeelDrawing.drawSymbol(
-                named: starSymbol,
-                in: state.starRect.insetBy(dx: 3.5, dy: 3.5),
-                pointSize: 11,
-                weight: .regular,
-                color: starColor
-            )
+            KeelDrawing.drawIcon(state.isPinned ? .starFill : .star, box: 13, in: state.starRect, color: starColor)
         } else {
             let labelRect = CGRect(x: 8, y: 0, width: max(0, rect.width - 16), height: rect.height)
             KeelTypography.drawSingleLine(state.shortLabel, in: labelRect, font: pillFont, color: fg, alignment: .center)
@@ -2633,13 +2626,7 @@ private final class ChartRangePopoverCardView: KeelFlippedView, KeelThemeable, K
                 alignment: .left
             )
             if item.isSelected {
-                KeelDrawing.drawSymbol(
-                    named: "checkmark",
-                    in: CGRect(x: rect.maxX - 24, y: rect.minY + 6, width: 14, height: 14),
-                    pointSize: 11,
-                    weight: .semibold,
-                    color: titleColor
-                )
+                KeelDrawing.drawIcon(.check, box: 13, in: CGRect(x: rect.maxX - 24, y: rect.minY + 6, width: 14, height: 14), color: titleColor)
             }
         }
     }

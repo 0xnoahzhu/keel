@@ -452,14 +452,9 @@ struct TileRow {
         leadingX += diameter + gap
     }
 
-    mutating func symbol(_ name: String, size: CGFloat, pointSize: CGFloat? = nil, color: NSColor, gap: CGFloat = 6) {
+    mutating func icon(_ icon: KeelIcon, size: CGFloat, color: NSColor, gap: CGFloat = 6) {
         let rect = fromLeading(leadingX, width: size)
-        KeelDrawing.drawSymbol(
-            named: name,
-            in: CGRect(x: rect.minX, y: rect.midY - size * 0.5, width: size, height: size),
-            pointSize: pointSize ?? size,
-            color: color
-        )
+        KeelDrawing.drawIcon(icon, box: size, in: rect, color: color)
         leadingX += size + gap
     }
 

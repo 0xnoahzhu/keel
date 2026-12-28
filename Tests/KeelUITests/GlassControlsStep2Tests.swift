@@ -295,7 +295,7 @@ struct GlassControlsStep2Tests {
         let btnBody = try #require(glassBodies(in: btn).first)
         btn.frame = CGRect(origin: CGPoint(x: 120, y: 20), size: btn.intrinsicContentSize)
 
-        let icon = KeelIconButton(symbolName: "eye", accessibilityTitle: "Quick Look", sizeStyle: .compact20, isBordered: true, theme: .default) {
+        let icon = KeelIconButton(icon: .eye, accessibilityTitle: "Quick Look", sizeStyle: .compact20, isBordered: true, theme: .default) {
             fired.append("icon")
         }
         let iconBody = try #require(glassBodies(in: icon).first)

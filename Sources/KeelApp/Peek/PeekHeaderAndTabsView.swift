@@ -161,15 +161,10 @@ internal enum PeekThemePalette {
         ctx.restoreGState()
     }
 
-    static func drawIcon(
-        named rawName: String,
-        in rect: CGRect,
-        pointSize: CGFloat = 12,
-        color: NSColor
-    ) {
-        if !PeekIcons.draw(rawName, in: rect, size: min(rect.width, rect.height), color: color) {
-            KeelDrawing.drawSymbol(named: rawName, in: rect, pointSize: pointSize, color: color)
-        }
+    /// The icon that the preview was given by name, as large as its place.
+    static func drawIcon(named name: String, in rect: CGRect, color: NSColor) {
+        guard let icon = KeelIcon.named(name) else { return }
+        KeelDrawing.drawIcon(icon, box: min(rect.width, rect.height), in: rect, color: color)
     }
 }
 
@@ -1116,7 +1111,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         PeekThemePalette.drawIcon(
             named: titleBar.glyphName,
             in: glyphRect.insetBy(dx: 4.5, dy: 4.5),
-            pointSize: 11.5,
             color: glyphColors.foreground
         )
 
@@ -1252,7 +1246,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             }
             KeelTypography.drawSingleLine(place.sentence, in: place.sentenceRect, font: place.sentenceFont, color: theme.muted)
             KeelTypography.drawSingleLine(cost.headText, in: place.textRect, font: place.costFont, color: theme.text)
-            KeelDrawing.drawChevron(direction: .right, in: place.chevronRect, lineWidth: 1, color: theme.muted)
+            KeelDrawing.drawIcon(.chevronRight, box: 11, in: place.chevronRect, color: theme.muted)
             return
         }
         let sayFont = PeekFittingText.font(for: head.sentence, size: 13, smallest: 11, width: leftColWidth)

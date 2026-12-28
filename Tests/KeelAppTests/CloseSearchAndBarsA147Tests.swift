@@ -558,7 +558,7 @@ struct CloseSearchAndBarsA147Tests {
 
             // 4. Sidebar "+" add symbol field ("Add to …" -> now KeelSearchField on glass, height 30, non-interactive; Esc & leaving work)
             let listPane = user.controller.sidebarViewController.listPaneView
-            let plusBtn = try #require(findViews(of: KeelIconButton.self, in: listPane).first { $0.symbolName == "plus" })
+            let plusBtn = try #require(findViews(of: KeelIconButton.self, in: listPane).first { $0.icon == .plus })
             try await user.click(.view(plusBtn))
             #expect(await user.waits { !findViews(of: KeelSearchField.self, in: listPane).isEmpty })
             let addSearch = try #require(findViews(of: KeelSearchField.self, in: listPane).first)

@@ -51,7 +51,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     public var onMakeCard: (() -> Void)? {
         didSet { needsLayout = true }
     }
-    let makeCardButton = KeelIconButton(symbolName: KeelDrawing.cardSymbolName, accessibilityTitle: "", sizeStyle: .compact20)
+    let makeCardButton = KeelIconButton(icon: .card, accessibilityTitle: "", sizeStyle: .regular24)
     private var isPointerOnDayResult = false {
         didSet { if isPointerOnDayResult != oldValue { showMakeCardButton() } }
     }
@@ -575,12 +575,13 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             let boxH = Self.figureBoxHeight(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize, isSingleRow: isSingleRow)
             let figY = KeelTypography.boxMinY(forBaseline: row.figureBaselineY, boxHeight: boxH, font: font)
             let figureW = Self.measureFigure(tile.formattedValue, isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
-            let x = day.minX + Self.padding(isLeading: isLeading).left + figureW + 6
+            let x = day.minX + Self.padding(isLeading: isLeading).left + figureW + 4
+            let side = makeCardButton.sizeStyle.dimension
             makeCardButton.frame = CGRect(
-                x: min(x, day.maxX - 20),
-                y: (figY + (boxH - 20) * 0.5).rounded(),
-                width: 20,
-                height: 20
+                x: min(x, day.maxX - side),
+                y: (figY + (boxH - side) * 0.5).rounded(),
+                width: side,
+                height: side
             )
         }
         showMakeCardButton()

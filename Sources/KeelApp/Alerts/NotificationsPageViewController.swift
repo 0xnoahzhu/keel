@@ -116,13 +116,13 @@ final class NotificationsPageView: AlertsSurfaceView {
         countLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .muted, theme: theme)
         markAllButton = KeelButton(title: "", size: .small, theme: theme)
         markAllIconButton = KeelIconButton(
-            symbolName: "envelope.open",
+            icon: .envelopeOpen,
             accessibilityTitle: "",
             sizeStyle: .regular24,
+            iconBox: 16,
             isBordered: true,
             theme: theme
         )
-        markAllIconButton.symbolPointSize = 11.5
         markAllIconButton.isHidden = true
         replayBox = NotificationQuoteView(style: .guidance, theme: theme)
         list = NotificationListView(metrics: .page, clock: coordinator.store.clock, theme: theme)

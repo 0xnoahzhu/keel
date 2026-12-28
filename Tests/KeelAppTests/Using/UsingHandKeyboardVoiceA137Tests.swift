@@ -135,7 +135,7 @@ struct UsingHandKeyboardVoiceA137Tests {
             let notice = Notice(
                 id: "a137-notice",
                 tone: .info,
-                symbolName: "checkmark.circle.fill",
+                symbolName: "check",
                 title: "Order sent",
                 text: "Buy 10 AAPL",
                 goal: .nothing
@@ -515,7 +515,7 @@ struct UsingHandKeyboardVoiceA137Tests {
             let btnReg = KeelButton(title: "Cancel", role: .standard, size: .small, theme: .default, glass: .regular)
             btnReg.frame = CGRect(origin: CGPoint(x: 110, y: 20), size: btnReg.intrinsicContentSize)
 
-            let iconBtn = KeelIconButton(symbolName: "eye", accessibilityTitle: "Quick Look", sizeStyle: .compact20, theme: .default, glass: .regular)
+            let iconBtn = KeelIconButton(icon: .eye, accessibilityTitle: "Quick Look", sizeStyle: .compact20, theme: .default, glass: .regular)
             iconBtn.frame = CGRect(origin: CGPoint(x: 196, y: 20), size: iconBtn.intrinsicContentSize)
 
             let tabs = KeelTabBar(
@@ -575,7 +575,7 @@ struct UsingHandKeyboardVoiceA137Tests {
             addBtn.frame = CGRect(origin: CGPoint(x: 260, y: 206), size: addBtn.intrinsicContentSize)
 
             let capsule = KeelGlassCapsuleGroup(
-                items: [KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Notifications")],
+                items: [KeelGlassCapsuleItem(id: "bell", icon: .bell, accessibilityLabel: "Notifications")],
                 theme: .default
             )
             capsule.frame = CGRect(origin: CGPoint(x: 260, y: 254), size: capsule.intrinsicContentSize)

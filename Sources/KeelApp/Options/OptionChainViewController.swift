@@ -134,7 +134,6 @@ public final class OptionChainViewController: NSViewController {
             theme: theme
         )
         self.indexEmptyStateView = KeelEmptyStateView(
-            symbolName: nil,
             title: loc.string("options.ui.noOptionChain"),
             subtitle: "",
             actionTitle: nil,

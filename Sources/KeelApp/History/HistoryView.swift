@@ -95,6 +95,7 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         firstDayGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, theme: theme)
         lastDayGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, theme: theme)
         search = KeelSearchField(theme: theme)
+        search.hasSmallIcon = true
         periodButton = KeelPopUpButton(options: [], size: .largeCapsule, theme: theme)
         accountButton = KeelPopUpButton(options: [], size: .largeCapsule, theme: theme)
         markChip = HistoryMarkChip(theme: theme)
@@ -520,9 +521,8 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         case .trades:
             let small = KeelTypography.font(.callout, tabularDigits: false)
             if let accountLine {
-                KeelDrawing.drawSymbol(
-                    named: "info.circle", in: CGRect(x: accountLineRect.minX - 20, y: accountLineRect.minY, width: 14, height: 15), pointSize: 12,
-                    color: theme.muted
+                KeelDrawing.drawIcon(
+                    .info, box: 13, in: CGRect(x: accountLineRect.minX - 20, y: accountLineRect.minY, width: 14, height: 15), color: theme.muted
                 )
                 KeelTypography.drawWrapped(accountLine, in: accountLineRect, style: .callout, color: theme.muted)
             }
@@ -794,7 +794,7 @@ final class HistoryMarkChipCloseButton: KeelFlippedView, KeelThemeable {
             let fill = (isPressed && isHovered) ? theme.glassPress : theme.glassHover
             KeelDrawing.fillRoundedRect(bounds, radius: radius, color: fill)
         }
-        KeelDrawing.drawCross(in: bounds.insetBy(dx: 5, dy: 5), radius: 3.1, lineWidth: 1.1, color: theme.glassInk)
+        KeelDrawing.drawIcon(.xmark, box: 13, in: bounds, color: theme.glassInk)
         if window?.firstResponder === self {
             KeelDrawing.drawFocusRing(bounds, radius: radius, color: theme.focusRing)
         }

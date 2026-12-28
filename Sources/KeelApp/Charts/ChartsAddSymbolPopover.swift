@@ -266,7 +266,7 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
                 width: 13,
                 height: 13
             )
-            KeelDrawing.drawSymbol(named: "checkmark", in: mark, pointSize: 11, color: ink)
+            KeelDrawing.drawIcon(.check, box: 13, in: mark, color: ink)
             row.skipTrailing(13 + 8)
         }
         row.trailing(item.kindLabel, font: KeelTypography.font(.callout, tabularDigits: false), color: quietInk, gap: 8)

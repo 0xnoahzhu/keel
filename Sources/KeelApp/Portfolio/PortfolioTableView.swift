@@ -3968,9 +3968,9 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
                 var textRect = CGRect(x: cellRect.minX + 5, y: cellRect.minY, width: max(0, cellRect.width - 9), height: cellRect.height)
                 if let dir = tr.sortDirection {
                     textRect = Self.nameRect(inSortedHead: cellRect)
-                    KeelDrawing.drawChevron(
-                        direction: dir == .ascending ? .up : .down,
-                        in: CGRect(x: cellRect.maxX - 15, y: cellRect.midY - 6, width: 12, height: 12), lineWidth: 1, color: fg
+                    KeelDrawing.drawIcon(
+                        .pullDownArrow, box: 12, in: CGRect(x: cellRect.maxX - 15, y: cellRect.midY - 6, width: 12, height: 12), color: fg,
+                        quarterTurns: dir == .ascending ? 2 : 0
                     )
                 }
 
@@ -4742,7 +4742,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         enum Style: Equatable {
             case overlayButton(
                 title: String?,
-                symbolName: String?,
+                sign: PortfolioRowButtonSign?,
                 isDestructive: Bool,
                 isOnSelectedRow: Bool
             )
@@ -4922,7 +4922,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                                     tooltip: action.disabledReason,
                                     style: .overlayButton(
                                         title: action.title,
-                                        symbolName: nil,
+                                        sign: nil,
                                         isDestructive: action.isDestructive,
                                         isOnSelectedRow: isFocusedSel
                                     )
@@ -4947,7 +4947,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                                     tooltip: action.disabledReason,
                                     style: .overlayButton(
                                         title: action.title,
-                                        symbolName: nil,
+                                        sign: nil,
                                         isDestructive: action.isDestructive,
                                         isOnSelectedRow: isFocusedSel
                                     )
@@ -4972,7 +4972,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                                     tooltip: action.disabledReason,
                                     style: .overlayButton(
                                         title: action.title,
-                                        symbolName: nil,
+                                        sign: nil,
                                         isDestructive: action.isDestructive,
                                         isOnSelectedRow: isFocusedSel
                                     )
@@ -5056,7 +5056,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                             tooltip: modAct.disabledReason,
                             style: .overlayButton(
                                 title: modAct.title,
-                                symbolName: nil,
+                                sign: nil,
                                 isDestructive: false,
                                 isOnSelectedRow: isFocusedSel
                             )
@@ -5073,7 +5073,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                             tooltip: canAct.disabledReason,
                             style: .overlayButton(
                                 title: canAct.title,
-                                symbolName: nil,
+                                sign: nil,
                                 isDestructive: canAct.isDestructive,
                                 isOnSelectedRow: isFocusedSel
                             )
@@ -5088,7 +5088,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                         tooltip: localizer.string("portfolio.action.showOnChart"),
                         style: .overlayButton(
                             title: nil,
-                            symbolName: "chart.xyaxis.line",
+                            sign: .icon(.chartLine),
                             isDestructive: false,
                             isOnSelectedRow: isFocusedSel
                         )
@@ -5134,7 +5134,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                             tooltip: nil,
                             style: .overlayButton(
                                 title: localizer.string("portfolio.action.clear"),
-                                symbolName: nil,
+                                sign: nil,
                                 isDestructive: false,
                                 isOnSelectedRow: isFocusedSel
                             )
@@ -5150,7 +5150,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                             tooltip: localizer.string("portfolio.action.replayThisMoment"),
                             style: .overlayButton(
                                 title: nil,
-                                symbolName: "clock.arrow.circlepath",
+                                sign: .replay,
                                 isDestructive: false,
                                 isOnSelectedRow: isFocusedSel
                             )
@@ -5194,7 +5194,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     tooltip: nil,
                     style: .overlayButton(
                         title: localizer.string("portfolio.action.replayThisMoment"),
-                        symbolName: nil,
+                        sign: nil,
                         isDestructive: false,
                         isOnSelectedRow: isFocusedSel
                     )
@@ -5233,7 +5233,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     tooltip: nil,
                     style: .overlayButton(
                         title: localizer.string("portfolio.action.replayThisMoment"),
-                        symbolName: nil,
+                        sign: nil,
                         isDestructive: false,
                         isOnSelectedRow: isFocusedSel
                     )
@@ -5940,10 +5940,13 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                         KeelDrawing.fillRoundedRect(parts.slice.insetBy(dx: 1, dy: 4), radius: 5, color: theme.pressOverlay)
                     }
                 }
-                KeelTypography.drawSingleLine(
-                    "\u{270E} \(from) \u{2192} \(to)", in: parts.remainder.insetBy(dx: 2, dy: 0), font: font, color: color, alignment: .right
-                )
-                KeelTypography.drawSingleLine("\u{00D7}", in: parts.slice, font: font, color: color, alignment: .center)
+                // The pencil stands in front of the words, which end where they always end; in a narrow column they give way to it.
+                let change = "\(from) \u{2192} \(to)", room = parts.remainder.insetBy(dx: 2, dy: 0)
+                let start = max(room.minX, room.maxX - KeelTypography.measureSingleLine(change, font: font).width - Self.pencilRoom)
+                KeelDrawing.drawIcon(.pencil, box: 13, in: CGRect(x: start, y: room.midY - 6.5, width: 13, height: 13), color: color)
+                let words = CGRect(x: start + Self.pencilRoom, y: room.minY, width: max(0, room.maxX - start - Self.pencilRoom), height: room.height)
+                KeelTypography.drawSingleLine(change, in: words, font: font, color: color, alignment: .right)
+                KeelDrawing.drawIcon(.xmark, box: 13, in: parts.slice, color: color)
                 continue
             }
 
@@ -6488,6 +6491,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
     /// The \u{00D7} of a parked change at the end of its cell.
     private static let dropWidth: CGFloat = 20
+    /// The pencil before the words of a change that waits, with the gap behind it: as wide as the pencil was as a letter, so that the words
+    /// stand where they stood.
+    static let pencilRoom: CGFloat = 14
 
     /// The line with the name, the figures and the buttons.
     private func firstLine(of rowRect: CGRect) -> CGRect {
@@ -6746,12 +6752,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let font = Self.actionFont
         let btnH = Self.actionButtonHeight
         let btnY = (rowRect.midY - btnH * 0.5).rounded()
-        let chartRect = CGRect(x: end(of: rowRect) - 8 - btnH, y: btnY, width: btnH, height: btnH)
+        // A round button of 24, a little into the room at the end of the row, so that the words beside it stay where they are.
+        let wordsEnd = end(of: rowRect) - 8 - btnH
+        let chartRect = CGRect(x: wordsEnd, y: (rowRect.midY - 12).rounded(), width: 24, height: 24)
         let canTitle = actions.count >= 2 ? actions[1].title : (owner?.localizer.string("portfolio.action.cancel") ?? "")
         let modTitle = actions.first?.title ?? (owner?.localizer.string("portfolio.action.modify") ?? "")
         let canW = ceil(KeelTypography.measureSingleLine(canTitle, font: font).width + 10)
         let modW = ceil(KeelTypography.measureSingleLine(modTitle, font: font).width + 10)
-        let canRect = CGRect(x: chartRect.minX - KeelMetrics.tableRowButtonGap - canW, y: btnY, width: canW, height: btnH)
+        let canRect = CGRect(x: wordsEnd - KeelMetrics.tableRowButtonGap - canW, y: btnY, width: canW, height: btnH)
         let modRect = CGRect(x: canRect.minX - KeelMetrics.tableRowButtonGap - modW, y: btnY, width: modW, height: btnH)
         return (modRect, canRect, chartRect)
     }
@@ -6955,7 +6963,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                         }
                     }
                     drawWhole(pend.summaryChipText, in: parts.words, font: boldFont, color: pendColor)
-                    KeelTypography.drawSingleLine("\u{00D7}", in: parts.drop, font: boldFont, color: pendColor, alignment: .center)
+                    KeelDrawing.drawIcon(.xmark, box: 13, in: parts.drop, color: pendColor)
                 } else {
                     let stColor = isFocusedSel ? theme.onTint : (r.isStatusWarning ? theme.warning : theme.text)
                     if sRect.width >= 48 { drawWhole(r.statusDetailText, in: sRect, font: bodyFont, color: stColor) }
@@ -7330,13 +7338,13 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                             : isPressed
                     )
                     switch control.style {
-                    case .overlayButton(let title, let symbolName, let isDestructive, let isOnSelectedRow):
+                    case .overlayButton(let title, let sign, let isDestructive, let isOnSelectedRow):
                         guard isCandidate else { continue }
                         buttonSpecs.append(.init(
                             id: control.overlayKey,
                             frame: control.frame,
                             title: title,
-                            symbolName: symbolName,
+                            sign: sign,
                             isEnabled: control.isEnabled,
                             isDestructive: isDestructive,
                             isOnSelectedRow: isOnSelectedRow,
@@ -7366,7 +7374,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         } else {
             for rowIndex in candidateRows {
                 for control in shownControls(at: rowIndex, in: owner, includeInlineControls: false) {
-                    guard case .overlayButton(let title, let symbolName, let isDestructive, let isOnSelectedRow) = control.style else {
+                    guard case .overlayButton(let title, let sign, let isDestructive, let isOnSelectedRow) = control.style else {
                         continue
                     }
                     let isPressed = control.isEnabled && visualPressed == control.identity
@@ -7379,7 +7387,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                         id: control.overlayKey,
                         frame: control.frame,
                         title: title,
-                        symbolName: symbolName,
+                        sign: sign,
                         isEnabled: control.isEnabled,
                         isDestructive: isDestructive,
                         isOnSelectedRow: isOnSelectedRow,
@@ -7397,14 +7405,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     private func drawInlineControls(_ controls: [RowControl], theme: KeelTheme) {
         let visualPressed = activeVisualPressedControl
         for control in controls {
-            guard case .overlayButton(let title, let symbolName, let isDestructive, let isOnSelectedRow) = control.style else {
+            guard case .overlayButton(let title, let sign, let isDestructive, let isOnSelectedRow) = control.style else {
                 continue
             }
             let isPressed = control.isEnabled && visualPressed == control.identity
             let isPointedAt = control.isEnabled && (activePress == nil ? controlUnderPointer == control.identity : isPressed)
-            if let symbolName {
+            if let sign {
                 drawInlineIconButton(
-                    symbolName: symbolName,
+                    sign: sign,
                     in: control.frame,
                     isOnSelectedRow: isOnSelectedRow,
                     isPointedAt: isPointedAt,
@@ -7443,7 +7451,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     }
 
     private func drawInlineIconButton(
-        symbolName: String,
+        sign: PortfolioRowButtonSign,
         in rect: CGRect,
         isOnSelectedRow: Bool,
         isPointedAt: Bool,
@@ -7451,7 +7459,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         theme: KeelTheme
     ) {
         KeelDrawing.drawRowButton("", in: rect, isOnChosenRow: isOnSelectedRow, isPointedAt: isPointedAt, isPressed: isPressed, theme: theme)
-        KeelDrawing.drawSymbol(named: symbolName, in: rect.insetBy(dx: 3, dy: 3), pointSize: 11.5, color: theme.text)
+        sign.draw(in: rect, color: theme.text)
     }
 }
 
@@ -7614,6 +7622,41 @@ private final class EmbeddedCellPencilTextField: NSTextField, NSTextFieldDelegat
     }
 }
 
+/// What a button at the end of a row shows in place of a word.
+enum PortfolioRowButtonSign: Equatable {
+    case icon(KeelIcon)
+    /// `Replay This Moment`: it becomes a button with words in a step of its own; until then it is as it was.
+    case replay
+
+    /// The last symbol of Apple in the interface (`docs/dev/symbol-exceptions.tsv`); it goes with that button.
+    @MainActor
+    private static func drawReplaySymbol(in rect: CGRect, color: NSColor) {
+        let look = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .regular)
+        guard let context = NSGraphicsContext.current?.cgContext,
+              let image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)?.withSymbolConfiguration(look) else { return }
+        let size = image.size
+        let target = CGRect(x: rect.midX - size.width * 0.5, y: rect.midY - size.height * 0.5, width: size.width, height: size.height)
+        var proposed = target
+        guard let mask = image.cgImage(forProposedRect: &proposed, context: NSGraphicsContext.current, hints: nil) else { return }
+        context.saveGState()
+        context.translateBy(x: target.minX, y: target.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.clip(to: CGRect(origin: .zero, size: size), mask: mask)
+        color.setFill()
+        context.fill(CGRect(origin: .zero, size: size))
+        context.restoreGState()
+    }
+
+    @MainActor
+    func draw(in rect: CGRect, color: NSColor) {
+        switch self {
+        case .icon(let icon): KeelDrawing.drawIcon(icon, box: 13, in: rect, color: color)
+        case .replay:
+            Self.drawReplaySymbol(in: rect, color: color)
+        }
+    }
+}
+
 /// One lightweight glass overlay per `PortfolioCanvasNSTableView` carrying only the buttons of the chosen row and the row under
 /// the pointer (`A143`). Never creates per-row glass views and skips all work when prices tick or the table scrolls vertically.
 @MainActor
@@ -7622,7 +7665,7 @@ final class PortfolioRowActionsOverlayView: KeelFlippedView, KeelAccessibilityHi
         let id: String
         let frame: CGRect
         let title: String?
-        let symbolName: String?
+        let sign: PortfolioRowButtonSign?
         let isEnabled: Bool
         let isDestructive: Bool
         let isOnSelectedRow: Bool
@@ -7823,8 +7866,8 @@ final class PortfolioRowActionsOverlayView: KeelFlippedView, KeelAccessibilityHi
             ink = theme.glassInk
         }
 
-        if let symbolName = spec.symbolName {
-            KeelDrawing.drawSymbol(named: symbolName, in: rect.insetBy(dx: 3, dy: 3), pointSize: 11.5, color: ink)
+        if let sign = spec.sign {
+            sign.draw(in: rect, color: ink)
         } else if let title = spec.title {
             KeelTypography.drawSingleLine(title, in: rect.insetBy(dx: 3, dy: 0), font: Self.actionFont, color: ink, alignment: .center)
         }

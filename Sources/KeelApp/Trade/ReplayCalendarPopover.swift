@@ -33,7 +33,6 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
             previousMonthButton.theme = theme
             nextMonthButton.theme = theme
             headerLabel.color = theme.glassInk
-            applySymbols()
             needsDisplay = true
         }
     }
@@ -70,13 +69,13 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
             alignment: .center
         )
         self.previousMonthButton = KeelIconButton(
-            symbolName: "chevron.left",
+            icon: .chevronLeft,
             accessibilityTitle: localizer.string("replayCalendar.previousMonth"),
             sizeStyle: .regular24,
             theme: theme
         )
         self.nextMonthButton = KeelIconButton(
-            symbolName: "chevron.right",
+            icon: .chevronRight,
             accessibilityTitle: localizer.string("replayCalendar.nextMonth"),
             sizeStyle: .regular24,
             isEnabled: viewModel.canAdvanceToNextMonth,
@@ -94,7 +93,6 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
         previousMonthButton.onAction = { [weak self] in self?.onStepMonth?(-1) }
         nextMonthButton.onAction = { [weak self] in self?.onStepMonth?(1) }
         applyTexts()
-        applySymbols()
     }
 
     @available(*, unavailable)
@@ -109,11 +107,6 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
         nextMonthButton.accessibilityTitle = localizer.string("replayCalendar.nextMonth")
         nextMonthButton.toolTip = nextMonthButton.accessibilityTitle
         popoverView.setAccessibilityLabel(localizer.string("replayCalendar.title"))
-    }
-
-    private func applySymbols() {
-        previousMonthButton.symbolName = "chevron.left"
-        nextMonthButton.symbolName = "chevron.right"
     }
 
     /// Size of the card for the weeks on show.

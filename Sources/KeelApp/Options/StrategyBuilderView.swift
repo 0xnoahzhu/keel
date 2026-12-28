@@ -1513,13 +1513,13 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
             )
 
         case .legMinus:
-            drawMinusGlyph(in: rect, color: spec.isEnabled ? spec.theme.glassInk : spec.theme.faint.faded(by: 0.6))
+            KeelDrawing.drawIcon(.minus, box: 13, in: rect, color: spec.isEnabled ? spec.theme.glassInk : spec.theme.faint.faded(by: 0.6))
 
         case .legPlus:
-            drawPlusGlyph(in: rect, color: spec.isEnabled ? spec.theme.glassInk : spec.theme.faint.faded(by: 0.6))
+            KeelDrawing.drawIcon(.plus, box: 13, in: rect, color: spec.isEnabled ? spec.theme.glassInk : spec.theme.faint.faded(by: 0.6))
 
         case .legRemove:
-            KeelDrawing.drawCross(in: rect, radius: 3.5, lineWidth: 1.1, color: spec.theme.glassInk)
+            KeelDrawing.drawIcon(.xmark, box: 13, in: rect, color: spec.theme.glassInk)
         }
     }
 
@@ -1604,7 +1604,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
                 KeelDrawing.strokeRoundedRect(warn.boxRect, radius: 6, lineWidth: 0.75, color: theme.warningFill.withAlphaComponent(0.5))
             }
             let iconR = CGRect(x: warn.boxRect.minX + 8, y: warn.boxRect.minY + 6, width: 13, height: 13)
-            KeelDrawing.drawSymbol(named: "exclamationmark.triangle", in: iconR, pointSize: 11, color: theme.warning)
+            KeelDrawing.drawIcon(.warning, box: 13, in: iconR, color: theme.warning)
             OptionsLook.draw(warn.text, .note, in: warn.textRect, color: theme.warning)
         }
 
@@ -1680,28 +1680,6 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
                 )
             }
         }
-    }
-
-    private func drawMinusGlyph(in rect: CGRect, color: NSColor) {
-        let p = NSBezierPath()
-        p.lineWidth = 1
-        p.lineCapStyle = .round
-        p.move(to: CGPoint(x: rect.midX - 3.5, y: rect.midY))
-        p.line(to: CGPoint(x: rect.midX + 3.5, y: rect.midY))
-        color.setStroke()
-        p.stroke()
-    }
-
-    private func drawPlusGlyph(in rect: CGRect, color: NSColor) {
-        let p = NSBezierPath()
-        p.lineWidth = 1
-        p.lineCapStyle = .round
-        p.move(to: CGPoint(x: rect.midX - 3.5, y: rect.midY))
-        p.line(to: CGPoint(x: rect.midX + 3.5, y: rect.midY))
-        p.move(to: CGPoint(x: rect.midX, y: rect.midY - 3.5))
-        p.line(to: CGPoint(x: rect.midX, y: rect.midY + 3.5))
-        color.setStroke()
-        p.stroke()
     }
 }
 

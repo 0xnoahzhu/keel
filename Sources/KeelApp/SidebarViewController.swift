@@ -103,30 +103,30 @@ public final class SidebarViewController: NSViewController {
         let a11y = store.accessibilityLabels
 
         let items: [SidebarDestinationItem] = Self.places.map { page in
-            let symbolName: String
+            let icon: KeelIcon
             let badgeCount: Int
             let badgeTip: String?
             switch page {
             case .portfolio:
-                symbolName = "briefcase"
+                icon = .briefcase
                 badgeCount = workingOrders
                 badgeTip = workingOrders > 0
                     ? loc.format(workingOrders == 1 ? "toolbar.workingOrdersOne" : "toolbar.workingOrdersMany", workingOrders)
                     : nil
             case .trade:
-                symbolName = KeelDrawing.candlesSymbolName
+                icon = .candles
                 badgeCount = 0
                 badgeTip = nil
             case .charts:
-                symbolName = "square.grid.2x2"
+                icon = .grid
                 badgeCount = 0
                 badgeTip = nil
             case .history:
-                symbolName = "clock"
+                icon = .clock
                 badgeCount = 0
                 badgeTip = nil
             case .notifications:
-                symbolName = "bell"
+                icon = .bell
                 badgeCount = unreadNotifs
                 badgeTip = unreadNotifs > 0
                     ? loc.format(unreadNotifs == 1 ? "toolbar.unreadNotificationsOne" : "toolbar.unreadNotificationsMany", unreadNotifs)
@@ -135,7 +135,7 @@ public final class SidebarViewController: NSViewController {
             return SidebarDestinationItem(
                 page: page,
                 title: pb.pageTitle(page),
-                symbolName: symbolName,
+                icon: icon,
                 isSelected: store.navigation.page == page,
                 badgeCount: badgeCount,
                 badgeToolTip: badgeTip,
@@ -149,20 +149,11 @@ public final class SidebarViewController: NSViewController {
 struct SidebarDestinationItem: Sendable, Hashable {
     let page: WorkspacePageId
     let title: String
-    let symbolName: String
+    let icon: KeelIcon
     let isSelected: Bool
     let badgeCount: Int
     let badgeToolTip: String?
     let accessibilityLabel: String
-
-    /// The symbols fill their square differently: with these sizes all four are about 15 high.
-    var symbolPointSize: CGFloat {
-        switch symbolName {
-        case "square.grid.2x2": 16
-        case "clock": 15
-        default: 13.5
-        }
-    }
 }
 
 @MainActor
@@ -376,15 +367,8 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
             KeelDrawing.fillRoundedRect(rect, radius: 7.5, color: theme.hoverOverlay)
         }
 
-        let iconX: CGFloat = 9.5
-        let iconBox = CGRect(x: iconX, y: rect.midY - 7.5, width: 20, height: 15)
-        KeelDrawing.drawSymbol(
-            named: item.symbolName,
-            in: iconBox,
-            pointSize: item.symbolPointSize,
-            weight: .medium,
-            color: theme.accent
-        )
+        let iconX: CGFloat = 9
+        KeelDrawing.drawIcon(item.icon, box: 20, in: CGRect(x: iconX, y: rect.midY - 10, width: 20, height: 20), color: theme.accent)
 
         var badgeReserve: CGFloat = 10
         if item.badgeCount > 0 {

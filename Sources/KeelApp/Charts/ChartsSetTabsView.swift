@@ -530,15 +530,14 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
                 color: theme.glassInk,
                 alignment: .left
             )
-            KeelDrawing.drawSymbol(
-                named: "chevron.down",
+            KeelDrawing.drawIcon(
+                .chevronDown, box: Self.markSize,
                 in: CGRect(
                     x: overflowFrame.maxX - Self.padding - Self.markSize,
                     y: overflowFrame.midY - Self.markSize * 0.5,
                     width: Self.markSize,
                     height: Self.markSize
                 ),
-                pointSize: 11,
                 color: theme.glassInk
             )
         }
@@ -582,7 +581,8 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         )
         if tab.isPoppedOut {
             let markX = textX + textWidth + 4
-            KeelDrawing.drawWindowsSign(
+            KeelDrawing.drawIcon(
+                .popOut, box: Self.markSize,
                 in: CGRect(
                     x: box.minX + markX,
                     y: box.midY - Self.markSize * 0.5,
@@ -845,13 +845,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 
     func drawContent(ink: NSColor) {
         let place = PageLeadingLayout(width: bounds.width)
-        KeelDrawing.drawSymbol(
-            named: "plus",
-            in: place.rect(x: 10, y: bounds.midY - 7, width: 14, height: 14),
-            pointSize: 12,
-            weight: .regular,
-            color: ink
-        )
+        KeelDrawing.drawIcon(.plus, box: 13, in: place.rect(x: 9, y: bounds.midY - 6.5, width: 13, height: 13), color: ink)
         if !isCompact {
             place.draw(
                 title,
@@ -877,8 +871,7 @@ final class ChartsPopOutButton: ChartsAddSymbolButton {
     }
 
     override func drawContent(ink: NSColor) {
-        let side = KeelDrawing.capsuleIconBox(forHeight: bounds.height)
-        KeelDrawing.drawWindowsSign(in: CGRect(x: bounds.midX - side * 0.5, y: bounds.midY - side * 0.5, width: side, height: side), color: ink)
+        KeelDrawing.drawIcon(.popOut, box: KeelDrawing.capsuleIconBox(forHeight: bounds.height), in: bounds, color: ink)
     }
 }
 
@@ -1002,28 +995,6 @@ enum ChartRangeAndIntervalMenu {
 // MARK: - Edges and Plates
 
 extension KeelDrawing {
-    /// A window in front of another one, which is seen at the left and below (`k-pop-out`).
-    @MainActor
-    static func drawWindowsSign(in rect: CGRect, color: NSColor) {
-        let unit = rect.width / 20
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * unit, y: rect.minY + y * unit) }
-        let sign = NSBezierPath()
-        sign.appendRoundedRect(CGRect(origin: point(7, 3.25), size: CGSize(width: 9.75 * unit, height: 8.5 * unit)), xRadius: 2 * unit, yRadius: 2 * unit)
-        sign.move(to: point(7, 5.75))
-        sign.line(to: point(16.75, 5.75))
-        sign.move(to: point(4.5, 8.4))
-        sign.curve(to: point(3.25, 10.25), controlPoint1: point(3.75, 8.7), controlPoint2: point(3.25, 9.4))
-        sign.line(to: point(3.25, 14.75))
-        sign.curve(to: point(5.25, 16.75), controlPoint1: point(3.25, 15.85), controlPoint2: point(4.15, 16.75))
-        sign.line(to: point(11, 16.75))
-        sign.curve(to: point(13, 14.75), controlPoint1: point(12.1, 16.75), controlPoint2: point(13, 15.85))
-        sign.line(to: point(13, 14.25))
-        sign.lineWidth = 1.5 * unit
-        sign.lineCapStyle = .round
-        color.setStroke()
-        sign.stroke()
-    }
-
     /// The controls have no edge of their own (`keel-glass.css`): `Show Borders` and `Increase Contrast` of macOS ask for one.
     @MainActor
     static func strokeEdgeIfAsked(_ rect: CGRect, radius: CGFloat, theme: KeelTheme) {

@@ -309,12 +309,12 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
 
         if commandBar.hasMoreButton {
-            moreButtonRect = CGRect(x: rightEdge - btnH, y: btnY, width: btnH, height: btnH)
+            moreButtonRect = CGRect(x: rightEdge - 30.0, y: btnY, width: 30.0, height: btnH)
         } else {
             moreButtonRect = .zero
         }
 
-        let maxCommandsX = commandBar.hasMoreButton ? (moreButtonRect.minX - 8.0) : rightEdge
+        let maxCommandsX = commandBar.hasMoreButton ? (moreButtonRect.minX - 10.0) : rightEdge
         let widths = commandBar.buttons.map { btn -> CGFloat in
             let tw = KeelTypography.measureSingleLine(btn.title, font: titleFont).width
             let keySpace: CGFloat
@@ -895,7 +895,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
                 KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: glow)
             }
         }
-        KeelDrawing.drawSymbol(named: "ellipsis", in: rect, pointSize: 13, color: theme.glassInk)
+        KeelDrawing.drawIcon(.ellipsis, box: 16, in: rect, color: theme.glassInk)
     }
 
     private func drawFocusRings() {
@@ -922,7 +922,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
             let rightEdge = max(insetX + 80.0, bounds.width - insetX)
             let footTop = Self.commandBarHeight
             let iconBox = CGRect(x: insetX, y: footTop + (Self.footerHeight - 4.0 - 13.0) * 0.5, width: 13.0, height: 13.0)
-            PeekThemePalette.drawIcon(named: footer.iconName, in: iconBox, pointSize: 11.5, color: theme.muted)
+            PeekThemePalette.drawIcon(named: footer.iconName, in: iconBox, color: theme.muted)
 
             let footFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
             let textX = iconBox.maxX + 7.0

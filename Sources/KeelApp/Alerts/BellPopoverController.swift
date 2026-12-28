@@ -187,7 +187,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     init(coordinator: AlertsCoordinator, theme: KeelTheme) {
         self.coordinator = coordinator
         tabs = KeelTabBar(tabs: [], style: .content, equalWidths: true, theme: theme)
-        settingsButton = KeelIconButton(symbolName: "gearshape", accessibilityTitle: "", sizeStyle: .bar30, isBordered: true, theme: theme)
+        settingsButton = KeelIconButton(icon: .gear, accessibilityTitle: "", sizeStyle: .bar30, iconBox: 16, isBordered: true, theme: theme)
         seeAllButton = KeelButton(title: "", size: .largeCapsule, theme: theme)
         filterBar = KeelSegmentedControl(segments: [], visualStyle: .content, size: .small, fitsTitles: true, theme: theme)
         filterBar.titleSize = 12

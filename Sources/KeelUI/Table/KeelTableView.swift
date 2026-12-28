@@ -863,11 +863,8 @@ private final class TableHeaderSurfaceView: NSView {
                 let arrowX = cellRect.maxX - 6 - arrowSize
                 textBox.size.width = max(0, arrowX - 2 - textBox.minX)
                 let arrowRect = CGRect(x: arrowX, y: cellRect.midY - arrowSize * 0.5, width: arrowSize, height: arrowSize)
-                KeelDrawing.drawChevron(
-                    direction: dir == .ascending ? .up : .down,
-                    in: arrowRect,
-                    lineWidth: 1.2,
-                    color: theme.glassSecondaryInk
+                KeelDrawing.drawIcon(
+                    .pullDownArrow, box: arrowSize, in: arrowRect, color: theme.glassSecondaryInk, quarterTurns: dir == .ascending ? 2 : 0
                 )
             }
 
@@ -1136,7 +1133,7 @@ private final class TableBodyDocumentView: NSView {
         var x = bannerRect.minX + 10
         if group.isCollapsible {
             let chevBox = CGRect(x: x - 2, y: bannerRect.midY - 6, width: 12, height: 12)
-            KeelDrawing.drawDisclosure(group.isExpanded ? .down : .right, in: chevBox, color: theme.muted)
+            KeelDrawing.drawIcon(.disclosure, box: 13, in: chevBox, color: theme.muted, quarterTurns: group.isExpanded ? 1 : 0)
             x += 14
         }
 

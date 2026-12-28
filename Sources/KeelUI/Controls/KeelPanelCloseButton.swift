@@ -225,7 +225,7 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
         } else {
             crossColor = theme.glassSecondaryInk
         }
-        KeelDrawing.drawCross(in: rect, radius: 2.8, lineWidth: 1.4, color: crossColor)
+        KeelDrawing.drawIcon(.close, box: 14, in: rect, color: crossColor)
     }
 
     override public func draw(_ dirtyRect: NSRect) {

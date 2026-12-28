@@ -158,8 +158,8 @@ struct ControlsTests {
 
         let glassCapsule = KeelGlassCapsuleGroup(
             items: [
-                KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Notifications, 3 unread", badgeText: "3", badgeIsUrgent: true),
-                KeelGlassCapsuleItem(id: "lock", symbolName: "lock", accessibilityLabel: "Lock Keel")
+                KeelGlassCapsuleItem(id: "bell", icon: .bell, accessibilityLabel: "Notifications, 3 unread", badgeText: "3", badgeIsUrgent: true),
+                KeelGlassCapsuleItem(id: "lock", icon: .lockOpen, accessibilityLabel: "Lock Keel")
             ],
             onSelect: { actionLog.append("capsule:\($0)") }
         )
@@ -167,7 +167,7 @@ struct ControlsTests {
         #expect(actionLog.last == "capsule:lock")
 
         let iconBtn = KeelIconButton(
-            symbolName: "eye",
+            icon: .eye,
             accessibilityTitle: "Quick Look",
             sizeStyle: .regular24,
             isBordered: true,
@@ -349,7 +349,6 @@ struct ControlsTests {
         let sparkSinglePoint = KeelSparklineView(values: [100.0])
 
         let emptyState = KeelEmptyStateView(
-            symbolName: "bell",
             title: "No Active Alerts",
             subtitle: "Add an alert on a symbol, position, option, or your account.",
             actionTitle: "New Alert…"

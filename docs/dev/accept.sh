@@ -74,6 +74,34 @@ for k in sorted(keys["en"] ^ keys["zh-Hans"])[:5]: print(f"{k} stands in one lan
 PY
 )
 if [ -n "$n" ]; then echo "FAIL every text stands once and is read, in both languages (rule 16)"; print -r -- "$n" | head -8; fail=1; else echo "ok   every text stands once and is read, in both languages (rule 16)"; fi
+# A194: every icon is one of the prototype's (KeelIcon). Menus, panels and windows of macOS bring their own signs and need no name here.
+n=$(python3 - <<'PY'
+import glob, re
+listed = {tuple(l.rstrip("\n").split("\t")[:2]) for l in open("docs/dev/symbol-exceptions.tsv", encoding="utf8") if "\t" in l and not l.startswith("#")}
+call = re.compile(r"systemSymbolName|NSImage\(\s*symbolName|systemImage")
+# A text that is the name of a symbol: one of the words that only symbols have, or words joined by points of which each is one of theirs.
+alone = {"checkmark", "xmark", "magnifyingglass", "gearshape", "exclamationmark", "questionmark", "ellipsis", "trash", "briefcase", "paperplane"}
+words = set("""arrow arrowshape arrowtriangle bell bolt book bookmark briefcase calendar chart chevron checkmark circle circlepath clock clockwise compact
+    counterclockwise cpu crop doc dollarsign down ellipsis envelope exclamationmark eye eyeglasses fill flag folder forward backward gear gearshape globe grid
+    hand handle heart house info keyboard left leading line lines link list bullet lock magnifyingglass minus moon network octagon open pause pencil person
+    pin play plus power questionmark rectangle right trailing shield sidebar slash slider horizontal vertical sparkles split square star stop sun switch
+    tag text on to triangle trash tray turn uptrend up wave waveform wifi window xaxis xmark badge and 2x2 3x3 1 2 3""".split())
+found = set()
+for f in sorted(glob.glob("Sources/KeelUI/**/*.swift", recursive=True) + glob.glob("Sources/KeelApp/**/*.swift", recursive=True)):
+    for i, l in enumerate(open(f, encoding="utf8"), 1):
+        if l.lstrip().startswith("//"): continue
+        hits = set(call.findall(l))
+        for s in re.findall(r'"([a-z][a-z0-9.]*)"', l):
+            parts = s.split(".")
+            if s in {"grid.chart", "lock.pin"}: continue  # what the keyboard goes to on Charts, and a text of the lock screen
+            if s in alone or (len(parts) > 1 and all(p in words for p in parts)): hits.add(s)
+        for h in sorted(hits):
+            if (f, h) in listed: found.add((f, h))
+            else: print(f"{f}:{i}: {h}")
+for f, h in sorted(listed - found): print(f"docs/dev/symbol-exceptions.tsv: {f} no longer names {h}")
+PY
+)
+if [ -n "$n" ]; then echo "FAIL every icon comes from KeelIcon, none from Apple's symbols (symbol-exceptions.tsv): $(print -r -- "$n" | wc -l | tr -d ' ')"; print -r -- "$n" | head -8; fail=1; else echo "ok   every icon comes from KeelIcon, none from Apple's symbols"; fi
 chk "no storyboard or xib (rule 14)" '\.(storyboard|xib)"' Package.swift
 chk "system fonts only from KeelTypography (rule 14)" 'NSFont\.([a-zA-Z]*[sS]ystemFont|preferredFont|userFont|userFixedPitchFont)' --exclude=KeelTypography.swift Sources
 n=$(git ls-files -z --cached --others --exclude-standard | python3 -c '

@@ -21,8 +21,8 @@ public final class KeelQuietLineView: KeelFlippedView, KeelThemeable {
     }
 
     private var font: NSFont { KeelTypography.font(.callout, tabularDigits: true) }
-    private var symbolName: String? { tone == .neutral ? nil : tone == .warning ? "exclamationmark.triangle" : "xmark.octagon" }
-    private var textX: CGFloat { symbolName == nil ? 0 : 20 }
+    private var icon: KeelIcon? { tone == .neutral ? nil : tone == .warning ? .warning : .error }
+    private var textX: CGFloat { icon == nil ? 0 : 20 }
 
     public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         let height = (text as NSString).boundingRect(
@@ -32,10 +32,8 @@ public final class KeelQuietLineView: KeelFlippedView, KeelThemeable {
     }
 
     public override func draw(_ dirtyRect: NSRect) {
-        if let symbolName {
-            KeelDrawing.drawSymbol(
-                named: symbolName, in: CGRect(x: 0, y: 4, width: 14, height: 14), pointSize: 12, color: tone == .warning ? theme.warning : theme.danger
-            )
+        if let icon {
+            KeelDrawing.drawIcon(icon, box: 13, in: CGRect(x: 0, y: 4, width: 14, height: 14), color: tone == .warning ? theme.warning : theme.danger)
         }
         (text as NSString).draw(
             with: CGRect(x: textX, y: 3, width: bounds.width - textX, height: bounds.height - 3), options: [.usesLineFragmentOrigin, .usesFontLeading],

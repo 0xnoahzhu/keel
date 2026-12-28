@@ -38,9 +38,14 @@ public final class KeelButton: NSView, KeelThemeable {
         }
     }
 
-    public var leadingSymbolName: String? {
+    /// From the icon to the title. The title stays where it is, the icon comes nearer.
+    public var iconGap: CGFloat = 5 {
+        didSet { if iconGap != oldValue { needsDisplay = true } }
+    }
+
+    public var leadingIcon: KeelIcon? {
         didSet {
-            guard leadingSymbolName != oldValue else { return }
+            guard leadingIcon != oldValue else { return }
             invalidateIntrinsicContentSize()
             needsDisplay = true
         }
@@ -181,7 +186,7 @@ public final class KeelButton: NSView, KeelThemeable {
 
     public convenience init(
         title: String,
-        leadingSymbolName: String? = nil,
+        leadingIcon: KeelIcon? = nil,
         role: KeelButtonRole = .standard,
         size: KeelControlSize = .medium,
         isEnabled: Bool = true,
@@ -193,7 +198,7 @@ public final class KeelButton: NSView, KeelThemeable {
     ) {
         self.init(
             title: title,
-            leadingSymbolName: leadingSymbolName,
+            leadingIcon: leadingIcon,
             role: role,
             size: size,
             isEnabled: isEnabled,
@@ -208,7 +213,7 @@ public final class KeelButton: NSView, KeelThemeable {
 
     public convenience init(
         title: String,
-        leadingSymbolName: String? = nil,
+        leadingIcon: KeelIcon? = nil,
         role: KeelButtonRole = .standard,
         size: KeelControlSize = .medium,
         isEnabled: Bool = true,
@@ -221,7 +226,7 @@ public final class KeelButton: NSView, KeelThemeable {
     ) {
         self.init(
             title: title,
-            leadingSymbolName: leadingSymbolName,
+            leadingIcon: leadingIcon,
             role: role,
             size: size,
             isEnabled: isEnabled,
@@ -236,7 +241,7 @@ public final class KeelButton: NSView, KeelThemeable {
 
     private init(
         title: String,
-        leadingSymbolName: String?,
+        leadingIcon: KeelIcon?,
         role: KeelButtonRole,
         size: KeelControlSize,
         isEnabled: Bool,
@@ -248,7 +253,7 @@ public final class KeelButton: NSView, KeelThemeable {
         onAction: (() -> Void)?
     ) {
         self.title = title
-        self.leadingSymbolName = leadingSymbolName
+        self.leadingIcon = leadingIcon
         self.role = role
         self.controlSize = size
         self.isEnabled = isEnabled
@@ -422,12 +427,12 @@ public final class KeelButton: NSView, KeelThemeable {
     }
 
     override public var intrinsicContentSize: NSSize {
-        if title.isEmpty, leadingSymbolName != nil {
+        if title.isEmpty, leadingIcon != nil {
             return NSSize(width: controlSize.height, height: controlSize.height)
         }
         let font = buttonFont
         let textWidth = KeelTypography.measureSingleLine(title, font: font).width
-        let iconWidth: CGFloat = leadingSymbolName != nil ? 18 : 0
+        let iconWidth: CGFloat = leadingIcon != nil ? 18 : 0
         let width = max(controlSize.height, ceil(textWidth + iconWidth + horizontalPadding * 2))
         return NSSize(width: width, height: controlSize.height)
     }
@@ -630,13 +635,12 @@ public final class KeelButton: NSView, KeelThemeable {
     private func drawLabelAndIcon(in rect: CGRect, foreground: NSColor) {
         let pad = horizontalPadding
 
-        if let symbol = leadingSymbolName {
+        if let icon = leadingIcon {
             if title.isEmpty {
-                let iconBox = CGRect(x: rect.midX - 7, y: rect.midY - 7, width: 14, height: 14)
-                KeelDrawing.drawSymbol(named: symbol, in: iconBox, pointSize: controlSize.fontSize, color: foreground)
+                KeelDrawing.drawIcon(icon, box: 13, in: rect, color: foreground)
             } else {
                 let iconBox = CGRect(x: rect.minX + pad, y: rect.midY - 6.5, width: 13, height: 13)
-                KeelDrawing.drawSymbol(named: symbol, in: iconBox, pointSize: controlSize.fontSize - 1, color: foreground)
+                KeelDrawing.drawIcon(icon, box: 13, in: iconBox.offsetBy(dx: 5 - iconGap, dy: 0), color: foreground)
                 let textRect = CGRect(
                     x: iconBox.maxX + 5,
                     y: rect.minY,
@@ -754,29 +758,19 @@ public final class KeelIconButton: NSView, KeelThemeable {
             }
         }
 
-        public var symbolPointSize: CGFloat {
+        /// The box of the design's icon in such a button (`.ic.s`, `.tb-btn .ic`).
+        public var iconBox: CGFloat {
             switch self {
-            case .compact20: return 11.5
-            case .regular24, .medium26: return 13
-            case .toolbar28: return 17
-            case .bar30: return 13
-            }
-        }
-
-        /// The box of the design's icon in such a button (`.ic.s`, `.ic`, `.tb-btn .ic`).
-        var iconBox: CGFloat {
-            switch self {
-            case .compact20: return 13
-            case .regular24, .medium26: return 16
+            case .compact20, .regular24, .medium26: return 13
             case .toolbar28: return 22
-            case .bar30: return 18
+            case .bar30: return KeelDrawing.capsuleIconBox(forHeight: dimension)
             }
         }
     }
 
-    public var symbolName: String {
+    public var icon: KeelIcon {
         didSet {
-            guard symbolName != oldValue else { return }
+            guard icon != oldValue else { return }
             iconGlyphView.needsDisplay = true
         }
     }
@@ -831,18 +825,10 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
     }
 
-    /// Explicit symbol point size override (when a 28 pt circle stands in a content bar beside 12–13 pt controls rather than the 36 pt toolbar).
-    public var symbolPointSize: CGFloat? {
+    /// The side of the icon's grid in points: that of the size of the button, unless the design gives the place one of its own.
+    public var iconBox: CGFloat {
         didSet {
-            guard symbolPointSize != oldValue else { return }
-            iconGlyphView.needsDisplay = true
-        }
-    }
-
-    /// Sizes the icon to `0.3 * height + 7.5` (`KeelDrawing.capsuleIconBox`), for a round button beside a segmented capsule.
-    public var usesCapsuleIconSize: Bool = false {
-        didSet {
-            guard usesCapsuleIconSize != oldValue else { return }
+            guard iconBox != oldValue else { return }
             iconGlyphView.needsDisplay = true
         }
     }
@@ -870,12 +856,6 @@ public final class KeelIconButton: NSView, KeelThemeable {
             )
         }
         return bounds
-    }
-
-    /// Point size currently used to draw `symbolName`.
-    public var effectiveSymbolPointSize: CGFloat {
-        let boxSide = usesCapsuleIconSize ? KeelDrawing.capsuleIconBox(forHeight: visualBounds.height) : sizeStyle.iconBox
-        return symbolPointSize ?? KeelDrawing.symbolPointSize(for: symbolName, box: boxSide) ?? sizeStyle.symbolPointSize
     }
 
     public var badgeText: String? {
@@ -957,9 +937,10 @@ public final class KeelIconButton: NSView, KeelThemeable {
     private static let overlayPad: CGFloat = 10
 
     public init(
-        symbolName: String,
+        icon: KeelIcon,
         accessibilityTitle: String,
         sizeStyle: SizeStyle = .regular24,
+        iconBox: CGFloat? = nil,
         isBordered: Bool = false,
         isToggled: Bool = false,
         isEnabled: Bool = true,
@@ -971,9 +952,10 @@ public final class KeelIconButton: NSView, KeelThemeable {
         glass: KeelButtonGlass = .regular,
         onAction: (() -> Void)? = nil
     ) {
-        self.symbolName = symbolName
+        self.icon = icon
         self.accessibilityTitle = accessibilityTitle
         self.sizeStyle = sizeStyle
+        self.iconBox = iconBox ?? sizeStyle.iconBox
         self.isBordered = isBordered
         self.isToggled = isToggled
         self.isEnabled = isEnabled
@@ -988,7 +970,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(accessibilityTitle)
-        iconGlyphView.onDraw = { [weak self] rect in self?.drawSymbolGlyph(in: rect) }
+        iconGlyphView.onDraw = { [weak self] rect in self?.drawIconGlyph(in: rect) }
         KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerState(clearHover: clearHover) }
         syncGlassHierarchy()
     }
@@ -1268,7 +1250,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
     }
 
-    private func drawSymbolGlyph(in rect: CGRect) {
+    private func drawIconGlyph(in rect: CGRect) {
         guard !rect.isNull, rect.width > 6, rect.height > 6 else { return }
         let baseColor: NSColor
         if glass == .tinted {
@@ -1280,16 +1262,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         } else {
             baseColor = isToggled ? theme.accent : isQuiet ? theme.muted : theme.text
         }
-        let iconColor = isEnabled ? baseColor : theme.disabledInk
-        let iconBox = rect.insetBy(dx: 3, dy: 3)
-        let boxSide = usesCapsuleIconSize ? KeelDrawing.capsuleIconBox(forHeight: rect.height) : sizeStyle.iconBox
-        let pointSize = symbolPointSize ?? KeelDrawing.symbolPointSize(for: symbolName, box: boxSide) ?? sizeStyle.symbolPointSize
-        KeelDrawing.drawSymbol(
-            named: symbolName,
-            in: iconBox,
-            pointSize: pointSize,
-            color: iconColor
-        )
+        KeelDrawing.drawIcon(icon, box: iconBox, in: rect, color: isEnabled ? baseColor : theme.disabledInk)
     }
 
     private func drawOverlay(in rect: CGRect) {
@@ -1357,7 +1330,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
 /// Descriptor for a button inside a 36 pt Liquid Glass toolbar/floating capsule (`tb-group`, `MACOS27-MEASURED.md` §2).
 public struct KeelGlassCapsuleItem: Sendable, Hashable, Identifiable {
     public let id: String
-    public let symbolName: String?
+    public let icon: KeelIcon?
     public let title: String?
     public let accessibilityLabel: String
     public let toolTip: String?
@@ -1368,7 +1341,7 @@ public struct KeelGlassCapsuleItem: Sendable, Hashable, Identifiable {
 
     public init(
         id: String,
-        symbolName: String? = nil,
+        icon: KeelIcon? = nil,
         title: String? = nil,
         accessibilityLabel: String,
         toolTip: String? = nil,
@@ -1378,7 +1351,7 @@ public struct KeelGlassCapsuleItem: Sendable, Hashable, Identifiable {
         isEnabled: Bool = true
     ) {
         self.id = id
-        self.symbolName = symbolName
+        self.icon = icon
         self.title = title
         self.accessibilityLabel = accessibilityLabel
         self.toolTip = toolTip
@@ -1759,7 +1732,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable, KeelAccessibili
     private func canUpdateInPlace() -> Bool {
         guard items.count == itemViews.count, items.map(\.id) == itemIds else { return false }
         for (item, view) in zip(items, itemViews) {
-            let wantsTitle = item.title?.isEmpty == false
+            let wantsTitle = item.icon == nil
             if wantsTitle && !(view is KeelButton) { return false }
             if !wantsTitle && !(view is KeelIconButton) { return false }
         }
@@ -1778,7 +1751,6 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable, KeelAccessibili
             for (item, view) in zip(items, itemViews) {
                 if let btn = view as? KeelButton {
                     btn.title = item.title ?? ""
-                    btn.leadingSymbolName = item.symbolName
                     btn.role = roleForTitleItem()
                     btn.isEnabled = item.isEnabled
                     btn.isToggled = item.isToggled
@@ -1787,8 +1759,8 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable, KeelAccessibili
                     btn.suppressesOwnGround = true
                     btn.spokenFrameProvider = singleFrameProvider
                     btn.theme = theme
-                } else if let iconBtn = view as? KeelIconButton {
-                    iconBtn.symbolName = item.symbolName ?? "circle"
+                } else if let iconBtn = view as? KeelIconButton, let icon = item.icon {
+                    iconBtn.icon = icon
                     iconBtn.accessibilityTitle = item.accessibilityLabel
                     iconBtn.toolTip = item.toolTip ?? item.accessibilityLabel
                     iconBtn.isToggled = item.isToggled
@@ -1817,10 +1789,9 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable, KeelAccessibili
 
         for item in items {
             let itemId = item.id
-            if let title = item.title, !title.isEmpty {
+            guard let icon = item.icon else {
                 let btn = KeelButton(
-                    title: title,
-                    leadingSymbolName: item.symbolName,
+                    title: item.title ?? "",
                     role: roleForTitleItem(),
                     size: .largeCapsule,
                     isEnabled: item.isEnabled,
@@ -1847,40 +1818,40 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable, KeelAccessibili
                 }
                 glassBody.contentView.addSubview(btn)
                 itemViews.append(btn)
-            } else {
-                let iconBtn = KeelIconButton(
-                    symbolName: item.symbolName ?? "circle",
-                    accessibilityTitle: item.accessibilityLabel,
-                    sizeStyle: .toolbar28,
-                    isBordered: false,
-                    isToggled: item.isToggled,
-                    isEnabled: item.isEnabled,
-                    badgeText: item.badgeText,
-                    badgeIsUrgent: item.badgeIsUrgent,
-                    toolTipText: item.toolTip ?? item.accessibilityLabel,
-                    theme: theme,
-                    glass: .none,
-                    onAction: { [weak self] in
-                        self?.onSelect?(itemId)
-                    }
-                )
-                iconBtn.suppressesOwnGround = isSingle
-                iconBtn.hidesOwnBadge = true
-                iconBtn.hidesOwnFocusRing = true
-                iconBtn.refusesClicksBefore = refusesClicksBefore
-                iconBtn.spokenFrameProvider = singleFrameProvider
-                iconBtn.onHoverOrPressChanged = { [weak self] hovered, pressed in
-                    guard let self, self.items.count == 1 else { return }
-                    self.isChildHovered = hovered
-                    self.isSinglePressed = pressed
-                    self.glassBody.needsDisplay = true
-                }
-                iconBtn.onFocusChanged = { [weak self] in
-                    self?.overlay.needsDisplay = true
-                }
-                glassBody.contentView.addSubview(iconBtn)
-                itemViews.append(iconBtn)
+                continue
             }
+            let iconBtn = KeelIconButton(
+                icon: icon,
+                accessibilityTitle: item.accessibilityLabel,
+                sizeStyle: .toolbar28,
+                isBordered: false,
+                isToggled: item.isToggled,
+                isEnabled: item.isEnabled,
+                badgeText: item.badgeText,
+                badgeIsUrgent: item.badgeIsUrgent,
+                toolTipText: item.toolTip ?? item.accessibilityLabel,
+                theme: theme,
+                glass: .none,
+                onAction: { [weak self] in
+                    self?.onSelect?(itemId)
+                }
+            )
+            iconBtn.suppressesOwnGround = isSingle
+            iconBtn.hidesOwnBadge = true
+            iconBtn.hidesOwnFocusRing = true
+            iconBtn.refusesClicksBefore = refusesClicksBefore
+            iconBtn.spokenFrameProvider = singleFrameProvider
+            iconBtn.onHoverOrPressChanged = { [weak self] hovered, pressed in
+                guard let self, self.items.count == 1 else { return }
+                self.isChildHovered = hovered
+                self.isSinglePressed = pressed
+                self.glassBody.needsDisplay = true
+            }
+            iconBtn.onFocusChanged = { [weak self] in
+                self?.overlay.needsDisplay = true
+            }
+            glassBody.contentView.addSubview(iconBtn)
+            itemViews.append(iconBtn)
         }
         updateGlassBody()
         invalidateIntrinsicContentSize()

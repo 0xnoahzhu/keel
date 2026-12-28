@@ -254,7 +254,7 @@ struct GlassAllA142UITests {
             size: .small
         )
         let btn = KeelButton(title: "Save", role: .primary, size: .medium)
-        let icon = KeelIconButton(symbolName: "plus", accessibilityTitle: "Add", sizeStyle: .compact20)
+        let icon = KeelIconButton(icon: .plus, accessibilityTitle: "Add", sizeStyle: .compact20)
         let popup = KeelPopUpButton(options: [.init(id: "a", title: "Immediate")], style: .plainFormRow)
         let pull = KeelPullDownButton(title: "Statements", style: .plain, size: .small)
         let chip = KeelChip(title: "NVDA", showsRemoveButton: true)
@@ -327,7 +327,7 @@ struct GlassAllA142UITests {
         #expect(glassBodies(in: explicitNone).isEmpty)
 
         // Single-symbol button is a circle
-        let symbolBtn = KeelButton(title: "", leadingSymbolName: "chevron.left", size: .small)
+        let symbolBtn = KeelButton(title: "", leadingIcon: .chevronLeft, size: .small)
         #expect(symbolBtn.intrinsicContentSize.width == symbolBtn.intrinsicContentSize.height)
         symbolBtn.frame = CGRect(origin: CGPoint(x: 16, y: 16), size: symbolBtn.intrinsicContentSize)
         host.addSubview(symbolBtn)
@@ -335,14 +335,14 @@ struct GlassAllA142UITests {
         #expect(try #require(firstEffect(in: symbolBtn)).cornerRadius == symbolBtn.bounds.height * 0.5)
 
         // KeelIconButton defaults to .regular circle; destructive icon button stays neutral at rest and gets red tint only on hover/press.
-        let iconBtn = KeelIconButton(symbolName: "plus", accessibilityTitle: "Add", sizeStyle: .compact20)
+        let iconBtn = KeelIconButton(icon: .plus, accessibilityTitle: "Add", sizeStyle: .compact20)
         #expect(iconBtn.glass == .regular)
         iconBtn.frame = CGRect(origin: CGPoint(x: 50, y: 16), size: iconBtn.intrinsicContentSize)
         host.addSubview(iconBtn)
         iconBtn.layoutSubtreeIfNeeded()
         #expect(try #require(firstEffect(in: iconBtn)).cornerRadius == 10)
 
-        let trashBtn = KeelIconButton(symbolName: "trash", accessibilityTitle: "Delete", sizeStyle: .compact20)
+        let trashBtn = KeelIconButton(icon: .trash, accessibilityTitle: "Delete", sizeStyle: .compact20)
         trashBtn.isDestructive = true
         trashBtn.frame = CGRect(origin: CGPoint(x: 76, y: 16), size: trashBtn.intrinsicContentSize)
         host.addSubview(trashBtn)
@@ -360,7 +360,7 @@ struct GlassAllA142UITests {
 
         // KeelGlassCapsuleGroup mounts only its own glassBody; its inner buttons keep glass == .none
         let group = KeelGlassCapsuleGroup(items: [
-            KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Bell"),
+            KeelGlassCapsuleItem(id: "bell", icon: .bell, accessibilityLabel: "Bell"),
             KeelGlassCapsuleItem(id: "today", title: "Back to Today", accessibilityLabel: "Back to Today")
         ])
         group.frame = CGRect(origin: CGPoint(x: 100, y: 16), size: group.intrinsicContentSize)
@@ -562,7 +562,7 @@ struct GlassAllA142UITests {
         let dest = KeelButton(title: "Cancel All", role: .destructive, size: .small, theme: theme)
         let tog = KeelButton(title: "Extended", role: .standard, size: .small, isToggled: true, theme: theme)
         let off = KeelButton(title: "Disabled", role: .standard, size: .medium, isEnabled: false, theme: theme)
-        let icon = KeelIconButton(symbolName: "eye", accessibilityTitle: "Quick Look", sizeStyle: .regular24, theme: theme)
+        let icon = KeelIconButton(icon: .eye, accessibilityTitle: "Quick Look", sizeStyle: .regular24, theme: theme)
         let seg = KeelSegmentedControl(
             segments: [.init(id: "all", title: "All"), .init(id: "stocks", title: "Stocks"), .init(id: "options", title: "Options")],
             selectedId: "all",

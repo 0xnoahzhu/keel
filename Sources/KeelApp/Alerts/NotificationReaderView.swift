@@ -87,7 +87,7 @@ final class NotificationReaderView: AlertsSurfaceView {
         quote = NotificationQuoteView(style: .quote, theme: theme)
         guidance = NotificationQuoteView(style: .guidance, theme: theme)
         readButton = KeelButton(title: "", size: .small, theme: theme)
-        deleteButton = KeelIconButton(symbolName: "trash", accessibilityTitle: "", sizeStyle: .regular24, isBordered: true, theme: theme)
+        deleteButton = KeelIconButton(icon: .trash, accessibilityTitle: "", sizeStyle: .medium26, isBordered: true, theme: theme)
         deleteButton.isDestructive = true
         levelField = KeelTextField(alignment: .right, theme: theme)
         levelField.usesFiguresFont = true
@@ -533,7 +533,8 @@ final class NotificationReaderView: AlertsSurfaceView {
         }
         let readSize = readButton.intrinsicContentSize
         let deleteSize = deleteButton.intrinsicContentSize
-        let trailingWidth = readSize.width + gap + deleteSize.width
+        // The bin is two points wider than the buttons with words are high; the gap gives them, and nothing else moves.
+        let trailingWidth = readSize.width + gap + deleteSize.width - 2
         if x > 0, x + trailingWidth > width {
             y += rowHeight + gap
         }

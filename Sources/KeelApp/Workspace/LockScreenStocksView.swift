@@ -35,7 +35,7 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         self.listBoxView = LockStocksListBoxView(viewModel: viewModel, theme: theme)
         self.plusButton = KeelIconButton(
-            symbolName: "plus",
+            icon: .plus,
             accessibilityTitle: viewModel.addTooltip,
             sizeStyle: .regular24,
             isEnabled: viewModel.canAdd,
@@ -43,7 +43,7 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         self.minusButton = KeelIconButton(
-            symbolName: "minus",
+            icon: .minus,
             accessibilityTitle: viewModel.removeTooltip,
             sizeStyle: .regular24,
             isEnabled: viewModel.canRemove,
@@ -182,8 +182,8 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
         listBoxView.frame = CGRect(x: 6, y: listY, width: max(0, w - 12), height: listH)
 
         let barY = listY + listH
-        plusButton.frame = CGRect(x: 6, y: barY + 2, width: 26, height: 24)
-        minusButton.frame = CGRect(x: 6 + 26 + 5, y: barY + 2, width: 26, height: 24)
+        plusButton.frame = CGRect(x: 7, y: barY + 1, width: 24, height: 26)
+        minusButton.frame = CGRect(x: 7 + 24 + 7, y: barY + 1, width: 24, height: 26)
     }
 
     override public func draw(_ dirtyRect: NSRect) {

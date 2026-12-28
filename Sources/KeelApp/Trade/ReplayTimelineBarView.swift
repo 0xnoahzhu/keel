@@ -65,15 +65,15 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         let loc = store.localizer
         self.viewModel = initial
         self.builtTrackWidth = initialTrackWidth
-        self.previousDayButton = KeelIconButton(symbolName: "chevron.left", accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
+        self.previousDayButton = KeelIconButton(icon: .chevronLeft, accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
         self.dateButton = KeelButton(title: "", role: .plain, size: .small, theme: theme)
-        self.nextDayButton = KeelIconButton(symbolName: "chevron.right", accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
+        self.nextDayButton = KeelIconButton(icon: .chevronRight, accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
         self.trackView = ReplayTrackView(viewModel: initial, localizer: loc, theme: theme)
-        self.playButton = KeelIconButton(symbolName: "play.fill", accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
+        self.playButton = KeelIconButton(icon: .play, accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
         self.speedSegments = KeelSegmentedControl(segments: [], size: .small, fitsTitles: true, theme: theme)
         self.speedSegments.titleSize = KeelControlSize.mini.fontSize
         self.speedButton = KeelButton(title: "", role: .plain, size: .small, theme: theme)
-        self.detailsButton = KeelIconButton(symbolName: "chevron.down", accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
+        self.detailsButton = KeelIconButton(icon: .chevronDown, accessibilityTitle: "", sizeStyle: .regular24, theme: theme)
         self.liveTag = ReplayLiveTagView(theme: theme)
         self.calendarPopover = ReplayCalendarPopover(
             viewModel: store.replayEngine.calendarViewModel(localizer: loc),
@@ -336,7 +336,7 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         pnlLabel.setAccessibilityLabel(loc.format("replayBar.dayPnL", vm.dateLabel))
         eventsLabel.text = vm.eventsCountText
 
-        playButton.symbolName = vm.isPlaying ? "pause.fill" : "play.fill"
+        playButton.icon = vm.isPlaying ? .pause : .play
         playButton.accessibilityTitle = labels.replayPlayPauseLabel(isPlaying: vm.isPlaying)
         playButton.toolTip = loc.string(vm.isPlaying ? "replay.pauseTooltip" : "replay.playTooltip")
 
@@ -360,9 +360,9 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         liveTag.toolTip = isConnected
             ? shown.map { loc.standingHelp($0, now: store.clock.now) } ?? loc.string("replay.liveTooltip") : loc.string("replay.frozenTooltip")
 
-        let detailsSymbol = vm.areTradeDetailsVisible ? "chevron.down" : "chevron.up"
-        if detailsButton.symbolName != detailsSymbol {
-            detailsButton.symbolName = detailsSymbol
+        let detailsIcon: KeelIcon = vm.areTradeDetailsVisible ? .chevronDown : .chevronUp
+        if detailsButton.icon != detailsIcon {
+            detailsButton.icon = detailsIcon
             if PageMotion.isWanted(for: detailsButton, theme: theme) { PageMotion.turn(detailsButton) }
         }
         detailsButton.accessibilityTitle = vm.detailsToggleLabel
@@ -418,8 +418,6 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         eventsLabel.color = theme.muted
         pnlNameLabel.color = theme.muted
         pnlLabel.color = pnlColor
-        previousDayButton.symbolName = "chevron.left"
-        nextDayButton.symbolName = "chevron.right"
     }
 
     // MARK: - Layout

@@ -1290,15 +1290,15 @@ struct UsingReplayOrderAndNarrowExpiriesA159Tests {
                                 "\(language) w=\(w): next visual width \(nextVisual.width) != prev \(visualW)")
                         if abs(visualW - 28) <= 0.5 {
                             saw28 = true
-                            glyph28 = strip.prevButton.effectiveSymbolPointSize
+                            glyph28 = strip.prevButton.iconBox
                         }
                         if abs(visualW - 24) <= 0.5 {
                             saw24 = true
-                            glyph24 = strip.prevButton.effectiveSymbolPointSize
+                            glyph24 = strip.prevButton.iconBox
                         }
                         if abs(visualW - 20) <= 0.5 {
                             saw20 = true
-                            glyph20 = strip.prevButton.effectiveSymbolPointSize
+                            glyph20 = strip.prevButton.iconBox
                         }
                         if w == 260 && abs(visualW - 28) <= 0.5 && after == 1 && strip.strip.showsDays {
                             saw28At260 = true
@@ -1320,7 +1320,8 @@ struct UsingReplayOrderAndNarrowExpiriesA159Tests {
                 let g24 = try #require(glyph24)
                 let g20 = try #require(glyph20)
                 #expect(abs(g28 - g24) <= 0.01, "\(language): glyph changed between 28 (\(g28)) and 24 (\(g24))")
-                #expect(g20 < g24, "\(language): glyph did not scale down at 20 (\(g20) vs \(g24))")
+                // The icon of 16 had to shrink for a circle of 20; that of the prototype is 13 and stands in every button of 20 (A194).
+                #expect(g20 == 13 && g24 == 13, "\(language): glyph is \(g20) at 20 and \(g24) at 24")
 
                 // Verify real clicks (including outer apron of 28x28 hit area at 20-pt arrow), keyboard stepping, and VoiceOver.
                 let w20 = Int((2 * reqCompact + OptionExpiryStripMetrics.arrowDeduction(arrowSize: 20)).rounded(.up))

@@ -25,8 +25,7 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
         self.store = store
         self.theme = theme
         modes = KeelSegmentedControl(segments: [], size: .largeCapsule, theme: theme)
-        eye = KeelIconButton(symbolName: "eye", accessibilityTitle: "", sizeStyle: .bar30, isBordered: true, theme: theme)
-        eye.usesCapsuleIconSize = true
+        eye = KeelIconButton(icon: .eye, accessibilityTitle: "", sizeStyle: .bar30, isBordered: true, theme: theme)
         super.init(frame: .zero)
         addSubview(modes)
         addSubview(eye)
@@ -53,9 +52,9 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
             isHidden = nextHidden
             layoutChanged = true
         }
-        let segments = [(WorkspaceDisplayMode.list, "list.bullet"), (.gallery, "square.grid.2x2")].map { mode, symbol in
+        let segments = [(WorkspaceDisplayMode.list, KeelIcon.list), (.gallery, .grid)].map { mode, icon in
             KeelSegmentItem(
-                id: mode.rawValue, symbolName: symbol,
+                id: mode.rawValue, icon: icon,
                 accessibilityLabel: spoken.displayModeLabel(mode), toolTip: spoken.displayModeLabel(mode)
             )
         }

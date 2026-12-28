@@ -282,9 +282,9 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
                 let listId = row.id
                 if renameButtonsByListId[listId] == nil {
                     let rBtn = KeelIconButton(
-                        symbolName: KeelDrawing.pencilSymbolName,
+                        icon: .pencil,
                         accessibilityTitle: loc.string("watchlist.renameListTip"),
-                        sizeStyle: .compact20,
+                        sizeStyle: .regular24,
                         theme: theme,
                         onAction: { [weak self] in
                             guard let self else { return }
@@ -299,9 +299,9 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
                 }
                 if deleteButtonsByListId[listId] == nil {
                     let dBtn = KeelIconButton(
-                        symbolName: "trash",
+                        icon: .trash,
                         accessibilityTitle: loc.string("watchlist.deleteListTip"),
-                        sizeStyle: .compact20,
+                        sizeStyle: .regular24,
                         theme: theme,
                         onAction: { [weak self] in
                             guard let self else { return }
@@ -680,7 +680,7 @@ private final class ManageListsRowsCanvasView: KeelFlippedView, KeelThemeable {
             KeelTypography.drawSingleLine(row.symbolCountText, in: countRect, font: countFont, color: theme.muted, alignment: .right)
             trailingEnd = countRect.minX - 8
         } else {
-            let btnsReserve: CGFloat = 6 + 20 + 8 + 20 + 8
+            let btnsReserve: CGFloat = 6 + 24 + KeelMetrics.tableRowButtonGap + 24 + 8
             let countRect = CGRect(x: rowRect.maxX - btnsReserve - 28, y: rowRect.minY, width: 28, height: rowRect.height)
             KeelTypography.drawSingleLine(row.symbolCountText, in: countRect, font: countFont, color: theme.muted, alignment: .right)
             trailingEnd = countRect.minX - 8

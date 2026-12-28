@@ -453,9 +453,7 @@ public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
         drawKeelCandlestickMark(in: markBox)
         if touchIDButton.isHidden {
             // Without Touch ID the PIN is typed: the shut padlock is a sign and no button.
-            KeelDrawing.drawSymbol(
-                named: "lock", in: touchIDButton.frame.insetBy(dx: 7, dy: 7), pointSize: 14.5, color: resolvedTheme.glassSecondaryInk
-            )
+            KeelDrawing.drawIcon(.lock, box: 16, in: touchIDButton.frame, color: resolvedTheme.glassSecondaryInk)
         }
     }
 
@@ -905,7 +903,7 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
         let symRect = CGRect(x: 16, y: 0, width: symW, height: rect.height)
         KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.glassInk, alignment: .left)
         let chevRect = CGRect(x: rect.maxX - 22, y: rect.midY - 6, width: 10, height: 12)
-        KeelDrawing.drawChevron(direction: .upDown, in: chevRect.insetBy(dx: -2.5, dy: -1.5), lineWidth: 1.35, color: theme.glassSecondaryInk)
+        KeelDrawing.drawIcon(.lockPick, box: 12, in: chevRect, color: theme.glassSecondaryInk)
         let nameRect = CGRect(x: symRect.maxX + 7, y: 0, width: max(0, chevRect.minX - 6 - (symRect.maxX + 7)), height: rect.height)
         KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .left)
     }
@@ -1203,7 +1201,7 @@ final class LockPadlockView: KeelFlippedView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.drawSymbol(named: "lock", in: bounds, pointSize: 14.5, color: color)
+        KeelDrawing.drawIcon(.lock, box: 16, in: bounds, color: color)
     }
 }
 
@@ -1609,7 +1607,7 @@ private final class LockPickerMenuRowsView: KeelFlippedView, KeelThemeable {
 
             if item.isChecked {
                 let checkRect = CGRect(x: rRect.minX + 5, y: rRect.midY - 8, width: 16, height: 16)
-                KeelDrawing.drawCheckmark(in: checkRect, lineWidth: 2, color: checkColor)
+                KeelDrawing.drawIcon(.tick, box: 14, in: checkRect, color: checkColor)
             }
 
             let symRect = CGRect(x: rRect.minX + 26, y: rRect.minY, width: 54, height: rRect.height)

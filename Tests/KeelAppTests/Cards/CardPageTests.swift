@@ -732,11 +732,8 @@ struct CardPageTests {
         )
         let summary = AccountSummaryView(viewModel: vm, summaryAccessibilityLabel: "Account", theme: .default)
         let button = summary.makeCardButton
-        #expect(button.symbolName == KeelDrawing.cardSymbolName, "button should use Keel's own card icon")
-        #expect(button.sizeStyle == .compact20 && button.glass == .regular)
-        #expect(KeelDrawing.symbolPointSize(for: button.symbolName, box: 13) == 13)
-        let template = try #require(KeelDrawing.templateImage(named: KeelDrawing.cardSymbolName, size: CGSize(width: 20, height: 20)))
-        #expect(template.isTemplate)
+        #expect(button.icon == .card, "button should use Keel's own card icon")
+        #expect(button.sizeStyle == .regular24 && button.glass == .regular && button.iconBox == 13)
 
         // Compare drawn pixels against the exact prototype SVG path in a 20x20 box at 1x and 2x.
         func rasterize(scale: Int, draw: (CGRect) -> Void) throws -> [UInt8] {
@@ -789,15 +786,10 @@ struct CardPageTests {
                 path.stroke()
             }
             let actual = try rasterize(scale: scale) { box in
-                KeelDrawing.drawSymbol(named: button.symbolName, in: box, pointSize: 20, color: .black)
+                KeelDrawing.drawIcon(button.icon, box: 20, in: box, color: .black)
             }
             let mismatches = zip(expected, actual).count { abs(Int($0) - Int($1)) > 2 }
             #expect(mismatches == 0, "scale \(scale)x had \(mismatches) pixel mismatches against prototype SVG")
-            let fromTemplate = try rasterize(scale: scale) { box in
-                template.draw(in: box)
-            }
-            let templateMismatches = zip(expected, fromTemplate).count { abs(Int($0) - Int($1)) > 2 }
-            #expect(templateMismatches == 0, "template at \(scale)x had \(templateMismatches) pixel mismatches against prototype SVG")
         }
     }
 

@@ -331,8 +331,8 @@ public final class TradeAlertHeaderButton: ChartBarControl {
 
     override fileprivate func drawFace(in rect: CGRect) {
         let left = ChartButtonLook.padding
-        KeelDrawing.drawSymbol(
-            named: "bell", in: CGRect(x: left, y: rect.midY - 7, width: 14, height: 14), pointSize: 12, weight: .regular,
+        KeelDrawing.drawIcon(
+            .bell, box: 12, in: CGRect(x: left, y: rect.midY - 7, width: 14, height: 14),
             color: ink(theme.isWindowInactive ? theme.glassInk : theme.warningFill)
         )
         KeelTypography.drawSingleLine(

@@ -1237,12 +1237,7 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
             }
         } else {
             let iconRect = CGRect(x: 10, y: 7.5, width: 13, height: 13)
-            KeelDrawing.drawSymbol(
-                named: "exclamationmark.triangle",
-                in: iconRect,
-                pointSize: 12,
-                color: theme.text
-            )
+            KeelDrawing.drawIcon(.warning, box: 13, in: iconRect, color: theme.text)
         }
 
         let textX = textInset

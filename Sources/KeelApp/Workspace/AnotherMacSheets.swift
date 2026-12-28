@@ -367,9 +367,7 @@ final class AnotherMacSheetView: KeelFlippedView {
             KeelTypography.drawSingleLine(row.status, in: line, font: KeelTypography.font(.body), color: color, alignment: .right)
         }
         if let problem = places.problem {
-            KeelDrawing.drawSymbol(
-                named: "exclamationmark.triangle", in: CGRect(x: Self.edge, y: problem.minY + 1, width: 13, height: 13), pointSize: 12, color: theme.danger
-            )
+            KeelDrawing.drawIcon(.warning, box: 13, in: CGRect(x: Self.edge, y: problem.minY + 1, width: 13, height: 13), color: theme.danger)
         }
         for block in places.blocks { KeelTypography.withoutHidden(block.text).draw(with: block.rect, options: .usesLineFragmentOrigin) }
     }

@@ -132,14 +132,14 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
         self.laterExpiriesHelp = laterExpiriesHelp
         self.theme = theme
         self.prevButton = KeelIconButton(
-            symbolName: "chevron.left",
+            icon: .chevronLeft,
             accessibilityTitle: earlierExpiriesHelp,
             sizeStyle: .regular24,
             isEnabled: strip.canGoBack,
             theme: theme
         )
         self.nextButton = KeelIconButton(
-            symbolName: "chevron.right",
+            icon: .chevronRight,
             accessibilityTitle: laterExpiriesHelp,
             sizeStyle: .regular24,
             isEnabled: strip.canGoOn,

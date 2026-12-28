@@ -99,10 +99,10 @@ public enum ShellSnapshots {
         // A124: what comes out of the bell. The words are those of the prototype.
         SnapshotCase(name: "notice-sent") { ctx in
             let words = ctx.store.localizer
-            ctx.store.tell(.info, "checkmark", words.format("notice.order.sent", "Buy 100 NVDA"), "Limit 184.36", goal: .orders)
+            ctx.store.tell(.info, "check", words.format("notice.order.sent", "Buy 100 NVDA"), "Limit 184.36", goal: .orders)
         },
         SnapshotCase(name: "notice-rejected") { ctx in
-            ctx.store.tell(.error, "xmark.octagon", ctx.store.localizer.string("notice.order.rejected"), "The stop price is above the last price", goal: .orders)
+            ctx.store.tell(.error, "error", ctx.store.localizer.string("notice.order.rejected"), "The stop price is above the last price", goal: .orders)
         },
         SnapshotCase(name: "notice-lost") { ctx in
             await ctx.broker?.setConnectionUp(false)

@@ -631,7 +631,7 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
                 if entry.isSelected {
                     let checkX: CGFloat = 15
                     let checkRect = CGRect(x: checkX, y: r.midY - 5, width: 10.5, height: 10.5)
-                    KeelDrawing.drawCheckmark(in: checkRect, lineWidth: 1.65, color: fg)
+                    KeelDrawing.drawIcon(.tick, box: 14, in: checkRect, color: fg)
                 }
 
                 let titleX = OrderTypeMenuView.titleInset

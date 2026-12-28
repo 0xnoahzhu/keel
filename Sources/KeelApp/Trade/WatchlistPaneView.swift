@@ -611,7 +611,7 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
 
             if i == 1 {
                 let chevRect = CGRect(x: fRect.maxX - 21, y: fRect.midY - 6.5, width: 13, height: 13)
-                KeelDrawing.drawDisclosure(.right, in: chevRect, color: theme.glassInk)
+                KeelDrawing.drawIcon(.chevronRight, box: 13, in: chevRect, color: theme.glassInk)
             }
         }
     }
@@ -726,7 +726,7 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
 
                 if row.showsCheckmark {
                     let ckRect = CGRect(x: rBox.minX + 6, y: rBox.midY - 6.5, width: 13, height: 13)
-                    KeelDrawing.drawCheckmark(in: ckRect, lineWidth: 1.3, color: theme.glassInk)
+                    KeelDrawing.drawIcon(.check, box: 13, in: ckRect, color: theme.glassInk)
                 }
 
                 let countW = ceil(KeelTypography.measureSingleLine(row.symbolCountText, font: countFont).width) + 2

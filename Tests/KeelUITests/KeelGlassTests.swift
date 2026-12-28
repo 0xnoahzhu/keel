@@ -327,7 +327,7 @@ struct KeelGlassTests {
         #expect(tintedBtn.glass == .tinted)
         #expect(containsGlassEffectView(tintedBtn))
 
-        let iconBtn = KeelIconButton(symbolName: "eye", accessibilityTitle: "Quick Look", sizeStyle: .compact20)
+        let iconBtn = KeelIconButton(icon: .eye, accessibilityTitle: "Quick Look", sizeStyle: .compact20)
         #expect(iconBtn.glass == .regular)
         iconBtn.frame = CGRect(x: 10, y: 50, width: 20, height: 20)
         host.addSubview(iconBtn)
@@ -369,7 +369,7 @@ struct KeelGlassTests {
 
         let group = KeelGlassCapsuleGroup(
             items: [
-                KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Notifications", badgeText: "3", badgeIsUrgent: true)
+                KeelGlassCapsuleItem(id: "bell", icon: .bell, accessibilityLabel: "Notifications", badgeText: "3", badgeIsUrgent: true)
             ],
             theme: .default
         )
@@ -383,7 +383,7 @@ struct KeelGlassTests {
 
         // Updating badge count keeps the same underlying button view and icon layer.
         group.items = [
-            KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Notifications", badgeText: "4", badgeIsUrgent: true)
+            KeelGlassCapsuleItem(id: "bell", icon: .bell, accessibilityLabel: "Notifications", badgeText: "4", badgeIsUrgent: true)
         ]
         #expect(group.iconLayer(for: "bell") === originalIconLayer)
 
@@ -417,7 +417,7 @@ struct KeelGlassTests {
 
         var selected: [String] = []
         let iconGroup = KeelGlassCapsuleGroup(
-            items: [KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Notifications")],
+            items: [KeelGlassCapsuleItem(id: "bell", icon: .bell, accessibilityLabel: "Notifications")],
             theme: .default
         ) { selected.append($0) }
         iconGroup.frame = CGRect(x: 20, y: 20, width: 36, height: 36)

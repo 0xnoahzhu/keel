@@ -865,8 +865,8 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         theme.stepperDividerColor(isEnabled: isEnabled).setFill()
         CGRect(x: floor(halfW - dividerW * 0.5), y: inset, width: dividerW, height: max(0, rect.height - inset * 2)).fill(using: .sourceOver)
         let ink = isEnabled ? theme.glassInk : theme.disabledInk
-        KeelDrawing.drawStepSign(in: minus, isPlus: false, color: ink)
-        KeelDrawing.drawStepSign(in: plus, isPlus: true, color: ink)
+        KeelDrawing.drawIcon(.minus, box: 13, in: minus, color: ink)
+        KeelDrawing.drawIcon(.plus, box: 13, in: plus, color: ink)
     }
 
     override public func accessibilityChildren() -> [Any]? {
@@ -995,6 +995,11 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     /// Underlying `KeelGlassBody` of `fieldGlass`.
     var glassBody: KeelGlassBody? { fieldGlass?.glassBody }
+
+    /// The smaller icon of a field that belongs to a list or a page; it stands nearer to the words, which stay where they are.
+    public var hasSmallIcon = false {
+        didSet { if hasSmallIcon != oldValue { needsDisplay = true } }
+    }
 
     /// In a sheet with small controls the words are small too; the capsule keeps its height.
     public var hasSmallText = false {
@@ -1186,7 +1191,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     private var iconLook: (x: CGFloat, box: CGFloat, textX: CGFloat) {
         switch surfaceStyle {
         case .toolbar, .panel: (9, 17, 31.5)
-        case .content: (9, 16, 31)
+        case .content: hasSmallIcon ? (13, 13, 31) : (9, 16, 31)
         }
     }
 
@@ -1496,12 +1501,10 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         let look = iconLook, iconSize = look.box
         let iconX = look.x
         let iconRect = CGRect(x: iconX, y: rect.midY - iconSize * 0.5, width: iconSize, height: iconSize)
-        KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: iconSize * 0.85, color: secondaryInk)
+        KeelDrawing.drawIcon(.search, box: iconSize, in: iconRect, color: secondaryInk)
 
         if showsCross {
-            let clr = clearButtonRect
-            KeelDrawing.fillRoundedRect(clr.insetBy(dx: 2, dy: 2), radius: 7, color: theme.controlSubtleFill)
-            KeelDrawing.drawCross(in: clr, radius: 2.8, lineWidth: 1.3, color: secondaryInk)
+            KeelDrawing.drawIcon(.clear, box: 18, in: clearButtonRect, color: secondaryInk, well: theme.controlSubtleFill)
         } else if let shortcutHint, let w = shortcutHintWidth {
             let font = hintFont
             let x = rect.maxX - w - 8

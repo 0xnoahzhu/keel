@@ -677,13 +677,9 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
 
         let circle = CGRect(x: 6, y: (rect.height - Self.iconSide) / 2, width: Self.iconSide, height: Self.iconSide)
         KeelDrawing.fillRoundedRect(circle, radius: Self.iconSide / 2, color: iconBadgeFill(for: notice.tone))
-        KeelDrawing.drawSymbol(
-            named: notice.symbolName,
-            in: circle.insetBy(dx: 4.5, dy: 4.5),
-            pointSize: 12,
-            weight: .medium,
-            color: iconInk(for: notice.tone)
-        )
+        if let icon = KeelIcon.named(notice.symbolName) {
+            KeelDrawing.drawIcon(icon, box: 15, in: circle, color: iconInk(for: notice.tone))
+        }
 
         let textWidth = rect.width - Self.textStart - buttonRoom(for: notice)
         guard textWidth > 8 else { return }

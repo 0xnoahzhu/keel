@@ -544,11 +544,11 @@ struct UsingGlassPagesA143Tests {
             canvas.addSubview(overlay)
 
             let specs: [PortfolioRowActionsOverlayView.ButtonSpec] = [
-                .init(id: "sel-add", frame: CGRect(x: 234, y: 20, width: 56, height: 20), title: "Add\u{2026}", symbolName: nil, isEnabled: true, isDestructive: false, isOnSelectedRow: true, isHovered: false, isPressed: false),
-                .init(id: "sel-close", frame: CGRect(x: 296, y: 20, width: 64, height: 20), title: "Close\u{2026}", symbolName: nil, isEnabled: true, isDestructive: true, isOnSelectedRow: true, isHovered: false, isPressed: false),
-                .init(id: "sel-off", frame: CGRect(x: 366, y: 20, width: 64, height: 20), title: "Modify", symbolName: nil, isEnabled: false, isDestructive: false, isOnSelectedRow: true, isHovered: false, isPressed: false),
-                .init(id: "hov-add", frame: CGRect(x: 234, y: 68, width: 56, height: 20), title: "Add\u{2026}", symbolName: nil, isEnabled: true, isDestructive: false, isOnSelectedRow: false, isHovered: false, isPressed: false),
-                .init(id: "hov-close", frame: CGRect(x: 296, y: 68, width: 64, height: 20), title: "Close\u{2026}", symbolName: nil, isEnabled: true, isDestructive: true, isOnSelectedRow: false, isHovered: false, isPressed: false)
+                .init(id: "sel-add", frame: CGRect(x: 234, y: 20, width: 56, height: 20), title: "Add\u{2026}", sign: nil, isEnabled: true, isDestructive: false, isOnSelectedRow: true, isHovered: false, isPressed: false),
+                .init(id: "sel-close", frame: CGRect(x: 296, y: 20, width: 64, height: 20), title: "Close\u{2026}", sign: nil, isEnabled: true, isDestructive: true, isOnSelectedRow: true, isHovered: false, isPressed: false),
+                .init(id: "sel-off", frame: CGRect(x: 366, y: 20, width: 64, height: 20), title: "Modify", sign: nil, isEnabled: false, isDestructive: false, isOnSelectedRow: true, isHovered: false, isPressed: false),
+                .init(id: "hov-add", frame: CGRect(x: 234, y: 68, width: 56, height: 20), title: "Add\u{2026}", sign: nil, isEnabled: true, isDestructive: false, isOnSelectedRow: false, isHovered: false, isPressed: false),
+                .init(id: "hov-close", frame: CGRect(x: 296, y: 68, width: 64, height: 20), title: "Close\u{2026}", sign: nil, isEnabled: true, isDestructive: true, isOnSelectedRow: false, isHovered: false, isPressed: false)
             ]
             overlay.sync(specs: specs, theme: theme)
             canvas.layoutSubtreeIfNeeded()
@@ -560,7 +560,7 @@ struct UsingGlassPagesA143Tests {
             // Measure actual bare glass background luminance behind words (by hiding text via empty titles temporarily).
             let bareSpecs = specs.map {
                 PortfolioRowActionsOverlayView.ButtonSpec(
-                    id: $0.id, frame: $0.frame, title: "", symbolName: nil,
+                    id: $0.id, frame: $0.frame, title: "", sign: nil,
                     isEnabled: $0.isEnabled, isDestructive: $0.isDestructive,
                     isOnSelectedRow: $0.isOnSelectedRow, isHovered: false, isPressed: false
                 )

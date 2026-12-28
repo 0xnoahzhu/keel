@@ -270,7 +270,7 @@ struct GlassInteractionA137Tests {
     func singleItemCapsuleGroupPressLifecycleAndVoiceOverHitTest() throws {
         var clicks = 0
         let group = KeelGlassCapsuleGroup(
-            items: [KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Notifications")],
+            items: [KeelGlassCapsuleItem(id: "bell", icon: .bell, accessibilityLabel: "Notifications")],
             theme: .default
         ) { _ in clicks += 1 }
         group.frame = CGRect(origin: CGPoint(x: 40, y: 40), size: group.intrinsicContentSize)
@@ -307,8 +307,8 @@ struct GlassInteractionA137Tests {
 
         // Press on rim, disable item while held -> re-enable -> stray mouseUp must NOT act!
         group.mouseDown(with: try mouseEvent(.leftMouseDown, at: rim, in: group, window: window))
-        group.items = [KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Notifications", isEnabled: false)]
-        group.items = [KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Notifications", isEnabled: true)]
+        group.items = [KeelGlassCapsuleItem(id: "bell", icon: .bell, accessibilityLabel: "Notifications", isEnabled: false)]
+        group.items = [KeelGlassCapsuleItem(id: "bell", icon: .bell, accessibilityLabel: "Notifications", isEnabled: true)]
         group.mouseUp(with: try mouseEvent(.leftMouseUp, at: rim, in: group, window: window))
         #expect(clicks == 0, "Stale single-item press fired after disabling")
     }
@@ -322,7 +322,7 @@ struct GlassInteractionA137Tests {
         let btn = KeelButton(title: "Columns\u{2026}", role: .standard, size: .small, theme: .default, glass: .regular) {
             btnClicks += 1
         }
-        let icon = KeelIconButton(symbolName: "eye", accessibilityTitle: "Quick Look", sizeStyle: .compact20, theme: .default, glass: .regular) {
+        let icon = KeelIconButton(icon: .eye, accessibilityTitle: "Quick Look", sizeStyle: .compact20, theme: .default, glass: .regular) {
             iconClicks += 1
         }
         btn.frame = CGRect(origin: CGPoint(x: 20, y: 40), size: btn.intrinsicContentSize)
@@ -377,11 +377,11 @@ struct GlassInteractionA137Tests {
         let btn = KeelButton(title: "Save", role: .primary, size: .small, theme: .default, glass: .tinted)
         btn.frame = CGRect(origin: CGPoint(x: 24, y: 20), size: btn.intrinsicContentSize)
 
-        let icon = KeelIconButton(symbolName: "eye", accessibilityTitle: "Quick Look", sizeStyle: .compact20, theme: .default, glass: .regular)
+        let icon = KeelIconButton(icon: .eye, accessibilityTitle: "Quick Look", sizeStyle: .compact20, theme: .default, glass: .regular)
         icon.frame = CGRect(origin: CGPoint(x: 24, y: 64), size: icon.intrinsicContentSize)
 
         let group = KeelGlassCapsuleGroup(
-            items: [KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Notifications")],
+            items: [KeelGlassCapsuleItem(id: "bell", icon: .bell, accessibilityLabel: "Notifications")],
             theme: .default
         )
         group.frame = CGRect(origin: CGPoint(x: 24, y: 108), size: group.intrinsicContentSize)

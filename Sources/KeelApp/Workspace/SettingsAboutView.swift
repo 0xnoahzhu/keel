@@ -463,13 +463,7 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
            let lostIcon = m.lostIconRect,
            let lostText = m.lostTextRect {
             PanelLook.drawBox(lostBox, theme: theme)
-            KeelDrawing.drawSymbol(
-                named: KeelDrawing.pencilSymbolName,
-                in: lostIcon,
-                pointSize: 14,
-                weight: .regular,
-                color: theme.text.withAlphaComponent(0.75)
-            )
+            KeelDrawing.drawIcon(.pencil, box: 16, in: lostIcon, color: theme.text.withAlphaComponent(0.75))
             let attrs = noteAttributes()
             let needed = PanelLook.height(of: warning, attributes: attrs, width: lostText.width)
             DrawnTextRecorder.note(DrawnText(

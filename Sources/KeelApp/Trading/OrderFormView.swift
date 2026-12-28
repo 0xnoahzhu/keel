@@ -2196,8 +2196,8 @@ final class OrderStepCapsuleView: KeelFlippedView, KeelThemeable, KeelAccessibil
         CGRect(x: dividerX, y: rect.minY + inset, width: dividerW, height: max(0, rect.height - inset * 2)).fill()
 
         let ink = isEnabled ? theme.glassInk : theme.disabledInk
-        KeelDrawing.drawStepSign(in: halves.minus, isPlus: false, color: ink)
-        KeelDrawing.drawStepSign(in: halves.plus, isPlus: true, color: ink)
+        KeelDrawing.drawIcon(.minus, box: 13, in: halves.minus, color: ink)
+        KeelDrawing.drawIcon(.plus, box: 13, in: halves.plus, color: ink)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -2777,8 +2777,8 @@ private final class FormDisclosureHeaderView: FormPressableRowView, KeelThemeabl
         if let context = NSGraphicsContext.current?.cgContext {
             context.translateBy(x: middle.x, y: middle.y)
             context.rotate(by: turned * .pi / 2)
-            KeelDrawing.drawDisclosure(
-                .right,
+            KeelDrawing.drawIcon(
+                .disclosure, box: size,
                 in: CGRect(x: -size / 2, y: -size / 2, width: size, height: size),
                 color: theme.muted
             )

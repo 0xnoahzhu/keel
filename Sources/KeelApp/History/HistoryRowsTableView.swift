@@ -334,9 +334,7 @@ class HistoryRowsTableView: NSTableView, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private func drawNote(_ text: String, in rect: CGRect) {
-        KeelDrawing.drawSymbol(
-            named: "info.circle", in: CGRect(x: visibleRect.minX + 8, y: rect.midY - 6.5, width: 13, height: 13), pointSize: 12, color: theme.muted
-        )
+        KeelDrawing.drawIcon(.info, box: 13, in: CGRect(x: visibleRect.minX + 8, y: rect.midY - 6.5, width: 13, height: 13), color: theme.muted)
         KeelTypography.drawSingleLine(
             text, in: CGRect(x: visibleRect.minX + 27, y: rect.minY, width: max(0, visibleRect.width - 35), height: rect.height),
             font: KeelTypography.font(.body, tabularDigits: true), color: theme.muted, alignment: .left
@@ -383,8 +381,8 @@ class HistoryRowsTableView: NSTableView, NSTableViewDataSource, NSTableViewDeleg
             let font = Self.font(for: cell, isNumber: column.isNumber, width: area.width)
             if isRefused, column.id == HistoryPageState.TradeColumn.symbol.rawValue {
                 let width = min(area.width - 16, ceil(KeelTypography.measureSingleLine(cell.text, font: font).width) + 1)
-                KeelDrawing.drawSymbol(
-                    named: "info.circle", in: CGRect(x: area.minX + width + 4, y: rect.midY - 6, width: 12, height: 12), pointSize: 11,
+                KeelDrawing.drawIcon(
+                    .info, box: 13, in: CGRect(x: area.minX + width + 4, y: rect.midY - 6, width: 12, height: 12),
                     color: isOnTint ? theme.onTint : theme.muted
                 )
                 area.size.width = width

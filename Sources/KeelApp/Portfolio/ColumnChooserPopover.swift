@@ -218,6 +218,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         self.findField.cancelsAtOnce = true
+        self.findField.hasSmallIcon = true
         self.shownListView = ShownColumnsDocumentView(
             rows: viewModel.shownColumns,
             reorderController: reorderController,
@@ -624,7 +625,7 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable, Ke
         if hoveredRemoveId == id, !theme.isWindowInactive {
             KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
         }
-        KeelDrawing.drawCross(in: rect.insetBy(dx: 5, dy: 5), radius: 3.4, lineWidth: 1.1, color: theme.glassInk)
+        KeelDrawing.drawIcon(.xmark, box: 13, in: rect, color: theme.glassInk)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -774,7 +775,7 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
         if hoveredItemId == id, !theme.isWindowInactive {
             KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
         }
-        KeelDrawing.drawStepSign(in: rect, isPlus: true, color: theme.glassInk)
+        KeelDrawing.drawIcon(.plus, box: 13, in: rect, color: theme.glassInk)
     }
 
     /// `marksFirst`: something was typed, and Return adds the first hit. Elsewhere the mark stays where the arrows have put it.

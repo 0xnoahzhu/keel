@@ -904,7 +904,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
 
                 if item.isChecked == true {
                     let ckRect = CGRect(x: 10.5, y: r.midY - 7, width: 14, height: 14)
-                    KeelDrawing.drawCheckmark(in: ckRect, lineWidth: 1.6, color: fg)
+                    KeelDrawing.drawIcon(.tick, box: 14, in: ckRect, color: fg)
                 }
 
                 var trailReserved: CGFloat = 16
@@ -916,7 +916,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
                     trailReserved = 16 + keyW + 8
                 } else if item.hasSubmenu {
                     let chevRect = CGRect(x: rect.width - 27.5, y: r.midY - 6.5, width: 13, height: 13)
-                    KeelDrawing.drawDisclosure(.right, in: chevRect, color: isHi ? theme.onTint : item.isEnabled ? theme.menuShortcut : theme.menuDisabled)
+                    KeelDrawing.drawIcon(.disclosure, box: 13, in: chevRect, color: isHi ? theme.onTint : item.isEnabled ? theme.menuShortcut : theme.menuDisabled)
                     trailReserved = 28
                 }
 

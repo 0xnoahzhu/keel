@@ -290,6 +290,11 @@ public final class KeelChip: NSView, KeelThemeable {
         return NSSize(width: ceil(10 + textW + (showsRemoveButton ? Self.crossRoom : 10)), height: preferredHeight)
     }
 
+    /// The side of the cross.
+    public var crossSize: CGFloat = 13 {
+        didSet { if crossSize != oldValue { redrawFace() } }
+    }
+
     /// Behind the title of a chip that can be taken away: 2, the button of 24 with the cross in its middle, 2.
     private static let crossRoom: CGFloat = 28
 
@@ -420,14 +425,14 @@ public final class KeelChip: NSView, KeelThemeable {
 
         if showsRemoveButton {
             let hit = removeHitRect
-            let side = min(16, min(hit.width, hit.height) - 6)
+            let side = min(18, min(hit.width, hit.height) - 6)
             if side > 4 {
                 let circle = CGRect(x: hit.midX - side * 0.5, y: hit.midY - side * 0.5, width: side, height: side)
                 if isRemoveHovered && isEnabled {
                     let hoverFill = usesGlass ? theme.glassHover : theme.hoverOverlay
                     KeelDrawing.fillRoundedRect(circle, radius: circle.height * 0.5, color: hoverFill)
                 }
-                KeelDrawing.drawCross(in: circle, radius: 3.1, lineWidth: 1, color: ink)
+                KeelDrawing.drawIcon(.xmark, box: crossSize, in: circle, color: ink)
             }
         }
     }
@@ -1244,10 +1249,6 @@ public final class KeelSparklineView: NSView, KeelThemeable {
 ///
 /// Holds no hardcoded wording: callers pass localized `title`, `subtitle`, and optional `actionTitle`.
 public final class KeelEmptyStateView: NSView, KeelThemeable {
-    public var symbolName: String? {
-        didSet { needsDisplay = true }
-    }
-
     public var title: String {
         didSet {
             invalidateIntrinsicContentSize()
@@ -1291,7 +1292,6 @@ public final class KeelEmptyStateView: NSView, KeelThemeable {
     private let actionButton: KeelButton
 
     public init(
-        symbolName: String? = nil,
         title: String,
         subtitle: String,
         titleStyle: TitleStyle = .head,
@@ -1299,7 +1299,6 @@ public final class KeelEmptyStateView: NSView, KeelThemeable {
         theme: KeelTheme = .default,
         onAction: (() -> Void)? = nil
     ) {
-        self.symbolName = symbolName
         self.title = title
         self.subtitle = subtitle
         self.actionTitle = actionTitle
@@ -1340,7 +1339,6 @@ public final class KeelEmptyStateView: NSView, KeelThemeable {
     }
 
     private static let gap: CGFloat = 6
-    private static let iconHeight: CGFloat = 22
 
     private var titleHeight: CGFloat {
         titleStyle == .large ? KeelTextStyle.title3.lineHeight : KeelTextStyle.headline.lineHeight
@@ -1355,11 +1353,11 @@ public final class KeelEmptyStateView: NSView, KeelThemeable {
         ).height)
     }
 
-    /// Icon, title, sentence and button, 6 below each other, together in the middle of the view.
-    private func parts(in size: CGSize) -> (icon: CGRect, title: CGRect, subtitle: CGRect, button: CGRect) {
+    /// Title, sentence and button, 6 below each other, together in the middle of the view.
+    private func parts(in size: CGSize) -> (title: CGRect, subtitle: CGRect, button: CGRect) {
         let width = max(0, size.width - 32)
         let button = actionButton.isHidden ? .zero : actionButton.intrinsicContentSize
-        let heights = [symbolName == nil ? 0 : Self.iconHeight, titleHeight, subtitleHeight(forWidth: width), button.height]
+        let heights = [titleHeight, subtitleHeight(forWidth: width), button.height]
         let whole = heights.reduce(0, +) + Self.gap * CGFloat(heights.count { $0 > 0 } - 1)
         var y = max(8, ((size.height - whole) * 0.5).rounded(.down)), places: [CGRect] = []
         for height in heights {
@@ -1367,7 +1365,7 @@ public final class KeelEmptyStateView: NSView, KeelThemeable {
             if height > 0 { y += height + Self.gap }
         }
         let buttonX = ((size.width - button.width) * 0.5).rounded(.down)
-        return (places[0], places[1], places[2], CGRect(origin: CGPoint(x: buttonX, y: places[3].minY), size: button))
+        return (places[0], places[1], CGRect(origin: CGPoint(x: buttonX, y: places[2].minY), size: button))
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -1383,9 +1381,6 @@ public final class KeelEmptyStateView: NSView, KeelThemeable {
     override public func draw(_ dirtyRect: NSRect) {
         guard bounds.width > 32, bounds.height > 0 else { return }
         let parts = parts(in: bounds.size)
-        if let symbolName {
-            KeelDrawing.drawSymbol(named: symbolName, in: parts.icon, pointSize: 18, color: theme.muted)
-        }
         KeelTypography.drawSingleLine(
             title, in: parts.title,
             font: titleStyle == .large ? KeelTypography.font(.title3) : KeelTypography.font(.headline),

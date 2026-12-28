@@ -276,9 +276,8 @@ final class ImportStatementView: KeelFlippedView {
         }
 
         if let problem = model.problem {
-            KeelDrawing.drawSymbol(
-                named: "exclamationmark.triangle", in: CGRect(x: places.problem.minX, y: places.problem.minY + 1, width: 13, height: 13),
-                pointSize: 12, color: theme.danger
+            KeelDrawing.drawIcon(
+                .warning, box: 13, in: CGRect(x: places.problem.minX, y: places.problem.minY + 1, width: 13, height: 13), color: theme.danger
             )
             problemText(problem).draw(
                 with: CGRect(x: places.problem.minX + 20, y: places.problem.minY, width: places.problem.width - 20, height: places.problem.height),

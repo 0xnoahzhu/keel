@@ -1071,7 +1071,7 @@ internal enum ChartOverlays {
                     line2: line.detailLine ?? "",
                     line3: line.consequenceLine,
                     line3Tone: line.consequenceTone,
-                    iconName: line.showsBellIcon ? "bell.fill" : nil,
+                    iconName: line.showsBellIcon ? KeelIcon.bell.rawValue : nil,
                     isLegendFromEnd: line.isLegendFromSeriesEnd
                 )
             )
@@ -2096,7 +2096,7 @@ internal enum ChartOverlays {
 
         var contentX = pillRect.minX + 6.0
         if item.showsGripDots {
-            drawGripDots(in: CGRect(x: contentX + 4.0, y: pillRect.midY - 4.2, width: 5.0, height: 8.4), color: ink.withAlphaComponent(0.7))
+            KeelDrawing.drawIcon(.grip, box: 13, in: CGRect(x: contentX, y: pillRect.midY - 6.5, width: 13, height: 13), color: ink.withAlphaComponent(0.7))
             contentX += 16.0
         }
         if item.line.showsBellIcon {
@@ -2113,17 +2113,19 @@ internal enum ChartOverlays {
         KeelTypography.drawSingleLine(item.displayText, in: textRect, font: figure11, color: ink)
 
         if let dropRect = item.dropButtonRect {
+            // As round as the design has it, at the side of the tag; what takes the click is wider than what is seen.
+            let button = CGRect(x: dropRect.minX, y: dropRect.minY, width: dropRect.height, height: dropRect.height)
             ChartButtonLook.drawGround(
-                dropRect, radius: ChartButtonLook.miniRadius, fill: theme.panel, isHovered: hotSpot == .drop(item.line.id),
+                button, radius: ChartButtonLook.miniRadius, fill: theme.panel, isHovered: hotSpot == .drop(item.line.id),
                 isPressed: pressed == .drop(item.line.id), theme: theme
             )
-            KeelDrawing.drawCross(in: dropRect, radius: 3.4, lineWidth: 1.2, color: theme.text)
+            KeelDrawing.drawIcon(.xmark, box: 13, in: button, color: theme.text)
         }
     }
 
     /// The bell of `Alert…`, in a square of `rect`.
     private static func drawBell(in rect: CGRect, color: NSColor) {
-        KeelDrawing.drawSymbol(named: "bell", in: rect, pointSize: rect.height * 0.8, weight: .regular, color: color)
+        KeelDrawing.drawIcon(.bell, box: rect.height, in: rect, color: color)
     }
 
     /// A surface that floats a little over the chart. The shadow falls downwards: its offset counts in the context's own points, where up is positive.
@@ -2424,17 +2426,6 @@ internal enum ChartOverlays {
     }
 
     // MARK: - Vector Micro-Glyphs (Zero External Image Assets)
-
-    private static func drawGripDots(in rect: CGRect, color: NSColor) {
-        color.setFill()
-        for row in 0..<3 {
-            for col in 0..<2 {
-                let dx = rect.minX + CGFloat(col) * 3.2
-                let dy = rect.minY + CGFloat(row) * 3.4
-                NSBezierPath(ovalIn: CGRect(x: dx, y: dy, width: 1.6, height: 1.6)).fill()
-            }
-        }
-    }
 
     // MARK: - Tool Geometry Builder (`PatternDetector.measure` / `PatternDetector.analyze`)
 

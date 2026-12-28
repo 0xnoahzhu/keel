@@ -414,7 +414,6 @@ internal enum PeekFactGridRenderer {
                 PeekThemePalette.drawIcon(
                     named: iconName,
                     in: CGRect(x: textMinX, y: chipRect.midY - 6.0, width: 12.0, height: 12.0),
-                    pointSize: 10.5,
                     color: colors.foreground
                 )
                 textMinX += 16.0

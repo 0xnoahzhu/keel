@@ -456,9 +456,9 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         self.actionGlassPlate = KeelGlassBody(cornerRadius: nil, isInteractive: false, theme: theme)
         self.actionGlassPlate.plainFill = theme.glassFill(for: .popover, isOffscreen: true)
         self.openButton = KeelIconButton(
-            symbolName: "arrow.up.right",
+            icon: .arrowUpRight,
             accessibilityTitle: localizer.string("chartsPage.openOnTradeTip"),
-            sizeStyle: .compact20,
+            sizeStyle: .regular24,
             isBordered: false,
             theme: buttonTheme,
             glass: .none
@@ -672,7 +672,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     /// The cross in the head over candles has the colour of the text; on the line of a small tile it is quieter.
     private static func makeRemoveButton(_ tile: ChartsGridTileViewModel, theme: KeelTheme) -> KeelIconButton {
         KeelIconButton(
-            symbolName: "xmark",
+            icon: .xmark,
             accessibilityTitle: tile.removeTooltip,
             sizeStyle: .compact20,
             isQuiet: tile.renderMode != .detailedCandles,
@@ -835,7 +835,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     private var intervalWidth: CGFloat { max(28, intervalButton.intrinsicContentSize.width) }
 
     private var actionPlateRect: CGRect {
-        placed(x: tileRect.width - 6 - 46, y: 32, width: 46, height: 24)
+        placed(x: tileRect.width - 6 - 50, y: 32, width: 50, height: 28)
     }
 
     private static var noteFont: NSFont { KeelTypography.systemFont(ofSize: 12, tabularDigits: true) }
@@ -1012,9 +1012,10 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
                 width: intervalWidth,
                 height: Self.lineIntervalHeight
             )
-            openButton.frame = placed(x: tileRect.width - 6 - 44, y: 34, width: 20, height: 20)
-            removeButton.frame = placed(x: tileRect.width - 6 - 22, y: 34, width: 20, height: 20)
-            actionGlassPlate.frame = actionPlateRect
+            let plate = actionPlateRect
+            actionGlassPlate.frame = plate
+            openButton.frame = CGRect(x: plate.minX + 2, y: plate.midY - 12, width: 24, height: 24)
+            removeButton.frame = CGRect(x: plate.maxX - 2 - 20, y: plate.midY - 10, width: 20, height: 20)
         }
     }
 

@@ -657,8 +657,7 @@ final class SearchRowView: KeelFlippedView, KeelThemeable {
 
         // Icon aligned directly under the search field's magnifying glass.
         let iconRect = CGRect(x: Self.iconX, y: (bounds.height - Self.iconBox) * 0.5, width: Self.iconBox, height: Self.iconBox)
-        let (symbolName, pointSize) = Self.iconSpec(for: row.place)
-        KeelDrawing.drawSymbol(named: symbolName, in: iconRect, pointSize: pointSize, weight: .medium, color: quiet)
+        KeelDrawing.drawIcon(Self.icon(of: row.place), box: 16, in: iconRect, color: quiet)
 
         func width(_ text: String, _ font: NSFont) -> CGFloat { ceil(KeelTypography.measureSingleLine(text, font: font).width) + 1 }
         func write(_ text: String, x: CGFloat, width: CGFloat, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left) {
@@ -693,22 +692,15 @@ final class SearchRowView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    private static func iconSpec(for place: PalettePlace) -> (name: String, pointSize: CGFloat) {
+    private static func icon(of place: PalettePlace) -> KeelIcon {
         switch place {
-        case .page(.portfolio), .portfolioTab:
-            return ("briefcase", 13.0)
-        case .page(.trade):
-            return (KeelDrawing.candlesSymbolName, 13.0)
-        case .page(.charts):
-            return ("square.grid.2x2", 14.5)
-        case .page(.history):
-            return ("clock", 13.5)
-        case .page(.notifications):
-            return ("bell", 13.5)
-        case .keyboardShortcuts:
-            return ("keyboard", 13.0)
-        case .settings, .settingsPane, .setting:
-            return ("gearshape", 13.5)
+        case .page(.portfolio), .portfolioTab: .briefcase
+        case .page(.trade): .candles
+        case .page(.charts): .grid
+        case .page(.history): .clock
+        case .page(.notifications): .bell
+        case .keyboardShortcuts: .keyboard
+        case .settings, .settingsPane, .setting: .gear
         }
     }
 }

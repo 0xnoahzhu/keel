@@ -557,7 +557,7 @@ struct UsingLensAndHoursBarA152Tests {
             user.marketMoves = false
             // Round icon buttons beside capsules: PortfolioPageTools.eye and ChartsPopOutButton.
             let portfolio = user.controller.portfolioPageViewController
-            #expect(portfolio.tools.eye.usesCapsuleIconSize)
+            #expect(portfolio.tools.eye.iconBox == 16.5)
 
             // Narrow 1000 pt window in Simplified Chinese with docked preview and Order Window.
             try await user.store.setLanguage(.simplifiedChinese)
@@ -835,8 +835,8 @@ struct UsingLensAndHoursBarA152Tests {
 
             let modesSeg = KeelSegmentedControl(
                 segments: [
-                    .init(id: "list", symbolName: "list.bullet", accessibilityLabel: "List"),
-                    .init(id: "tiles", symbolName: "square.grid.2x2", accessibilityLabel: "Tiles")
+                    .init(id: "list", icon: .list, accessibilityLabel: "List"),
+                    .init(id: "tiles", icon: .grid, accessibilityLabel: "Tiles")
                 ],
                 selectedId: "list",
                 visualStyle: .toolbarGlass,
@@ -846,8 +846,8 @@ struct UsingLensAndHoursBarA152Tests {
             modesSeg.frame = CGRect(origin: CGPoint(x: filterSeg.frame.maxX + 20, y: 20), size: modesSeg.intrinsicContentSize)
             bg.addSubview(modesSeg)
 
-            let eyeBtn = KeelIconButton(symbolName: "eye", accessibilityTitle: "Preview", sizeStyle: .toolbar28, isBordered: true, theme: theme)
-            eyeBtn.usesCapsuleIconSize = true
+            let eyeBtn = KeelIconButton(icon: .eye, accessibilityTitle: "Preview", sizeStyle: .toolbar28, isBordered: true, theme: theme)
+            eyeBtn.iconBox = KeelDrawing.capsuleIconBox(forHeight: 28)
             eyeBtn.frame = CGRect(origin: CGPoint(x: modesSeg.frame.maxX + 8, y: 20), size: eyeBtn.intrinsicContentSize)
             bg.addSubview(eyeBtn)
 

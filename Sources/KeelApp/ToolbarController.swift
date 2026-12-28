@@ -156,7 +156,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             items: [
                 KeelGlassCapsuleItem(
                     id: "sidebar",
-                    symbolName: "sidebar.left",
+                    icon: .sidebar,
                     accessibilityLabel: a11y.sidebarToggleLabel(),
                     toolTip: a11y.sidebarToggleHelp(isSidebarVisible: store.isSidebarVisible)
                 )
@@ -218,7 +218,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let label = store.accessibilityLabels.notificationsBellLabel(badge: badge)
         return KeelGlassCapsuleItem(
             id: "bell",
-            symbolName: bell?.isQuiet == true ? "bell.slash" : "bell",
+            icon: bell?.isQuiet == true ? .bellSlash : .bell,
             accessibilityLabel: label,
             toolTip: bell?.tooltip ?? label,
             badgeText: badge.unreadCount > 0 ? "\(badge.unreadCount)" : nil,
@@ -230,7 +230,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
     /// The padlock is open here and shut on the lock screen, on the same spot.
     private static func lockItem(store: KeelStore) -> KeelGlassCapsuleItem {
         let label = store.accessibilityLabels.lockButtonLabel()
-        return KeelGlassCapsuleItem(id: "lock", symbolName: "lock.open", accessibilityLabel: label, toolTip: "\(label) (\u{2318}L)")
+        return KeelGlassCapsuleItem(id: "lock", icon: .lockOpen, accessibilityLabel: label, toolTip: "\(label) (\u{2318}L)")
     }
 
     private func wireActions() {
@@ -343,7 +343,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             sidebarToggleGroup.items = [
                 KeelGlassCapsuleItem(
                     id: "sidebar",
-                    symbolName: "sidebar.left",
+                    icon: .sidebar,
                     accessibilityLabel: a11y.sidebarToggleLabel(),
                     toolTip: a11y.sidebarToggleHelp(isSidebarVisible: store.isSidebarVisible)
                 )

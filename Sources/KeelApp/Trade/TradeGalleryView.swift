@@ -495,7 +495,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         let marksWidth = (model.activeAlertCount > 0 ? 19 : 0) + (model.isFrozen ? KeelTagView.measuredSize(for: tag).width + 6 : 0)
         row.leading(model.symbol, font: KeelTypography.systemFont(ofSize: 13, weight: .bold), color: theme.text, reserving: marksWidth)
         if model.activeAlertCount > 0 {
-            row.symbol("bell", size: 13, pointSize: 11, color: theme.muted)
+            row.icon(.bell, size: 13, color: theme.muted)
         }
         if model.isFrozen {
             row.tag(tag)

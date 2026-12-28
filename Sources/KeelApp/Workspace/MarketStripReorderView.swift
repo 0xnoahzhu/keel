@@ -69,7 +69,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
 
         self.addButton = KeelButton(
             title: editor.addTitle,
-            leadingSymbolName: "plus",
+            leadingIcon: .plus,
             role: .standard,
             size: .small,
             isEnabled: editor.addOffReason == nil,
@@ -78,6 +78,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         )
 
         super.init(frame: .zero)
+        addButton.iconGap = 3
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(sectionTitle)

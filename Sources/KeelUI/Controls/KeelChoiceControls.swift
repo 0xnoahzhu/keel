@@ -7,7 +7,7 @@ import QuartzCore
 public struct KeelSegmentItem: Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String
-    public let symbolName: String?
+    public let icon: KeelIcon?
     public let accessibilityLabel: String?
     public let toolTip: String?
     public let isEnabled: Bool
@@ -16,7 +16,7 @@ public struct KeelSegmentItem: Sendable, Hashable, Identifiable {
     public init(
         id: String,
         title: String = "",
-        symbolName: String? = nil,
+        icon: KeelIcon? = nil,
         accessibilityLabel: String? = nil,
         toolTip: String? = nil,
         isEnabled: Bool = true,
@@ -24,7 +24,7 @@ public struct KeelSegmentItem: Sendable, Hashable, Identifiable {
     ) {
         self.id = id
         self.title = title
-        self.symbolName = symbolName
+        self.icon = icon
         self.accessibilityLabel = accessibilityLabel
         self.toolTip = toolTip
         self.isEnabled = isEnabled
@@ -708,19 +708,8 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
                 // Ordinary colour and ordinary weight of its neighbours; in a disabled control a segment is not dimmed twice.
                 let fg = theme.glassInk.faded(by: seg.isEnabled || !isEnabled ? 1 : 0.4)
 
-                if let symbol = seg.symbolName, seg.title.isEmpty {
-                    let dx = min(2, max(0, segRect.width * 0.5 - 1))
-                    let dy = min(2, max(0, segRect.height * 0.5 - 1))
-                    let box = segRect.insetBy(dx: dx, dy: dy)
-                    if !box.isNull, box.width > 0, box.height > 0 {
-                        let pointSize = KeelDrawing.symbolPointSize(for: symbol, box: iconBox) ?? (iconBox * 0.78)
-                        KeelDrawing.drawSymbol(
-                            named: symbol,
-                            in: box,
-                            pointSize: pointSize,
-                            color: fg
-                        )
-                    }
+                if let icon = seg.icon, seg.title.isEmpty {
+                    KeelDrawing.drawIcon(icon, box: iconBox, in: segRect, color: fg)
                 } else {
                     let dx = min(2, max(0, segRect.width * 0.5 - 0.5))
                     let box = segRect.insetBy(dx: dx, dy: 0)
@@ -1736,7 +1725,8 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
             color: fg,
             alignment: .left
         )
-        KeelDrawing.drawChevron(direction: .upDown, in: controlSize.chevronBox(in: rect), lineWidth: controlSize.chevronWidth, color: fg.faded(by: 0.8))
+        let box = controlSize.chevronBox(in: rect)
+        KeelDrawing.drawIcon(.popUpArrows, box: box.width, in: box, color: fg.faded(by: 0.8))
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -1759,9 +1749,6 @@ extension KeelControlSize {
         guard bounds.height > height else { return bounds }
         return CGRect(x: bounds.minX, y: bounds.minY + ((bounds.height - height) * 0.5).rounded(.down), width: bounds.width, height: height)
     }
-
-    /// The line of the chevron: 1.6 in its box of 16.
-    var chevronWidth: CGFloat { self == .mini ? 1.3 : 1.6 }
 
     func chevronBox(in rect: CGRect) -> CGRect {
         self == .mini
@@ -2135,10 +2122,11 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         KeelTypography.drawSingleLine(title, in: textRect, font: titleFont, color: fg, alignment: .left)
 
         if style == .bordered || (style == .plain && isTight) {
-            KeelDrawing.drawChevron(direction: .down, in: controlSize.chevronBox(in: rect), lineWidth: controlSize.chevronWidth, color: fg.faded(by: 0.7))
+            let box = controlSize.chevronBox(in: rect)
+            KeelDrawing.drawIcon(.pullDownArrow, box: box.width, in: box, color: fg.faded(by: 0.7))
         } else {
             let box = CGRect(x: rect.maxX - (style == .plain ? 20 : 17.5), y: rect.midY - 6.5, width: 13, height: 13)
-            KeelDrawing.drawChevron(direction: .down, in: box, lineWidth: 1, color: style == .plain ? fg : fg.faded(by: 0.7))
+            KeelDrawing.drawIcon(.chevronDown, box: 13, in: box, color: style == .plain ? fg : fg.faded(by: 0.7))
         }
     }
 }

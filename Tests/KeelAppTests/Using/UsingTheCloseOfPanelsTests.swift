@@ -58,7 +58,7 @@ struct UsingTheCloseOfPanelsTests {
             #expect(bar.commandBar.buttons.map(\.id) == ["cmd-add", "cmd-reduce", "cmd-close", "cmd-options"])
             #expect(bar.buttonHitRects.map(\.button.id) == bar.commandBar.buttons.map(\.id), "none is left out")
             for (one, next) in zip(bar.buttonHitRects, bar.buttonHitRects.dropFirst()) { #expect(next.rect.minX - one.rect.maxX >= 4) }
-            #expect(bar.moreButtonRect.width == 32 && bar.moreButtonRect.minX - (bar.buttonHitRects.last?.rect.maxX ?? 0) >= 4)
+            #expect(bar.moreButtonRect.width == 30 && bar.moreButtonRect.minX - (bar.buttonHitRects.last?.rect.maxX ?? 0) >= 4)
         }
     }
 
