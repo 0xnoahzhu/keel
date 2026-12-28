@@ -83,7 +83,7 @@ extension KeelStore {
     /// Lets one come out of the bell. A warning or an error that is told here stands at the bell or at its row as well.
     public func tell(
         _ tone: Notice.Tone, _ symbolName: String, _ title: String, _ text: String = "", shorter: String? = nil,
-        isOfIBKR: Bool = false, act: Notice.Act? = nil, actTitle: String = "", goal: Notice.Goal = .nothing, key: String? = nil, fact: String? = nil
+        shorterTitles: [String] = [], codes: String = "", isOfIBKR: Bool = false, act: Notice.Act? = nil, actTitle: String = "", goal: Notice.Goal = .nothing, key: String? = nil, fact: String? = nil
     ) {
         guard !isLocked else { return }
         if let key, let fact {
@@ -94,7 +94,7 @@ extension KeelStore {
         noticeDesk.number += 1
         let notice = Notice(
             id: "notice-\(noticeDesk.number)", tone: tone, symbolName: symbolName, title: Self.withoutStop(title), text: Self.withoutStop(text),
-            shorter: shorter, isOfIBKR: isOfIBKR, act: act, actTitle: actTitle, goal: goal, key: key, fact: fact
+            shorter: shorter, shorterTitles: shorterTitles.map(Self.withoutStop), codes: codes, isOfIBKR: isOfIBKR, act: act, actTitle: actTitle, goal: goal, key: key, fact: fact
         )
         noticeDesk.told = noticeDesk.told.suffix(29) + [notice]
         noticeDesk.queue.offer(notice, at: clock.uptime)
@@ -297,6 +297,19 @@ extension KeelStore {
     /// `Trailing Stop Limit`: where the prices of an order find no room its notice still does not read like one at the market.
     private func typeName(of draft: OrderDraft) -> String { draft.menuEntryId.map(tradingPhrases.typeLabel) ?? "" }
 
+    private func codes(of draft: OrderDraft) -> String { draft.menuEntryId == nil ? "" : tradingPhrases.priceCodes(of: draft).joined(separator: " ") }
+
+    /// `Changed: Buy 2 TSLA Dec 18 340 P` and so on: the head of a notice about one order with the shorter names of its contract (A217). Empty
+    /// for a stock, whose name has no longer form, and for a combination.
+    private func shorterTitles(_ key: String, _ what: String, _ contract: Contract, quantity: Decimal) -> [String] {
+        let name = tradingPhrases.contractName(contract, isPlural: quantity != 1)
+        guard contract.option != nil, what.contains(name) else { return [] }
+        return tradingPhrases.contractNameForms(contract).dropFirst().reduce(into: []) { titles, form in
+            let title = localizer.format(key, what.replacingOccurrences(of: name, with: form))
+            if form != name, titles.last != title { titles.append(title) }
+        }
+    }
+
     private func pieces(ofSentence sentence: String) -> [String] {
         let comma = localizer.string("ticket.sentence.separator")
         // Both prices of an order with a stop and a limit are one piece: without the second it would be another order.
@@ -359,7 +372,8 @@ extension KeelStore {
             let order = liveOpenOrders.first { $0.id == sent.orderId }
             tell(
                 .info, "checkmark", localizer.format("notice.order.sent", what), how, shorter: order.map { typeName(of: OrderTicketViewModel.draft(for: $0)) } ?? "",
-                goal: .orders, key: key, fact: "sent"
+                shorterTitles: order.map { shorterTitles("notice.order.sent", what, $0.contract, quantity: $0.totalQuantity) } ?? [],
+                codes: order.map { codes(of: OrderTicketViewModel.draft(for: $0)) } ?? "", goal: .orders, key: key, fact: "sent"
             )
         case .cancelled: tell(.info, "xmark", localizer.string("notice.order.cancelled"), what, goal: .orders, key: key, fact: "cancelled")
         case .expired: tell(.info, "clock", localizer.string("notice.order.expired"), what, goal: .orders, key: key, fact: "expired")
@@ -468,9 +482,17 @@ extension KeelStore {
         switch order.news {
         case .placed where key.flatMap { noticeDesk.facts[$0] }.map({ $0.hasPrefix("part") || $0.hasPrefix("filled") }) == true: return
         case .placed:
-            tell(.info, "checkmark", localizer.format("notice.order.sent", sentence.0), sentence.1, shorter: typeName(of: order.draft), goal: goal, key: key, fact: "sent")
+            tell(
+                .info, "checkmark", localizer.format("notice.order.sent", sentence.0), sentence.1, shorter: typeName(of: order.draft),
+                shorterTitles: shorterTitles("notice.order.sent", sentence.0, order.draft.contract, quantity: order.quantity),
+                codes: codes(of: order.draft), goal: goal, key: key, fact: "sent"
+            )
         case .changed:
-            tell(.info, "checkmark", localizer.format("notice.order.changed", sentence.0), sentence.1, shorter: typeName(of: order.draft), goal: goal, key: key)
+            tell(
+                .info, "checkmark", localizer.format("notice.order.changed", sentence.0), sentence.1, shorter: typeName(of: order.draft),
+                shorterTitles: shorterTitles("notice.order.changed", sentence.0, order.draft.contract, quantity: order.quantity),
+                codes: codes(of: order.draft), goal: goal, key: key
+            )
         // Cancel All has one word for all of them.
         case .cancelled where order.stopsGone == nil && orderId.map(isOfCancelAll) == true: return
         case .cancelled where order.stopsGone == nil:

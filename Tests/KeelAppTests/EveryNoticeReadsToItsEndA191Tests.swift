@@ -100,9 +100,41 @@ struct EveryNoticeReadsToItsEndA191Tests {
         for said in every.all where said.place.hasPrefix("order placed") || said.place.hasPrefix("order changed") {
             #expect(said.notice.shorter?.isEmpty == false || said.notice.text.isEmpty || said.place.contains("combination"), "\(said.place)")
         }
-        // Of an option even the name "Trailing Market if Touched" has no room beside a change; its head says that it is one.
-        bareOrders.removeAll { $0.contains("Trailing market if touched") && $0.contains("Changed: ") }
         #expect(bareOrders.isEmpty, "only the head is left: \(bareOrders.prefix(6))")
+        await store.shutdown()
+    }
+
+    /// A217: of an order that was sent or changed the narrow window names the contract and every price that was asked.
+    @Test("Every kind of order says at 960 which contract it is and what was asked", arguments: languages)
+    func ordersSayWhatWasAsked(language: AppLanguageChoice) async throws {
+        let (store, folder) = try await KeelStore.makeInMemoryTestStore(initialSettings: KeelSettings(language: language))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await store.start()
+        await store.market.settled()
+        let every = try await EveryNotice.collected(from: store), option = try #require(try EveryNotice.option().option)
+        // `1002.5 Put` or `1002.5 P`; in Chinese the right has one word.
+        let rights = language == .english ? ["10025P"] : ["\u{770B}\u{8DCC}"]
+        var told: [String: Int] = [:], silent: [String] = [], unnamed: [String] = []
+        try withBar(store, width: 960) { bar in
+            for said in every.all where ["order placed", "order changed"].contains(said.place.prefix { $0 != "," }) && !said.notice.text.isEmpty {
+                let shown = letters(try drawn(said.notice, in: bar).map(\.text).joined())
+                // In words, or in IBKR's abbreviations where the words have no room.
+                let first = said.notice.text.components(separatedBy: " \u{00B7} ")[0]
+                let asked = first + (said.place.contains("TRAIL LIMIT") ? said.notice.text.components(separatedBy: " \u{00B7} ")[1] : "")
+                let figures = asked.matches(of: #/[0-9][0-9.,]*[0-9]/#).map { letters(String($0.output)) }
+                let hasFigures = figures.allSatisfy(shown.contains)
+                let says = hasFigures && shown.contains(letters(first)) ? "words" : hasFigures && !figures.isEmpty ? "abbreviations" : "nothing"
+                told[says, default: 0] += 1
+                if says == "nothing" { silent.append("\(said.place): \(shown)") }
+                // Symbol, strike and right stay, whatever goes.
+                guard said.notice.spoken.contains(option.strikeLabel) else { continue }
+                let isWhole = shown.contains(EveryNotice.stock) && shown.contains(letters(option.strikeLabel)) && rights.contains { shown.contains($0) }
+                if !isWhole { unnamed.append("\(said.place): \(shown)") }
+            }
+        }
+        #expect(silent.isEmpty, "\(told): \(silent.joined(separator: "\n"))")
+        #expect(unnamed.isEmpty, "\(unnamed.joined(separator: "\n"))")
+        #expect(told.values.reduce(0, +) >= 100, "\(told)")
         await store.shutdown()
     }
 
@@ -113,7 +145,8 @@ struct EveryNoticeReadsToItsEndA191Tests {
         try await store.start()
         await store.market.settled()
         let every = try await EveryNotice.collected(from: store)
-        let notices = try ["alertwin.notSaved", "order placed, STP LMT", "cancel, unknownOne", "order without stop, cancelled, STP LMT", "risk, pin", "lost, attempt"].map { place in
+        let notices = try ["alertwin.notSaved", "order placed, STP LMT", "cancel, unknownOne", "order without stop, cancelled, STP LMT", "risk, pin", "lost, attempt",
+            "order changed, TRAIL MIT", "order changed, TRAIL LIMIT", "order changed, LIT", "order changed, STP LMT"].map { place in
             try #require(every.all.first { $0.place == place && ($0.place.hasPrefix("order") ? $0.notice.spoken.contains("1002.5") : true) }?.notice)
         }
         for dark in [true, false] {

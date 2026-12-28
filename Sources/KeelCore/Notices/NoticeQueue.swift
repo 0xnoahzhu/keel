@@ -27,6 +27,11 @@ public struct Notice: Sendable, Hashable, Identifiable {
     /// What stands there instead where not even the first part of the text fits, and after it the head alone. Without one only its last parts
     /// are left out.
     public let shorter: String?
+    /// The head with the contract written shorter, the longest first, as the rows of a narrow table write it: the last one without its expiry,
+    /// and all of them with symbol, strike and right (A217).
+    public let shorterTitles: [String]
+    /// `LIT 101.15 LMT 112.45`: the type and the prices of an order in IBKR's abbreviations, where the words have no room.
+    public let codes: String
     /// IBKR's words are never shortened: where they do not fit their end is cut.
     public let isOfIBKR: Bool
     public let act: Act?
@@ -40,22 +45,30 @@ public struct Notice: Sendable, Hashable, Identifiable {
     public let stays: Bool
 
     public init(
-        id: String, tone: Tone = .info, symbolName: String, title: String, text: String = "", shorter: String? = nil, isOfIBKR: Bool = false,
-        act: Act? = nil, actTitle: String = "", goal: Goal = .nothing, key: String? = nil, fact: String? = nil, stays: Bool = false
+        id: String, tone: Tone = .info, symbolName: String, title: String, text: String = "", shorter: String? = nil, shorterTitles: [String] = [],
+        codes: String = "", isOfIBKR: Bool = false, act: Act? = nil, actTitle: String = "", goal: Goal = .nothing, key: String? = nil, fact: String? = nil, stays: Bool = false
     ) {
         (self.id, self.tone, self.symbolName, self.title, self.text) = (id, tone, symbolName, title, text)
-        (self.shorter, self.isOfIBKR) = (shorter, isOfIBKR)
+        (self.shorter, self.shorterTitles, self.codes, self.isOfIBKR) = (shorter, shorterTitles, codes, isOfIBKR)
         (self.act, self.actTitle, self.goal, self.key, self.fact, self.stays) = (act, actTitle, goal, key, fact, stays)
     }
 
     /// What stands there where the words do not fit, the longest first: without the last sentences or parts, so that what is left reads to its
-    /// end (A191). The bell, VoiceOver and the tip have all of it.
+    /// end (A191). Before a part goes the contract in the head is written shorter; its expiry goes only where the first part has no room
+    /// otherwise, and then the prices stand there in IBKR's abbreviations (A217). The bell, VoiceOver and the tip have all of it.
     public var shorterWords: [(title: String, text: String)] {
         guard !isOfIBKR else { return [] }
         if text.isEmpty { return Self.beginnings(of: title).map { ($0, "") } }
         // What only says a part of the head again is no line of its own.
-        let beginnings = Self.beginnings(of: text).filter { title.range(of: $0, options: .caseInsensitive) == nil }
-        return (beginnings + (shorter.map { $0.isEmpty ? [""] : [$0, ""] } ?? [])).map { (title, $0) }
+        let all = Self.beginnings(of: text).filter { title.range(of: $0, options: .caseInsensitive) == nil }
+        // Words that would leave a price out give way to the abbreviations, which have all of them.
+        let prices = codes.matches(of: #/[0-9][0-9.,]*/#).map { String($0.output) }.filter(text.contains)
+        let beginnings = all.filter { part in prices.allSatisfy(part.contains) }
+        let last = (codes.isEmpty ? [] : [codes]) + all.dropFirst(beginnings.count) + (shorter.map { $0.isEmpty ? [""] : [$0, ""] } ?? [])
+        guard let bare = shorterTitles.last else { return (beginnings + last).map { (title, $0) } }
+        let dated = shorterTitles.dropLast()
+        return dated.map { ($0, text) } + beginnings.flatMap { part in ([title] + dated).map { ($0, part) } } + [(bare, beginnings.last ?? text)]
+            + last.flatMap { part in ([title] + shorterTitles).map { ($0, part) } }
     }
 
     /// `text` up to each place where a sentence, a clause before a colon or a part before a middle dot ends, without the whole.

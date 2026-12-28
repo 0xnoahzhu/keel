@@ -686,8 +686,8 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
         switch arranged.looks {
         case .title(let title):
             KeelTypography.drawSingleLine(title, in: line(middle - 7.5, 15), font: wholeFont(twoLines: false), color: headColor)
-        case .headAndText(let headFont, let text):
-            KeelTypography.drawSingleLine(notice.title, in: line(middle - 14.5, 15), font: headFont, color: headColor)
+        case .headAndText(let head, let headFont, let text):
+            KeelTypography.drawSingleLine(head, in: line(middle - 14.5, 15), font: headFont, color: headColor)
             KeelTypography.drawSingleLine(text, in: line(middle + 0.5, 14), font: textFont, color: secondaryInk())
         case .twoLines(let chosen):
             DrawnTextRecorder.note(DrawnText(
@@ -709,7 +709,7 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
 
     private enum Looks {
         case title(String)
-        case headAndText(headFont: NSFont, text: String)
+        case headAndText(head: String, headFont: NSFont, text: String)
         case twoLines(TwoLineChoice)
     }
 
@@ -732,13 +732,15 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
 
     /// All of the words, below a head or as one text over both lines; where neither holds them, without their last parts (A191).
     private func arrange(_ notice: Notice, textWidth: CGFloat, middle: CGFloat) -> Arrangement {
-        let headFont = [titleFont, compactTitleFont].first { KeelTypography.measureSingleLine(notice.title, font: $0).width + 2 <= textWidth }
+        func headFont(_ title: String) -> NSFont? {
+            [titleFont, compactTitleFont].first { KeelTypography.measureSingleLine(title, font: $0).width + 2 <= textWidth }
+        }
         func onOneLineEach(_ title: String, _ text: String) -> Looks? {
             guard !text.isEmpty else {
                 return KeelTypography.measureSingleLine(title, font: titleFont).width + 2 <= textWidth ? .title(title) : nil
             }
-            guard let headFont, KeelTypography.measureSingleLine(text, font: textFont).width <= textWidth else { return nil }
-            return .headAndText(headFont: headFont, text: text)
+            guard let headFont = headFont(title), KeelTypography.measureSingleLine(text, font: textFont).width <= textWidth else { return nil }
+            return .headAndText(head: title, headFont: headFont, text: text)
         }
         func overBoth(_ title: String, _ text: String) -> (looks: Looks, holds: Bool) {
             let place = CGRect(x: Self.textStart, y: middle - 14, width: textWidth, height: 28)
@@ -764,7 +766,8 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
                 if short.holds { return short.looks }
             }
             // IBKR's own words can be longer than any capsule.
-            return headFont.flatMap { notice.text.isEmpty ? nil : .headAndText(headFont: $0, text: notice.text) } ?? whole.looks
+            return headFont(notice.title).flatMap { notice.text.isEmpty ? nil : .headAndText(head: notice.title, headFont: $0, text: notice.text) }
+                ?? whole.looks
         }
         return Arrangement(notice: notice, textWidth: textWidth, middle: middle, looks: looks())
     }

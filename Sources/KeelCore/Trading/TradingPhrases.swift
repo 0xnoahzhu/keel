@@ -670,9 +670,8 @@ public struct TradingPhrases: Sendable, Hashable {
         return t("time.ticket.tif.goodTill", shortDay(localWall.date), localizer.formattedTimeWithZone(of: endInstant))
     }
 
-    /// The order as traders write it: `"Buy 100 NVDA LMT 184.30 DAY"`. The type, the time in force and the hours stand in IBKR's own
-    /// abbreviations, the same in both languages, and whatever was set is there.
-    private func shortSentence(for draft: OrderDraft, quantity: Decimal) -> String {
+    /// `["LIT", "101.15", "LMT", "112.45"]`: the type of an order with its prices, in IBKR's own abbreviations.
+    func priceCodes(of draft: OrderDraft) -> [String] {
         let isBuying = draft.side == .buy
         func number(_ value: Double?) -> String { value.map { price(abs($0), in: draft) } ?? "" }
         func amount(_ distance: TrailingDistance?) -> String { self.distance(distance).replacingOccurrences(of: " %", with: "%") }
@@ -702,6 +701,15 @@ public struct TradingPhrases: Sendable, Hashable {
         } else {
             codes = [draft.orderType, number(draft.limitPrice ?? draft.stopPrice)]
         }
+        return codes.filter { !$0.isEmpty }
+    }
+
+    /// The order as traders write it: `"Buy 100 NVDA LMT 184.30 DAY"`. The type, the time in force and the hours stand in IBKR's own
+    /// abbreviations, the same in both languages, and whatever was set is there.
+    private func shortSentence(for draft: OrderDraft, quantity: Decimal) -> String {
+        let isBuying = draft.side == .buy
+        func number(_ value: Double?) -> String { value.map { price(abs($0), in: draft) } ?? "" }
+        var codes = priceCodes(of: draft)
         // An order for an auction says so by its type.
         if !["MOO", "LOO", "MOC", "LOC"].contains(codes.first ?? "") {
             codes.append(draft.tif.rawValue)
