@@ -345,6 +345,65 @@ struct UsingOptionRowMarkA195DTests {
         }
     }
 
+    /// A217: the buttons of the chosen row stand under its name or behind the figures, never on the name and never in its place.
+    @Test("1c: The chosen row beside the docked preview shows its whole name, clear of its buttons, with usual and with very large amounts", arguments: [AppLanguageChoice.english, .simplifiedChinese], [960.0, 1_000])
+    func nameOfTheChosenRowIsClearOfItsButtons(language: AppLanguageChoice, width: Double) async throws {
+        try await AppUser.opensKeel(width: 1440, height: 900, settings: KeelSettings(language: language)) { user in
+            user.marketMoves = false
+            let tv = table(user), canvas = tv.positionsTableView
+            try await buyTSLASharesForSubtotal(user, price: 346.77)
+            let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
+            let msft = try #require(user.store.equityOrIndexContract(forSymbol: "MSFT"))
+            let tsla = try #require(user.store.equityOrIndexContract(forSymbol: "TSLA"))
+            let usual = [(nvda, 184.35), (msft, 451.55), (tsla, 346.77)], large = [(nvda, 12_345.67), (msft, 123_456.78), (tsla, 12_345.67)]
+            for (amounts, prices) in [("usual", usual), ("large", large)] {
+                for (contract, price) in usual { await user.broker.setPriceOverride(price, for: contract) }
+                await user.marketMovesOnce()
+                user.store.selectPortfolioTab(.positions)
+                await setLayout(user, width: width, height: 868, sidebar: false, docked: true)
+                await user.showsScrollBarsAlways()
+                for (contract, price) in prices { await user.broker.setPriceOverride(price, for: contract) }
+                await user.marketMovesOnce()
+                user.controller.syncFromStore()
+                await user.settle()
+                let option = try #require(user.store.effectivePositions.first { $0.contract.option != nil })
+                for (name, id) in [("stop", "NVDA"), ("option", option.id), ("stock", "MSFT")] {
+                    let context = "\(language.rawValue) \(Int(width)) \(amounts) \(name)"
+                    // From the top of the list, and no further down than the row needs to be seen and clicked.
+                    canvas.scroll(.zero)
+                    let place = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex {
+                        $0.kind == .position && (name == "option" ? $0.symbolTitle.contains("340") : $0.symbolTitle.hasPrefix(id))
+                    }, "\(context): no such row")
+                    canvas.scrollRowToVisible(place)
+                    user.store.setSelection(.position(id: id))
+                    await user.settle()
+                    let index = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex { $0.isSelected }, "\(context): nothing is chosen")
+                    let row = canvas.rect(ofRow: index), seen = canvas.visibleRect
+                    #expect(seen.minY <= row.minY + 0.5 && row.maxY <= seen.maxY + 0.5, "\(context): the row \(row) is not whole in \(seen)")
+                    // The name begins with the symbol and is the first text of its row.
+                    let title = try #require(recordRowCanvasDrawn(in: canvas, row: index).min { $0.frame.minX < $1.frame.minX }, "\(context): the row has no text")
+                    #expect(title.text.hasPrefix(name == "option" ? "TSLA" : id) && !title.isCutOff, "\(context): \(title.text)")
+                    let ink = inkedRect(for: title, in: canvas), overlay = canvas.rowActionsOverlay
+                    #expect(row.contains(ink), "\(context): the name \(ink) is not in its row \(row)")
+                    let buttons = overlay.bodiesById.values.map { canvas.convert($0.bounds, from: $0) }
+                    #expect(!overlay.isHidden && buttons.count == 4, "\(context): \(buttons.count) buttons")
+                    for button in buttons {
+                        #expect(!button.intersects(ink), "\(context): a button \(button) stands on the name \(ink)")
+                        #expect(row.contains(button) && button.minX >= seen.minX, "\(context): a button \(button) is not in its row \(row)")
+                    }
+                    if let folder = ProcessInfo.processInfo.environment["KEEL_A217_PICTURES"] {
+                        let root = try #require(user.window.contentView)
+                        _ = try OffscreenRenderer.renderLightAndDark(
+                            view: root, size: root.bounds.size, scale: 2.0, to: URL(fileURLWithPath: folder),
+                            name: "a217-chosen-\(Int(width))-\(amounts)-\(name)-\(language.rawValue)"
+                        )
+                    }
+                }
+            }
+            await user.broker.clearPriceOverrides()
+        }
+    }
+
     // MARK: - 2. Monotonic growth on price ticks: grows once, never shrinks back on oscillation, fits-in-place changes nothing
 
     @Test("2: Column widths grow immediately when a price exceeds them, never shrink back or tremble on pullback, reset only on structural change, and leave fitting ticks untouched")
