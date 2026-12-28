@@ -575,7 +575,8 @@ struct BundlePackagingCheckTests {
                         arguments: ["--snapshot", folder.path] + names.flatMap { ["--only", $0] },
                         currentDirectory: Self.repoRootURL,
                         logDirectory: tempDir,
-                        stallTimeoutSeconds: 120,
+                        // One picture shows all thirty cards: half a minute without a new file on a quiet Mac, far more on a busy one.
+                        stallTimeoutSeconds: 400,
                         progressDirectory: folder
                     )
                 }

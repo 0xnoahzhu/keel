@@ -903,8 +903,16 @@ struct MainWindowMinimizedLockA173Tests {
             let main = user.window
             server.showAtFront(main, makeKey: true)
 
+            // The lock reads its candles once and is then drawn once more, on a busy Mac later than everything else has come to rest.
+            let cover = user.controller.lockScreenCoverView, drawsOnceMore = cover.onHiddenLockSnapshotReady
+            var hasCandles = false
+            cover.onHiddenLockSnapshotReady = {
+                drawsOnceMore?()
+                hasCandles = true
+            }
             await self.miniaturizeMain(user, server: server)
             #expect(await user.store.lockWorkspace())
+            try #require(await user.waits { hasCandles }, "The locked window must get its candles")
             await user.settle()
             await user.store.market.settled()
             await user.settle()
