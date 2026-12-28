@@ -806,7 +806,10 @@ struct CardHoverA203Tests {
     private final class OcclusionTestableWindow: NSWindow {
         var simulatedMiniaturized = false
         var simulatedOccluded = false
+        /// Taken off the screen. Not by `orderOut`: once a test with a pretended user has run, that does nothing in this process.
+        var isGone = false
 
+        override var isVisible: Bool { !isGone && super.isVisible }
         override var isMiniaturized: Bool { simulatedMiniaturized || super.isMiniaturized }
         /// A process of tests is never told by the system that its windows are seen, so the window says it as long as it is on the screen.
         override var occlusionState: NSWindow.OcclusionState { simulatedOccluded || !isVisible ? [] : .visible }
@@ -921,7 +924,7 @@ struct CardHoverA203Tests {
                 win.simulatedOccluded = false
                 NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: win)
             }),
-            ("ordered out", { win.orderOut(nil); win.tellSeenOrNot() }, { win.orderFrontRegardless(); win.tellSeenOrNot() })
+            ("ordered out", { win.isGone = true; win.tellSeenOrNot() }, { win.isGone = false; win.tellSeenOrNot() })
         ]
         for (way, away, back) in ways {
             away()
