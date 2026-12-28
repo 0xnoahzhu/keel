@@ -3,6 +3,13 @@ import Synchronization
 
 /// What the candles of a chart say about time, worked out once for all of them: moving a chart changes none of it (`PLAN.md` A119, A156).
 internal struct CandleDays: Sendable {
+    /// From `start` to `end` of a candle, 0 being its beginning and 1 its end.
+    struct SessionPart: Sendable, Equatable {
+        let session: SessionKind
+        let start: Double
+        let end: Double
+    }
+
     struct PrecedentKey: Hashable, Sendable {
         let utcOffset: Int
         let minuteOfDay: Int
@@ -25,6 +32,8 @@ internal struct CandleDays: Sendable {
     let blocks: [ChartDayBlock]
     let hasWeekend: Bool
     let sessions: [SessionKind]
+    /// Only for a candle in which the session changes: its sessions one after the other, by the share of its length at which each begins (`A214`).
+    let sessionParts: [Int: [SessionPart]]
     /// Trade-date turns used to measure trading-day / week / month average widths without sparse-weekend distortion.
     let tradeDayTurns: [Int]
     let tradeWeekTurns: [Int]
@@ -63,6 +72,7 @@ internal struct CandleDays: Sendable {
             self.inferredExtended = false
             self.extendedHours = extendedHours ?? false
             sessions = []
+            sessionParts = [:]
             ends = []
             tradeDayTurns = []
             tradeWeekTurns = []
@@ -95,18 +105,28 @@ internal struct CandleDays: Sendable {
 
         // Compute the end of every candle once in O(n), caching open trading stretches per trade date.
         var stretchesByDay: [TradeDate: [DateInterval]] = [:]
+        var hoursByDay: [TradeDate: [DatedSession]] = [:]
+        func hours(of tradeDate: TradeDate) -> [DatedSession] {
+            if let cached = hoursByDay[tradeDate] { return cached }
+            let built = Self.datedSessions(for: tradeDate, schedule: schedule)
+            hoursByDay[tradeDate] = built
+            return built
+        }
         func stretch(for start: Date, tradeDate: TradeDate) -> DateInterval? {
             let list: [DateInterval]
             if let cached = stretchesByDay[tradeDate] {
                 list = cached
             } else {
-                let built = Self.openStretches(for: tradeDate, kinds: activeKinds, schedule: schedule)
+                let built = Self.openStretches(hours(of: tradeDate), kinds: activeKinds)
                 stretchesByDay[tradeDate] = built
                 list = built
             }
             return list.first { $0.start <= start && start < $0.end }
         }
 
+        var parts: [Int: [SessionPart]] = [:]
+        // Most candles lie in the session of the one before.
+        var running: DatedSession?
         var computedEnds: [Date] = []
         computedEnds.reserveCapacity(times.count)
         var learned: [PrecedentKey: Int] = [:]
@@ -131,6 +151,16 @@ internal struct CandleDays: Sendable {
                 usesCustomGrid: seconds > 3_600 && nonUTC.contains(offset)
             )
             computedEnds.append(end)
+            if let now = running, now.time.start <= start, end <= now.time.end {
+                // Whole in one session.
+            } else {
+                let dated = hours(of: days[index])
+                running = dated.first { $0.time.start <= start && start < $0.time.end }
+                // A candle that names another session than the hours do keeps its name, whole.
+                if let running, end > running.time.end, running.kind == sessions[index] {
+                    parts[index] = Self.parts(from: start, to: end, of: dated)
+                }
+            }
 
             // Record empirical precedent for > 1h candles only when ended by an immediate successor on the same open stretch.
             if seconds > 3_600, let next = nextStart, next > start,
@@ -145,6 +175,7 @@ internal struct CandleDays: Sendable {
             }
         }
         ends = computedEnds
+        sessionParts = parts
         precedents = learned
         nonUTCGridOffsets = nonUTC
 
@@ -217,12 +248,53 @@ internal struct CandleDays: Sendable {
     /// run uncut across midnight, 4:00 AM, 9:30 AM and 4:00 PM; cuts occur only where nothing trades (end of trade day,
     /// regular close when `!extendedHours`, early close on a half day, or a closed gap such as 9:25–9:30 AM for extended options).
     static func openStretches(for tradeDate: TradeDate, kinds: Set<SessionKind>, schedule: SessionSchedule) -> [DateInterval] {
+        openStretches(datedSessions(for: tradeDate, schedule: schedule), kinds: kinds)
+    }
+
+    /// A session of one trade date, from when to when.
+    struct DatedSession: Sendable {
+        let kind: SessionKind
+        let time: DateInterval
+    }
+
+    static func datedSessions(for tradeDate: TradeDate, schedule: SessionSchedule) -> [DatedSession] {
+        schedule.segments(for: tradeDate).compactMap { segment in
+            let start = segment.start.toDate(), end = segment.end.toDate()
+            return end > start ? DatedSession(kind: segment.kind, time: DateInterval(start: start, end: end)) : nil
+        }
+    }
+
+    /// The sessions that a candle runs through. Where none is named nothing trades (`.closed`).
+    static func parts(from start: Date, to end: Date, of sessions: [DatedSession]) -> [SessionPart] {
+        let length = end.timeIntervalSince(start)
+        guard length > 0 else { return [] }
+        var parts: [SessionPart] = []
+        func add(_ session: SessionKind, _ from: Double, _ to: Double) {
+            guard to > from else { return }
+            if let last = parts.last, last.session == session {
+                parts[parts.count - 1] = SessionPart(session: session, start: last.start, end: to)
+            } else {
+                parts.append(SessionPart(session: session, start: from, end: to))
+            }
+        }
+        var reached = 0.0
+        for session in sessions where session.time.end > start && session.time.start < end {
+            let from = max(0, session.time.start.timeIntervalSince(start) / length)
+            let to = min(1, session.time.end.timeIntervalSince(start) / length)
+            add(.closed, reached, from)
+            add(session.kind, max(reached, from), to)
+            reached = max(reached, to)
+        }
+        add(.closed, reached, 1)
+        return parts
+    }
+
+    private static func openStretches(_ sessions: [DatedSession], kinds: Set<SessionKind>) -> [DateInterval] {
         var result: [DateInterval] = []
-        for seg in schedule.segments(for: tradeDate) {
+        for seg in sessions {
             guard seg.kind != .closed, kinds.contains(seg.kind) else { continue }
-            let start = seg.start.toDate()
-            let end = seg.end.toDate()
-            guard end > start else { continue }
+            let start = seg.time.start
+            let end = seg.time.end
             if let last = result.last, abs(last.end.timeIntervalSince(start)) < 1.0 {
                 result[result.count - 1] = DateInterval(start: last.start, end: end)
             } else {
@@ -365,6 +437,28 @@ internal struct CandleDays: Sendable {
         return new
     }
 
+    /// The sessions of the candles `from...to`, one after the other, `.regular` and `.closed` among them. The one place that says where
+    /// the shading of a chart changes (`A214`).
+    func sessionRuns(from: Int, to: Int) -> [ChartSessionRun] {
+        var runs: [ChartSessionRun] = []
+        guard from >= 0, from <= to, to < sessions.count else { return runs }
+        func add(_ session: SessionKind, _ start: Double, _ end: Double) {
+            if let last = runs.last, last.session == session {
+                runs[runs.count - 1].end = end
+            } else {
+                runs.append(ChartSessionRun(session: session, start: start, end: end))
+            }
+        }
+        for index in from...to {
+            if !sessionParts.isEmpty, let parts = sessionParts[index] {
+                for part in parts { add(part.session, Double(index) + part.start, Double(index) + part.end) }
+            } else {
+                add(sessions[index], Double(index), Double(index + 1))
+            }
+        }
+        return runs
+    }
+
     // MARK: - Behind the Newest Candle
 
     private struct FutureKey: Equatable, Sendable {
@@ -496,7 +590,25 @@ internal struct CandleDays: Sendable {
     }
 }
 
+/// A stretch of one session on a chart of minutes or hours, counted in candles: 3.625 lies five eighths into the fourth candle.
+public struct ChartSessionRun: Sendable, Hashable {
+    public let session: SessionKind
+    public let start: Double
+    public internal(set) var end: Double
+
+    public init(session: SessionKind, start: Double, end: Double) { (self.session, self.start, self.end) = (session, start, end) }
+}
+
 extension ChartGeometry {
+    /// The sessions of the candles `from...to` of a chart of minutes or hours, cut where the session changes (`PLAN.md` A214).
+    public static func sessionRuns(
+        of bars: [Bar], from: Int, to: Int, interval: BarInterval, extendedHours: Bool? = nil, schedule: SessionSchedule = .usEquities
+    ) -> [ChartSessionRun] {
+        guard interval.isIntraday, !bars.isEmpty else { return [] }
+        return CandleDays.of(bars, interval: interval, extendedHours: extendedHours, schedule: schedule)
+            .sessionRuns(from: max(0, from), to: min(to, bars.count - 1))
+    }
+
     /// A trade date narrower than this has no line of its own.
     public static let narrowestDayWithLine = 90.0
 
@@ -1248,23 +1360,17 @@ extension ChartGeometry {
             }
         }
 
-        /// Everything outside the regular session, one band for each run of candles, no wider than the plot.
+        /// Everything outside the regular session, from the minute it begins to the minute it ends, no wider than the plot.
         private func bands() -> [ChartSessionBand] {
-            var bands: [ChartSessionBand] = []
-            var start = from
-            func close(at end: Int) {
-                let session = days.sessions[start]
-                guard session != .regular, session != .closed else { return }
-                let left = ChartGeometry.round1(max(plot.minX, edge(start)))
-                let right = ChartGeometry.round1(min(plot.maxX, edge(end + 1)))
-                bands.append(ChartSessionBand(x: left, width: ChartGeometry.round1(right - left), session: session))
+            func x(_ place: Double) -> Double { plot.x + (place - part.left) * step }
+            return days.sessionRuns(from: from, to: to).compactMap { run in
+                guard run.session != .regular, run.session != .closed else { return nil }
+                let left = ChartGeometry.round1(max(plot.minX, x(run.start)))
+                let right = ChartGeometry.round1(min(plot.maxX, x(run.end)))
+                // The part of a candle that lies in another session may be out of sight.
+                guard right > left else { return nil }
+                return ChartSessionBand(x: left, width: ChartGeometry.round1(right - left), session: run.session)
             }
-            for index in from...to where days.sessions[index] != days.sessions[start] {
-                close(at: index - 1)
-                start = index
-            }
-            close(at: to)
-            return bands
         }
 
         // MARK: Candles of a Day and Longer

@@ -1165,19 +1165,21 @@ internal enum ChartOverlays {
         if model.showsSessionBands, model.seriesMode != .custom, frame.visibleCount > 0 {
             let sFont = word11
             let halfStep = frame.step * 0.5
-            var runs: [(session: SessionKind, fromIdx: Int, toIdx: Int)] = []
-            for idx in frame.fromIndex...frame.toIndex where model.bars.indices.contains(idx) {
-                let rawSession = model.bars[idx].session ?? "regular"
-                let kind = SessionKind(rawValue: rawSession) ?? (rawSession == "pre" ? .preMarket : (rawSession == "after" ? .afterHours : .regular))
-                if let lastRun = runs.last, lastRun.session == kind, lastRun.toIdx == idx - 1 {
-                    runs[runs.count - 1].toIdx = idx
-                } else {
-                    runs.append((session: kind, fromIdx: idx, toIdx: idx))
-                }
+            // A chart of days has no sessions: one stretch without a seam, as in regular hours.
+            let runs = model.interval.isIntraday
+                ? ChartGeometry.sessionRuns(
+                    of: model.bars, from: frame.fromIndex, to: frame.toIndex, interval: model.interval,
+                    extendedHours: model.extendedHours ?? (model.showsSessionBands ? nil : false), schedule: model.schedule
+                )
+                : [ChartSessionRun(session: .regular, start: Double(frame.fromIndex), end: Double(frame.toIndex + 1))]
+            /// `place` counted in candles from the first one, inside candle `index`.
+            func edge(_ place: Double, in index: Int) -> Double {
+                let middle = frame.x(forBarAt: index), share = place - Double(index)
+                return share == 0 ? middle - halfStep : share == 1 ? middle + halfStep : middle + (share - 0.5) * frame.step
             }
             for (rIdx, run) in runs.enumerated() {
-                let x0 = max(stageGeom.plot.minX, min(stageGeom.plot.maxX, frame.x(forBarAt: run.fromIdx) - halfStep))
-                let x1 = max(stageGeom.plot.minX, min(stageGeom.plot.maxX, frame.x(forBarAt: run.toIdx) + halfStep))
+                let x0 = max(stageGeom.plot.minX, min(stageGeom.plot.maxX, edge(run.start, in: Int(run.start))))
+                let x1 = max(stageGeom.plot.minX, min(stageGeom.plot.maxX, edge(run.end, in: Int(run.end.rounded(.up)) - 1)))
                 let runW = x1 - x0
                 if rIdx > 0 {
                     sessionSeamXs.append(ChartMath.cg(x0))
