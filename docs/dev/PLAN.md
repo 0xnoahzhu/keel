@@ -2737,3 +2737,7 @@ Both go together: alone, one half of the app would speak of another time than th
 ### A190 Replay This Moment in Words, Buttons Beside One's Own Columns (`ui`, after `A211`)
 
 - The widths alone decide whether the buttons of the chosen row take a second line, with columns of one's own too. The pause of 0.6 s before a moved button counts (`A166`) is unchanged.
+
+### A213 A Result Card Leaves the Lists Alone (`ui`, after `A190`)
+
+- `KeelScrollView` keeps the style of the choice in System Settings, whoever asks for another one: AppKit does it without a notice as soon as a web view draws. Tests that want a wide bar set `styleForTests`.

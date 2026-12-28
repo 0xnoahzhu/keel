@@ -248,3 +248,4 @@ A210	fix(app): bring the draft back with Undo right after Clear in the order win
 A209	fix(app): bring seven places in line with the prototype, and draw the drafted order in black and white	ui
 A211	fix(app): show a price of now on a chart only where there is one	logic
 A190	fix(app): let Replay This Moment say what it does, and keep the buttons of a row off the figures of one's own columns	ui
+A213	fix(ui): keep the bars of every list as they are when a result card is drawn	ui
