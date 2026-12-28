@@ -375,7 +375,8 @@ struct UsingUndoOfClearA210Tests {
         #expect((window.view.accessibilityValue() as? String)?.contains(sentence) == true)
         let line = window.leftColumnView.chartCanvasView.model.lines.first { $0.id == "draft.entry" }
         #expect(contract.kind == .option || line != nil)
-        #expect(line == nil || line?.tone == (side == .buy ? .draftBuy : .draftSell), "\(String(describing: line))")
+        // The line is black and white for both sides; the first word of its tag says which (A209).
+        #expect(line == nil || (line?.tone == .draftEntry && line?.label.hasPrefix(word) == true), "\(String(describing: line))")
     }
 
     @Test("The draft that comes back has its own side and contract, and the whole window says so", arguments: languages, [false, true])
