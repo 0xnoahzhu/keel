@@ -63,8 +63,9 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **Undo right after any other change** waits in the same way: lists and their symbols, columns, settings, notices and removed statements. Command-Z twice in a row takes back two changes. An answer of IBKR never holds it up: an added symbol stands in the list before its price is there (`A207`).
 - **Result cards:** the preview follows the pointer at 58 to 60 frames a second in all 30 styles, 13 of which had been slower, down to 2 (`A203`). A result of zero says calm words in every style, four pictures were drawn better, and a card made at the weekend has the date of that day. Every trade counts on its trade date, on a card, on History and in its periods alike (`A200`). Copy and Save hand over a picture only when it is wholly drawn. Not measured again: the memory of style 12 with a loss (84 MB once). Not tried: a screen of 1x.
 - **A click leaves no blue ring** where only a click was made: the link of About, Auto of the chart, the track of the replay, the empty list of the lock screen. The keyboard still draws it, and the frame in the option chain stays, because it says which contract B and S take. About shows the version and its state in two lines that never move (`A208`).
+- **Do not ask again today** works for a plain cancel: a row of Positions and Orders, Delete, the menu of a row, the preview. An order of which the question has something to say (the only stop of a position, one that has partly filled, one with an attached stop or target) is asked about every time, and so is every order as long as positions or orders are not known. A stop whose cancel is on its way no longer counts as protection. While Keel does not ask, neither the second press of a double click nor a click within 0.6 seconds after something over the page has closed cancels anything (`A171`).
 
-Being built: `A146`, `A171`, `A175`, `A185`, `A190` and `A191`.
+Being built: `A146`, `A175`, `A185`, `A190` and `A191`.
 
 ## What waits for the owner
 

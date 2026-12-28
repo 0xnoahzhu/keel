@@ -2689,3 +2689,9 @@ Both go together: alone, one half of the app would speak of another time than th
 
 - **A click leaves no blue ring** on the link of About, on Auto of the chart, on the track of the replay and on the empty list of the lock screen. The keyboard draws it. The frame in the option chain stays: it says which contract B and S take.
 - **About** has one line for the version and one for the state. The card and the button stay where they are in every state.
+
+### A171 `Do not ask again today` Works, and Stays Safe (`ui`, after `A208`)
+
+- **It counts only where one press is proven to mean one order** (`askCancelOrder(id:mayRest:)`): a row of Positions and Orders, Delete, the menu of a row, the preview. The tiles of the gallery and Activity on Trade go on asking.
+- **Only for a plain cancel** (`warningBeforeCancel(of:)`): whatever the question warns of is asked about every time, without the box.
+- **The second press of a double click**, and any press within 0.6 seconds after something over the page has closed, cancels nothing while Keel does not ask.
