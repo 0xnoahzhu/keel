@@ -6028,7 +6028,6 @@
 "palette.extra.pane.about" = "版本, 更新, 检查更新, 新版本, github";
 "notifications.go.about" = "在设置中显示";
 "about.notice.title" = "Keel {v} 可用";
-"about.versionLine" = "{version} · {say}";
 "about.check" = "检查更新";
 "about.tryAgain" = "重试";
 "about.update" = "更新";

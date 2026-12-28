@@ -6028,7 +6028,6 @@
 "palette.extra.pane.about" = "version, update, updates, github, release, check for updates";
 "notifications.go.about" = "Show in Settings";
 "about.notice.title" = "Keel {v} is available";
-"about.versionLine" = "{version} · {say}";
 "about.check" = "Check for Updates";
 "about.tryAgain" = "Try Again";
 "about.update" = "Update";
@@ -6051,7 +6050,7 @@
 /* A193 */
 "about.notVerified" = "{v} could not be verified";
 "about.noSpace" = "Not enough space for {v}";
-"about.notAllowed" = "Keel may not be replaced in this folder";
+"about.notAllowed" = "No permission to replace Keel";
 
 /* A200 */
 "cards.drawn.flat.5.k0" = "FLAT CALM";

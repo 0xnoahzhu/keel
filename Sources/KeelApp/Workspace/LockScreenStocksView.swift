@@ -302,6 +302,19 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
 
     override public var acceptsFirstResponder: Bool { true }
 
+    /// Around the empty list, and only when a key brought the keyboard here (`PLAN.md` A208); a chosen row is blue by itself.
+    private var showsRing = false { didSet { if showsRing != oldValue { needsDisplay = true } } }
+
+    override public func becomeFirstResponder() -> Bool {
+        showsRing = NSApp.currentEvent?.type == .keyDown
+        return super.becomeFirstResponder()
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        showsRing = false
+        return super.resignFirstResponder()
+    }
+
     /// The rows are drawn; VoiceOver reads each one, and selects it as a click does.
     override public func accessibilityChildren() -> [Any]? {
         guard !rows.isEmpty else { return [KeelChoiceElement.text(viewModel.emptyText, rect: bounds, in: self)] }
@@ -342,6 +355,7 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
     override public func mouseDown(with event: NSEvent) {
         onUserActivity?()
         takeKeyboard()
+        showsRing = false
         let pt = convert(event.locationInWindow, from: nil)
         for idx in rows.indices where rowRect(at: idx).contains(pt) {
             let sym = rows[idx].symbol
@@ -355,6 +369,7 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
 
     override public func keyDown(with event: NSEvent) {
         onUserActivity?()
+        showsRing = true
         // Esc and Tab are the window's.
         guard let keyInput = MainWindowController.convertKeyEvent(event, in: window),
               [.arrowUp, .arrowDown, .delete, .forwardDelete].contains(keyInput.key) else {
@@ -378,7 +393,7 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
                 color: theme.muted,
                 alignment: .center
             )
-            if hasFocus {
+            if hasFocus, showsRing {
                 KeelDrawing.drawFocusRing(rect, radius: 8, color: theme.focusRing)
             }
             return

@@ -7,7 +7,8 @@ import KeelUI
 /// Programmatic AppKit view for `Settings › About` (`sample/about/parts/about.css`, `settings.html`, `A192`).
 ///
 /// Renders:
-/// 1. Top card: `56 × 56` Keel icon, `Keel`, `Version X.Y.Z · <status>`, and the single glass action button.
+/// 1. Top card: `56 × 56` Keel icon, `Keel`, `Version X.Y.Z`, the state in a line of its own, and the single glass action button.
+///    Every state has the same places: nothing moves while one follows the other (`A208`).
 /// 2. Optional unsent-order warning card (built & tested; shown only when `model.lostOrdersWarning != nil`).
 /// 3. Optional `New in X.Y.Z` plain-text highlights card with neutral dot markers (omitted when empty).
 /// 4. `All Versions on GitHub` external link row.
@@ -187,18 +188,26 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
         actionButton.role = next.isButtonPrimary ? .primary : .standard
         actionButton.isEnabled = next.isButtonEnabled
         allVersionsLinkView.title = next.allVersionsTitle
-        setAccessibilityLabel("\(next.appName) \(next.versionLineText)")
+        setAccessibilityLabel(["\(next.appName) \(next.versionText)", next.statusText].compactMap(\.self).spokenList())
+        if buttonRoom.titles != next.buttonRoom {
+            let widths = next.buttonRoom.map { KeelButton(title: $0, role: .primary, size: .medium, theme: theme.onChoiceSurface).intrinsicContentSize.width }
+            buttonRoom = (next.buttonRoom, widths.max() ?? 0)
+        }
         needsLayout = true
         needsDisplay = true
     }
 
     // MARK: - Layout Calculation
 
-    private struct Metrics {
+    /// The words the button can have, and the room for the widest of them.
+    private var buttonRoom: (titles: [String], width: CGFloat) = ([], 0)
+
+    struct Metrics {
         var topBox: CGRect
         var iconRect: CGRect
         var titleRect: CGRect
         var versionRect: CGRect
+        var statusRect: CGRect
         var buttonRect: CGRect
         var lostBox: CGRect?
         var lostIconRect: CGRect?
@@ -255,31 +264,38 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
         ]
     }
 
-    private func computeMetrics(forWidth width: CGFloat) -> Metrics {
+    func computeMetrics(forWidth width: CGFloat) -> Metrics {
         let w = max(280, width)
         var y: CGFloat = 0
 
         // 1. Top box (`ab-top`: padding 14 14 14 12, icon 56x56, gap 14)
         let btnSize = actionButton.intrinsicContentSize
         let textX: CGFloat = 12 + 56 + 14
-        let sideBySideTextW = w - 14 - btnSize.width - 14 - textX
+        let sideBySideTextW = w - 14 - max(btnSize.width, buttonRoom.width) - 14 - textX
         let titleH = max(20, ceil(KeelTypography.lineHeight(20)))
         let verAttrs = versionAttributes()
         let topBox: CGRect
         let iconRect: CGRect
         let titleRect: CGRect
         let versionRect: CGRect
+        let statusRect: CGRect
+        let versionH = max(17, ceil(KeelTypography.lineHeight(17)))
+        func statusHeight(_ width: CGFloat) -> CGFloat {
+            model.statusRoom.map { PanelLook.height(of: Self.withWholeTimes($0), attributes: verAttrs, width: width) }.reduce(versionH, max)
+        }
         let buttonRect: CGRect
         if sideBySideTextW >= 120 {
             let textW = sideBySideTextW
-            let verH = max(17, PanelLook.height(of: Self.withWholeDays(model.versionLineText), attributes: verAttrs, width: textW))
-            let textBlockH = titleH + 2 + verH
-            let topH = max(84, 14 + textBlockH + 14)
+            let statusH = statusHeight(textW)
+            // The three lines stand in the middle, beside the icon and the button; a longer state goes on below them.
+            let textBlockH = titleH + 2 + versionH * 2
+            let topH = max(84, textBlockH + 2 * max(14, statusH - versionH + 10))
             topBox = CGRect(x: 0, y: y, width: w, height: topH)
             iconRect = CGRect(x: 12, y: topBox.midY - 28, width: 56, height: 56)
             let textTop = topBox.minY + floor((topBox.height - textBlockH) * 0.5)
             titleRect = CGRect(x: textX, y: textTop, width: textW, height: titleH)
-            versionRect = CGRect(x: textX, y: titleRect.maxY + 2, width: textW, height: verH)
+            versionRect = CGRect(x: textX, y: titleRect.maxY + 2, width: textW, height: versionH)
+            statusRect = CGRect(x: textX, y: versionRect.maxY, width: textW, height: statusH)
             buttonRect = CGRect(
                 x: w - 14 - btnSize.width,
                 y: topBox.midY - btnSize.height * 0.5,
@@ -289,15 +305,16 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
         } else {
             // Narrow card: let the version/status wrap across the full width and place the button cleanly underneath.
             let textW = max(80, w - textX - 14)
-            let verH = max(17, PanelLook.height(of: Self.withWholeDays(model.versionLineText), attributes: verAttrs, width: textW))
-            let textBlockH = titleH + 2 + verH
+            let statusH = statusHeight(textW)
+            let textBlockH = titleH + 2 + versionH * 2
             let upperRowH = max(56, textBlockH)
             let upperTop = y + 14
             iconRect = CGRect(x: 12, y: upperTop + floor((upperRowH - 56) * 0.5), width: 56, height: 56)
             let textTop = upperTop + floor((upperRowH - textBlockH) * 0.5)
             titleRect = CGRect(x: textX, y: textTop, width: textW, height: titleH)
-            versionRect = CGRect(x: textX, y: titleRect.maxY + 2, width: textW, height: verH)
-            let buttonY = upperTop + upperRowH + 10
+            versionRect = CGRect(x: textX, y: titleRect.maxY + 2, width: textW, height: versionH)
+            statusRect = CGRect(x: textX, y: versionRect.maxY, width: textW, height: statusH)
+            let buttonY = upperTop + upperRowH + (statusH - versionH) + 10
             buttonRect = CGRect(
                 x: max(14, w - 14 - btnSize.width),
                 y: buttonY,
@@ -379,6 +396,7 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
             iconRect: iconRect,
             titleRect: titleRect,
             versionRect: versionRect,
+            statusRect: statusRect,
             buttonRect: buttonRect,
             lostBox: lostBox,
             lostIconRect: lostIconRect,
@@ -405,9 +423,10 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
 
     // MARK: - Drawing
 
-    /// `Dec 3` never stands on two lines.
-    static func withWholeDays(_ text: String) -> String {
+    /// `Dec 3`, `10:01 PM` and `18.4 MB` never stand on two lines.
+    static func withWholeTimes(_ text: String) -> String {
         text.replacing(#/\b([A-Z][a-z]{2}) (\d)/#) { "\($0.1)\u{00A0}\($0.2)" }
+            .replacing(#/(\d) (AM|PM|KB|MB|GB)\b/#) { "\($0.1)\u{00A0}\($0.2)" }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -426,14 +445,17 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
             alignment: .left
         )
         let verAttrs = versionAttributes()
-        let verNeeded = PanelLook.height(of: Self.withWholeDays(model.versionLineText), attributes: verAttrs, width: m.versionRect.width)
-        DrawnTextRecorder.note(DrawnText(
-            text: model.versionLineText,
-            availableSize: m.versionRect.size,
-            neededSize: CGSize(width: m.versionRect.width, height: verNeeded),
-            isWrapped: true
-        ))
-        (Self.withWholeDays(model.versionLineText) as NSString).draw(with: m.versionRect, options: .usesLineFragmentOrigin, attributes: verAttrs)
+        KeelTypography.drawSingleLine(model.versionText, in: m.versionRect, font: versionFont, color: theme.muted, alignment: .left)
+        if let status = model.statusText {
+            let whole = Self.withWholeTimes(status)
+            DrawnTextRecorder.note(DrawnText(
+                text: status,
+                availableSize: m.statusRect.size,
+                neededSize: CGSize(width: m.statusRect.width, height: PanelLook.height(of: whole, attributes: verAttrs, width: m.statusRect.width)),
+                isWrapped: true
+            ))
+            (whole as NSString).draw(with: m.statusRect, options: .usesLineFragmentOrigin, attributes: verAttrs)
+        }
 
         // 2. Optional lost-orders warning box
         if let warning = model.lostOrdersWarning,
@@ -503,8 +525,9 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
         var elements: [Any] = [
             KeelChoiceElement.text(model.iconAccessibilityLabel, rect: m.iconRect, in: self),
             KeelChoiceElement.text(model.appName, rect: m.titleRect, in: self),
-            KeelChoiceElement.text(model.versionLineText, rect: m.versionRect, in: self)
+            KeelChoiceElement.text(model.versionText, rect: m.versionRect, in: self)
         ]
+        if let status = model.statusText { elements.append(KeelChoiceElement.text(status, rect: m.statusRect, in: self)) }
         if let warning = model.lostOrdersWarning, let rect = m.lostTextRect {
             elements.append(KeelChoiceElement.text(warning, rect: rect, in: self))
         }
@@ -608,7 +631,7 @@ final class AboutExternalLinkRowView: KeelFlippedView, KeelThemeable {
     private var isPressed = false { didSet { if isPressed != oldValue { needsDisplay = true } } }
     private var trackingAreaRef: NSTrackingArea?
 
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { !isBeingClicked }
     override var mouseDownCanMoveWindow: Bool { false }
 
     init(title: String, theme: KeelTheme) {

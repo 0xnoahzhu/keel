@@ -823,6 +823,24 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
 
     override public var acceptsFirstResponder: Bool { true }
 
+    /// The keys walk the day. After a click they still would, but only a key draws the ring (`PLAN.md` A208).
+    private var showsRing = false { didSet { if showsRing != oldValue { needsDisplay = true } } }
+
+    override public func becomeFirstResponder() -> Bool {
+        showsRing = NSApp.currentEvent?.type == .keyDown
+        return super.becomeFirstResponder()
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        showsRing = false
+        return super.resignFirstResponder()
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        showsRing = true
+        super.keyDown(with: event)
+    }
+
     func placeTrack(_ rect: CGRect) {
         let margin = Self.margin
         frame = CGRect(
@@ -932,6 +950,7 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
     }
 
     override public func mouseDown(with event: NSEvent) {
+        showsRing = false
         press(at: convert(event.locationInWindow, from: nil))
     }
 
@@ -1031,7 +1050,7 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
             radius: 3,
             color: theme.tint
         )
-        if window?.firstResponder === self {
+        if showsRing, window?.firstResponder === self {
             KeelDrawing.drawFocusRing(track, radius: 4, color: theme.focusRing)
         }
     }

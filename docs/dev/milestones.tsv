@@ -237,3 +237,4 @@ A207	fix(app): let Undo wait for every change that is still being written, and f
 A193	feat(app): put a new version in place after proving it	ui
 A200	fix(app): say no winning words on a result of zero and refine four cards	ui
 A203	fix(app): let the preview of a result card follow the pointer smoothly in all thirty styles	ui
+A208	fix(app): leave no blue ring after a click and give About two fixed lines	ui

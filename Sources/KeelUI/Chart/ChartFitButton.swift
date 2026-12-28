@@ -88,7 +88,12 @@ final class ChartFitButton: NSButton {
         super.mouseDown(with: event)
     }
 
-    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden && !isBeingClicked }
+
+    /// `NSButton` answers Space by itself.
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36 || event.keyCode == 76 { onPress?() } else { super.keyDown(with: event) }
+    }
 
     override func becomeFirstResponder() -> Bool {
         focusOverlay?.needsDisplay = true

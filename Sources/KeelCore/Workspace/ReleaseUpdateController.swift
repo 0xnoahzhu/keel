@@ -71,7 +71,9 @@ public struct AboutPagePresentation: Sendable, Hashable {
     public let iconAccessibilityLabel: String
     public let versionText: String
     public let statusText: String?
-    public let versionLineText: String
+    /// The longest words the line of the state and the button can have: their places stay when the state changes.
+    public let statusRoom: [String]
+    public let buttonRoom: [String]
     public let buttonTitle: String
     public let isButtonPrimary: Bool
     public let isButtonEnabled: Bool
@@ -173,12 +175,15 @@ public struct AboutPagePresentation: Sendable, Hashable {
             primaryAction = .install
         }
 
-        let versionLineText: String
-        if let statusText, !statusText.isEmpty {
-            versionLineText = localizer.slotted("about.versionLine", ["version": versionText, "say": statusText])
-        } else {
-            versionLineText = versionText
-        }
+        let anyVersion = (state.release?.version ?? currentVersion).displayString
+        let anotherDay = ReleaseCheckTimeFormat.timeText(for: now.addingTimeInterval(-86_400), now: now, localizer: localizer)
+        let statusRoom = [
+            statusText, localizer.string("about.offline"), localizer.slotted("about.upToDateOn", ["t": anotherDay]),
+            localizer.slotted("about.availableSize", ["v": anyVersion, "size": state.release?.formattedSize ?? "88.8 MB"]),
+            localizer.slotted("about.notVerified", ["v": anyVersion]), localizer.slotted("about.noSpace", ["v": anyVersion]),
+            localizer.string("about.notAllowed")
+        ].compactMap(\.self)
+        let buttonRoom = ["about.check", "about.tryAgain", "about.update"].map { localizer.string($0) }
 
         // It stays while the new version is downloaded: an order can be begun meanwhile. A button that only opens the browser closes nothing.
         let closesKeel = switch state {
@@ -213,7 +218,8 @@ public struct AboutPagePresentation: Sendable, Hashable {
             iconAccessibilityLabel: localizer.string("about.icon"),
             versionText: versionText,
             statusText: statusText,
-            versionLineText: versionLineText,
+            statusRoom: statusRoom,
+            buttonRoom: buttonRoom,
             buttonTitle: buttonTitle,
             isButtonPrimary: isButtonPrimary,
             isButtonEnabled: isButtonEnabled,

@@ -1,6 +1,6 @@
 # Keel: where the work stands
 
-**As of 7:00 PM on 2026-12-27 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
+**As of 7:45 PM on 2026-12-27 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
 ## In short
 
@@ -62,6 +62,7 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **Undo right after a change of an alert** waits until the change is written and takes back this one; before, it found nothing or took back an older change (`A206`).
 - **Undo right after any other change** waits in the same way: lists and their symbols, columns, settings, notices and removed statements. Command-Z twice in a row takes back two changes. An answer of IBKR never holds it up: an added symbol stands in the list before its price is there (`A207`).
 - **Result cards:** the preview follows the pointer at 58 to 60 frames a second in all 30 styles, 13 of which had been slower, down to 2 (`A203`). A result of zero says calm words in every style, four pictures were drawn better, and a card made at the weekend has the date of that day. Every trade counts on its trade date, on a card, on History and in its periods alike (`A200`). Copy and Save hand over a picture only when it is wholly drawn. Not measured again: the memory of style 12 with a loss (84 MB once). Not tried: a screen of 1x.
+- **A click leaves no blue ring** where only a click was made: the link of About, Auto of the chart, the track of the replay, the empty list of the lock screen. The keyboard still draws it, and the frame in the option chain stays, because it says which contract B and S take. About shows the version and its state in two lines that never move (`A208`).
 
 Being built: `A146`, `A171`, `A175`, `A185`, `A190` and `A191`.
 

@@ -2684,3 +2684,8 @@ Both go together: alone, one half of the app would speak of another time than th
 - **Whatever a filter draws is a finished picture** in the page (108 of them, 5.83 MB together), made by `docs/dev/cards/build.py`; the pages are never changed by hand. A page that nobody sees draws no frame.
 - **Copy and Save** take the card in four strips, each until two in a row are the same, and save nothing otherwise.
 - **Open:** the memory of style 12 with a loss, a screen of 1x, Reduce Motion with the setting of the system.
+
+### A208 No Ring After a Click, Two Lines in About (`ui`, after `A203`)
+
+- **A click leaves no blue ring** on the link of About, on Auto of the chart, on the track of the replay and on the empty list of the lock screen. The keyboard draws it. The frame in the option chain stays: it says which contract B and S take.
+- **About** has one line for the version and one for the state. The card and the button stay where they are in every state.

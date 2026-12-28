@@ -204,7 +204,7 @@ struct AboutPageA192Tests {
                 winCtrl.settingsWindowController.embeddedCardView.layoutSubtreeIfNeeded()
 
                 let aboutView = try #require(winCtrl.settingsWindowController.aboutView)
-                #expect(aboutView.model.versionLineText.contains(expectedDay), "\(langCode)-\(sizeTag): expected \(expectedDay) in \(aboutView.model.versionLineText)")
+                #expect(aboutView.model.statusText?.contains(expectedDay) == true, "\(langCode)-\(sizeTag): expected \(expectedDay) in \(aboutView.model.statusText ?? "nothing")")
 
                 // Verify button does not overlap icon/text column on the same row
                 let btn = aboutView.actionButton.frame
@@ -247,30 +247,30 @@ struct AboutPageA192Tests {
             await user.settle()
 
             let aboutView = try #require(user.controller.settingsWindowController.aboutView)
-            #expect(aboutView.model.versionLineText == "Version 0.0.1 \u{00B7} Checked at 10:30 AM")
-            #expect(aboutView.accessibilityLabel() == "Keel Version 0.0.1 \u{00B7} Checked at 10:30 AM")
+            #expect(aboutView.model.statusText == "Checked at 10:30 AM")
+            #expect(aboutView.accessibilityLabel() == "Keel Version 0.0.1, Checked at 10:30 AM")
 
             // 2. Change Time zone to Hong Kong and format to 24-hour while About stays open -> updates live!
             try await user.store.changeSetting(.timeZone(.hongKong))
             try await user.store.changeSetting(.timeFormat(.hour24))
             await user.settle()
-            #expect(aboutView.model.versionLineText == "Version 0.0.1 \u{00B7} Checked at 23:30")
-            #expect(aboutView.accessibilityLabel() == "Keel Version 0.0.1 \u{00B7} Checked at 23:30")
+            #expect(aboutView.model.statusText == "Checked at 23:30")
+            #expect(aboutView.accessibilityLabel() == "Keel Version 0.0.1, Checked at 23:30")
             let drawnSameDay = user.drawnTexts(in: aboutView).map(\.text)
-            #expect(drawnSameDay.contains("Version 0.0.1 \u{00B7} Checked at 23:30"))
+            #expect(drawnSameDay.contains("Version 0.0.1") && drawnSameDay.contains("Checked at 23:30"))
 
             // 3. Advance clock by 1 hour across Hong Kong midnight (10:30 AM -> 11:30 AM NY, STILL Dec 4 in NY, NOW Dec 5 in HK!)
             user.clock.advance(seconds: 3_600)
             #expect(await user.waits {
-                user.controller.settingsWindowController.aboutView?.model.versionLineText == "Version 0.0.1 \u{00B7} Checked Dec 4, 23:30"
-            }, "got \(aboutView.model.versionLineText)")
-            #expect(aboutView.accessibilityLabel() == "Keel Version 0.0.1 \u{00B7} Checked Dec 4, 23:30")
+                user.controller.settingsWindowController.aboutView?.model.statusText == "Checked Dec 4, 23:30"
+            }, "got \(aboutView.model.statusText ?? "nothing")")
+            #expect(aboutView.accessibilityLabel() == "Keel Version 0.0.1, Checked Dec 4, 23:30")
 
             // 4. Switch to Simplified Chinese while still past HK midnight
             try await user.store.changeSetting(.language(.simplifiedChinese))
             await user.settle()
-            #expect(aboutView.model.versionLineText == "\u{7248}\u{672C} 0.0.1 \u{00B7} \u{5DF2}\u{4E8E} 12\u{6708}4\u{65E5} 23:30 \u{68C0}\u{67E5}")
-            #expect(aboutView.accessibilityLabel() == "Keel \u{7248}\u{672C} 0.0.1 \u{00B7} \u{5DF2}\u{4E8E} 12\u{6708}4\u{65E5} 23:30 \u{68C0}\u{67E5}")
+            #expect(aboutView.model.statusText == "\u{5DF2}\u{4E8E} 12\u{6708}4\u{65E5} 23:30 \u{68C0}\u{67E5}")
+            #expect(aboutView.accessibilityLabel() == "Keel \u{7248}\u{672C} 0.0.1\u{3001}\u{5DF2}\u{4E8E} 12\u{6708}4\u{65E5} 23:30 \u{68C0}\u{67E5}")
 
             // 5. Switch back to General -> New York 12h English -> back to About -> same day in NY!
             try await user.store.changeSetting(.language(.english))
@@ -281,7 +281,7 @@ struct AboutPageA192Tests {
             user.controller.settingsWindowController.viewModel.choosePane(.about)
             await user.settle()
             let aboutAgain = try #require(user.controller.settingsWindowController.aboutView)
-            #expect(aboutAgain.model.versionLineText == "Version 0.0.1 \u{00B7} Checked at 10:30 AM")
+            #expect(aboutAgain.model.statusText == "Checked at 10:30 AM")
 
             // 6. Also verify Up to date across HK midnight in English
             user.clock.setWallClock(to: dec4_1030amET, passed: .zero)
@@ -289,11 +289,11 @@ struct AboutPageA192Tests {
             try await user.store.changeSetting(.timeFormat(.hour24))
             user.store.releaseUpdate.setStateForPreview(.upToDate(checkedAt: dec4_1030amET))
             await user.settle()
-            #expect(aboutAgain.model.versionLineText == "Version 0.0.1 \u{00B7} Up to date at 23:30")
+            #expect(aboutAgain.model.statusText == "Up to date at 23:30")
             user.clock.advance(seconds: 3_600)
             #expect(await user.waits {
-                user.controller.settingsWindowController.aboutView?.model.versionLineText == "Version 0.0.1 \u{00B7} Up to date Dec 4, 23:30"
-            }, "got \(aboutAgain.model.versionLineText)")
+                user.controller.settingsWindowController.aboutView?.model.statusText == "Up to date Dec 4, 23:30"
+            }, "got \(aboutAgain.model.statusText ?? "nothing")")
         }
     }
 
@@ -363,9 +363,9 @@ struct AboutPageA192Tests {
         }
     }
 
-    @Test("A206: a day does not break in two at the end of a line")
-    func daysStayWhole() {
-        #expect(SettingsAboutView.withWholeDays("Version 0.0.1 \u{00B7} Checked Dec 3, 1:20 PM") == "Version 0.0.1 \u{00B7} Checked Dec\u{00A0}3, 1:20 PM")
-        #expect(SettingsAboutView.withWholeDays("0.0.2 is available, 12 MB") == "0.0.2 is available, 12 MB")
+    @Test("A206, A208: no day, time or size breaks in two at the end of a line")
+    func timesStayWhole() {
+        #expect(SettingsAboutView.withWholeTimes("Checked Dec 3, 1:20 PM") == "Checked Dec\u{00A0}3, 1:20\u{00A0}PM")
+        #expect(SettingsAboutView.withWholeTimes("0.0.2 is available, 12 MB") == "0.0.2 is available, 12\u{00A0}MB")
     }
 }

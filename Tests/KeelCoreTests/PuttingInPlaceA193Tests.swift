@@ -139,7 +139,7 @@ struct PuttingInPlaceA193Tests {
         (ReleaseRefusal.notVerified, "0.0.2 could not be verified", "0.0.2 \u{6CA1}\u{6709}\u{901A}\u{8FC7}\u{9A8C}\u{8BC1}"),
         (.noSpace, "Not enough space for 0.0.2", "\u{7A7A}\u{95F4}\u{4E0D}\u{591F}\u{FF0C}\u{88C5}\u{4E0D}\u{4E0B} 0.0.2"), // Not enough space for 0.0.2
         // No right to replace the Keel in this folder
-        (.notAllowed, "Keel may not be replaced in this folder", "\u{6CA1}\u{6709}\u{6743}\u{9650}\u{66FF}\u{6362}\u{8FD9}\u{4E2A}\u{6587}\u{4EF6}\u{5939}\u{91CC}\u{7684} Keel")
+        (.notAllowed, "No permission to replace Keel", "\u{6CA1}\u{6709}\u{6743}\u{9650}\u{66FF}\u{6362}\u{8FD9}\u{4E2A}\u{6587}\u{4EF6}\u{5939}\u{91CC}\u{7684} Keel")
     ])
     func refused(_ refusal: ReleaseRefusal, _ english: String, _ chinese: String) async throws {
         let installer = ScriptedInstaller { $0.prepare = { _ in throw ReleaseInstallError.refused(refusal, why: "a reason for the log") } }

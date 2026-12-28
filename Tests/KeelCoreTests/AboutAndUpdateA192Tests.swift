@@ -117,7 +117,7 @@ struct AboutAndUpdateA192Tests {
 
         // Idle (never checked)
         let idleNeverEn = AboutPagePresentation.build(currentVersion: v001, state: .idle(lastCheckedAt: nil), localizer: en, now: nowDate)
-        #expect(idleNeverEn.versionLineText == "Version 0.0.1")
+        #expect(idleNeverEn.versionText == "Version 0.0.1")
         #expect(idleNeverEn.statusText == nil)
         #expect(idleNeverEn.buttonTitle == "Check for Updates")
         #expect(!idleNeverEn.isButtonPrimary && idleNeverEn.isButtonEnabled)
@@ -126,12 +126,12 @@ struct AboutAndUpdateA192Tests {
         #expect(idleNeverEn.copyrightText == "\u{00A9} 2026 Keel")
 
         let idleNeverZh = AboutPagePresentation.build(currentVersion: v001, state: .idle(lastCheckedAt: nil), localizer: zh, now: nowDate)
-        #expect(idleNeverZh.versionLineText == "\u{7248}\u{672C} 0.0.1") // Version 0.0.1
+        #expect(idleNeverZh.versionText == "\u{7248}\u{672C} 0.0.1") // Version 0.0.1
         #expect(idleNeverZh.buttonTitle == "\u{68C0}\u{67E5}\u{66F4}\u{65B0}") // Check for Updates
 
         // Idle (checked at 1:20 PM)
         let idleCheckedEn = AboutPagePresentation.build(currentVersion: v001, state: .idle(lastCheckedAt: checkedDate), localizer: en, now: nowDate)
-        #expect(idleCheckedEn.versionLineText == "Version 0.0.1 \u{00B7} Checked at 1:20 PM")
+        #expect(idleCheckedEn.statusText == "Checked at 1:20 PM")
         let idleCheckedZh = AboutPagePresentation.build(currentVersion: v001, state: .idle(lastCheckedAt: checkedDate), localizer: zh, now: nowDate)
         #expect(idleCheckedZh.statusText?.contains("1:20 PM") == true)
         #expect(idleCheckedZh.statusText != idleCheckedEn.statusText)
