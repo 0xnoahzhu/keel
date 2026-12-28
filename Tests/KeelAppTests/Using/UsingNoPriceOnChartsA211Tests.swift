@@ -305,6 +305,54 @@ struct UsingNoPriceOnChartsA211Tests {
         }
     }
 
+    // MARK: - The Color of the Tag
+
+    /// How the tag of the last price is drawn.
+    private func look(_ canvas: ChartCanvasView) -> ResolvedAxisPill.Style? {
+        canvas.currentOverlayPlan.priceAxisPills.first { $0.id == "axis-last-price" }?.style
+    }
+
+    @Test("Green says up and red says down: a price that nobody can compare, or that has not moved, has neither", arguments: Place.allCases)
+    func colorOfTheTag(_ place: Place) async throws {
+        try await AppUser.opensKeel(settings: settings(), likeGateway: true) { user in
+            user.marketMoves = false
+            let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
+            let shown = try await opens(place, in: user)
+            try await expectsColors(of: shown.canvas, nvda, in: user, "\(place)")
+            guard place != .newAlert else { return }
+            // No quote at all, and candles that run: there is a price, and nothing to compare it with.
+            await say(Self.withoutPrice[0].quote, of: nvda, in: user)
+            let style = try #require(look(shown.canvas), "\(place)")
+            #expect(style != .lastUp && style != .lastDown, "\(place) by its candles: \(style)")
+        }
+    }
+
+    @Test("The chart of the order window colors its tag by the same rule")
+    func colorOfTheTagWhileOrdering() async throws {
+        try await AppUser.opensKeel(settings: settings(), likeGateway: true) { user in
+            user.marketMoves = false
+            let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
+            _ = try await opens(.trade, in: user)
+            await user.press("b")
+            #expect(await user.nowSees(.kind(OrderLeftChartAndBookView.self)))
+            let left = try #require(user.sight.views(of: OrderLeftChartAndBookView.self).first as? OrderLeftChartAndBookView)
+            #expect(await user.waits { !left.chartCanvasView.model.bars.isEmpty })
+            try await expectsColors(of: left.chartCanvasView, nvda, in: user, "order window")
+        }
+    }
+
+    private func expectsColors(of canvas: ChartCanvasView, _ contract: Contract, in user: AppUser, _ name: String) async throws {
+        for (last, close, wanted) in [(180.0, Self.previousClose, ResolvedAxisPill.Style.lastUp), (170, Self.previousClose, .lastDown)] {
+            await say(Quote(symbol: "NVDA", last: last, previousClose: close, feedKind: .live, lastTradeTimestamp: user.clock.now), of: contract, in: user)
+            #expect(look(canvas) == wanted, "\(name): \(last) after \(close)")
+        }
+        for close in [nil, 180.0] {
+            await say(Quote(symbol: "NVDA", last: 180, previousClose: close, feedKind: .live, lastTradeTimestamp: user.clock.now), of: contract, in: user)
+            let style = try #require(look(canvas), "\(name): the tag stays")
+            #expect(style != .lastUp && style != .lastDown, "\(name): 180 after \(close.map { "\($0)" } ?? "nothing"): \(style)")
+        }
+    }
+
     // MARK: - 4. An Old Price
 
     @Test("An old price stays with its mark, and the chart names its time where nothing else does", arguments: Place.allCases, [AppLanguageChoice.english, .simplifiedChinese])

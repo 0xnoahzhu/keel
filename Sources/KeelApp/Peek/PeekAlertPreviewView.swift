@@ -544,6 +544,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
             accessibilitySummary: ([underlyingSymbol] + spokenLines).filter { !$0.isEmpty }.spokenList()
         )
         model.lacksPrice = priceNow.isMissing
+        model.lastPriceHasNoDirection = SemanticValueTone.forSignedNumber(stockQuote?.change, decimals: 4) == .neutral
         model.today = store.chartToday(schedule)
         model.extendedHours = spec.barInterval.isIntraday
         chartCanvasView.model = model.withDates(inLocale: loc.language.localeIdentifier, clock: loc.clock)

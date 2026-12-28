@@ -1182,6 +1182,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         }
         rest.lastPrice = nil
         rest.lastPriceIsUp = nil
+        rest.lastPriceHasNoDirection = false
         rest.countdownText = nil
         rest.accessibilitySummary = nil
         return rest
@@ -1248,6 +1249,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         // 2. Last-price label pill in right gutter / Peek rail
         if oldPlan.lastPriceTagRect != newPlan.lastPriceTagRect
             || oldModel.lastPrice != newModel.lastPrice
+            || oldModel.lastPriceIsUp != newModel.lastPriceIsUp
+            || oldModel.lastPriceHasNoDirection != newModel.lastPriceHasNoDirection
             || oldModel.countdownText != newModel.countdownText
             || oldModel.bars[toIdx].close != newModel.bars[toIdx].close {
             if let rOld = oldPlan.lastPriceTagRect, let rNew = newPlan.lastPriceTagRect {

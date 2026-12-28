@@ -768,6 +768,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         )
         model.barsBefore = tile.barsBefore
         model.lacksPrice = tile.lacksPrice && !content.isReplaying
+        model.lastPriceHasNoDirection = tile.tone == .neutral
         model.part = tile.viewedPart
         model.automaticCount = tile.automaticBarCount
         model.extendedHours = content.extendedHours

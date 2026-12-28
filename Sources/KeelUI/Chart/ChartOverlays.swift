@@ -93,6 +93,7 @@ internal struct ResolvedAxisPill: Sendable, Hashable {
         case lastUp
         case lastDown
         case lastFrozen
+        case lastFlat
         case lastNeutral
         case alertWarning
         case highContrastPointer
@@ -769,6 +770,8 @@ internal enum ChartOverlays {
                     pillStyle = .lastNeutral
                 } else if model.isFrozen {
                     pillStyle = .lastFrozen
+                } else if model.lastPriceHasNoDirection {
+                    pillStyle = .lastFlat
                 } else {
                     pillStyle = isUp ? .lastUp : .lastDown
                 }
@@ -2165,7 +2168,7 @@ internal enum ChartOverlays {
             }
             return
 
-        case .lastUp, .lastDown, .lastFrozen, .lastNeutral, .alertWarning, .highContrastPointer, .eventMarker:
+        case .lastUp, .lastDown, .lastFrozen, .lastFlat, .lastNeutral, .alertWarning, .highContrastPointer, .eventMarker:
             break
         }
 
@@ -2185,6 +2188,10 @@ internal enum ChartOverlays {
             ink = KeelTheme.srgb(0xFF, 0xFF, 0xFF)
         case .lastFrozen:
             fill = theme.faint
+            border = nil
+            ink = theme.background
+        case .lastFlat:
+            fill = theme.muted
             border = nil
             ink = theme.background
         case .lastNeutral, .highContrastPointer:

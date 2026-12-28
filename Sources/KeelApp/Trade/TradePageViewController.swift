@@ -961,6 +961,7 @@ public final class TradePageViewController: NSViewController {
         )
         model.lastPriceTooltip = vm.lastPriceTag?.tooltip
         model.lacksPrice = vm.lacksPrice
+        model.lastPriceHasNoDirection = SemanticValueTone.forChange(quote?.change, ofSymbol: vm.symbol) == .neutral
         model.barsBefore = vm.barsBefore
         model.extendedHours = vm.toolbar.isExtendedHoursEnabled
         model.part = vm.part

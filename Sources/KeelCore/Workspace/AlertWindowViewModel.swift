@@ -722,7 +722,14 @@ public final class AlertWindowViewModel {
         return quote.change ?? (isOption ? quote.midpoint.flatMap { price in quote.previousClose.map { price - $0 } } : nil)
     }
 
-    public var isRising: Bool { (liveQuote?.change ?? 0) >= 0 }
+    /// `nil`: there is nothing to compare the price with, or it has not moved.
+    public var isRising: Bool? {
+        switch SemanticValueTone.forSignedNumber(liveQuote?.change, decimals: 4) {
+        case .positive: true
+        case .negative: false
+        default: nil
+        }
+    }
 
     public var changeTone: SemanticValueTone { .forSignedNumber(shownChange) }
 

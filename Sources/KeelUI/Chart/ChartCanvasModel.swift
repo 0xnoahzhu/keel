@@ -583,6 +583,8 @@ public struct ChartCanvasModel: Sendable, Hashable, Codable {
     public var extendedHours: Bool? = nil
     /// There is no price of now: no tag, no line and no dot of one stand beside the candles, and nothing else moves (`A211`).
     public var lacksPrice = false
+    /// Nobody can say whether the last price is up or down, or it has not moved: its tag is grey, neither green nor red.
+    public var lastPriceHasNoDirection = false
 
     public init(
         bars: [Bar] = [],
@@ -679,6 +681,7 @@ public struct ChartCanvasModel: Sendable, Hashable, Codable {
         guard price.isFinite else { return self }
         var copy = self
         copy.lastPrice = price
+        copy.lastPriceHasNoDirection = false
         if let prev = copy.previousClose, prev.isFinite {
             copy.lastPriceIsUp = price >= prev
         } else if let lastBar = copy.bars.last {

@@ -508,6 +508,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             cornerNote: seriesNote ?? ticketChart?.cornerNote ?? fallbackCornerNote,
             accessibilitySummary: ([underlyingSymbol, buttonLabel] + spokenLines).filter { !$0.isEmpty }.spokenList()
         )
+        model.lastPriceHasNoDirection = SemanticValueTone.forSignedNumber(stockQuote?.change, decimals: 4) == .neutral
         model.barsBefore = snapshot.barsBefore
         model.part = snapshot.part
         model.automaticCount = snapshot.automaticCount

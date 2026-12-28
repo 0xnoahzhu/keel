@@ -58,7 +58,7 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
     var dateLocaleIdentifier = "en"
     var shownClock: ShownClock = .default
 
-    func show(_ next: AlertPreviewSeries, isRising: Bool, isHollowRising: Bool, summary: String, levelTooltip: String, lastPriceTooltip: String) {
+    func show(_ next: AlertPreviewSeries, isRising: Bool?, isHollowRising: Bool, summary: String, levelTooltip: String, lastPriceTooltip: String) {
         self.levelTooltip = levelTooltip
         self.lastPriceTooltip = lastPriceTooltip
         series = next
@@ -72,7 +72,7 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
 
     private static func model(
         for series: AlertPreviewSeries,
-        isRising: Bool,
+        isRising: Bool?,
         isHollowRising: Bool,
         summary: String
     ) -> ChartCanvasModel {
@@ -133,6 +133,7 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
             accessibilitySummary: summary
         )
         model.lacksPrice = series.lacksPrice
+        model.lastPriceHasNoDirection = isRising == nil
         return model
     }
 
