@@ -44,7 +44,7 @@ struct UsingTheWindowTests {
             let list = Spot.kind(ListPaneView.self)
             #expect(user.sees(list))
             // Below the edge of the smallest window.
-            try await user.scroll(over: .row("SPY", in: PortfolioTableView.self), down: 200)
+            try await user.scroll(over: .row("MSFT", in: PortfolioTableView.self), down: 200)
             try await user.click(.row("AMD", in: PortfolioTableView.self))
             await user.press(.space)
             #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
@@ -100,7 +100,7 @@ struct UsingTheWindowTests {
     func stripInTheSmallestWindow(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(width: 960, height: 600, settings: KeelSettings(language: language)) { user in
             // Below the edge of the smallest window.
-            try await user.scroll(over: .row("SPY", in: PortfolioTableView.self), down: 200)
+            try await user.scroll(over: .row("MSFT", in: PortfolioTableView.self), down: 200)
             try await user.click(.row("AMD", in: PortfolioTableView.self))
             await user.press(.space)
             await user.broker.setConnectionUp(false)

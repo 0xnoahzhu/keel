@@ -427,7 +427,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             case .marker:
                 tone = .draftPegged
             case .entry, .trigger, .limit, .trailing, .priceCap:
-                tone = line.side == .sell ? .draftSell : .draftBuy
+                tone = .draftEntry
             }
             // The scale stays that of the candles for an order whose price was not touched: its line may stand outside.
             let isInScale = changedOrder?.movesPrice != false
@@ -436,6 +436,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                     id: "draft.\(line.id.rawValue)",
                     price: line.price,
                     label: line.label,
+                    leadingWord: store.localizer.string(line.side == .sell ? "ticket.side.sell" : "ticket.side.buy"),
                     tone: changedOrder.map { $0.side == .buy ? .buyOrder : .sellOrder } ?? tone,
                     isDraggable: allowsInteraction && line.isDraggable,
                     isSelected: changedOrder != nil && line.id == ticketChart?.lines.first?.id,
@@ -1050,7 +1051,7 @@ struct BookColumnsGeometry: Equatable, Sendable {
 }
 
 @MainActor
-private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
+final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
     struct LadderEntry: Sendable, Hashable {
         let price: Double
         let priceText: String
@@ -1634,7 +1635,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
     private static let halfHorizontalPadding: CGFloat = 8
     private static let columnGap: CGFloat = 5
     private static var headFont: NSFont { KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false) }
-    private static var sizeFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .semibold) }
+    static var sizeFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .regular) }
     private static var priceFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .regular) }
     private static var venueFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false) }
 

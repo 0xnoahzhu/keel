@@ -837,6 +837,8 @@ public final class TradePageViewController: NSViewController {
                 id: lvl.id,
                 price: lvl.price,
                 label: cleanLabel,
+                leadingWord: lvl.kind == .draft || lvl.kind == .mark
+                    ? store.localizer.string(lvl.side == .sell ? "ticket.side.sell" : "ticket.side.buy") : nil,
                 tone: tone,
                 tagPlacement: .plotTrailing,
                 isDraggable: lvl.isDraggable,
@@ -988,7 +990,7 @@ public final class TradePageViewController: NSViewController {
             if level.isFixedQuoteMark { return .draftPegged }
             if level.id == "d:target" { return .draftTarget }
             if level.id == "d:stop" { return .draftStop }
-            return level.side == .sell ? .draftSell : .draftBuy
+            return .draftEntry
         case .mark, .last:
             return .neutral
         }

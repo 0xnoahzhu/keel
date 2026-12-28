@@ -779,7 +779,7 @@ struct OrderTicketTests {
         #expect(limitOnClose.chart.line(.entry)?.isDraggable == true)
         let market = try Fixture.ticket(.market)
         #expect(market.chart.line(.marker)?.isDraggable == false)
-        #expect(market.chart.line(.marker)?.label == "Market \u{2248} 184.14")
+        #expect(market.chart.line(.marker)?.label == "Buy market \u{2248} 184.14")
         let open = try Fixture.ticket(.marketOnOpen)
         #expect(open.chart.lines.isEmpty)
         #expect(open.chart.cornerNote == "No price line: it takes the auction price.")

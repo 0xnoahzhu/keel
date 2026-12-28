@@ -57,7 +57,7 @@ struct UsingPortfolioTests {
     func chainOpensAtPosition(height: Double) async throws {
         try await AppUser.opensKeel(width: height == 600 ? 960 : 1440, height: height) { user in
             // The last rows lie below the edge of a small window.
-            if height == 600 { try await user.scroll(over: .row("SPY", in: PortfolioTableView.self), down: 200) }
+            if height == 600 { try await user.scroll(over: .row("MSFT", in: PortfolioTableView.self), down: 200) }
             try await user.rightClick(.row("TSLA Dec 18 340 Put", in: PortfolioTableView.self))
             #expect(await user.nowSees(.row("Open TSLA Option Chain")))
             // From below: Make Card, then the chain; Show Orders between them is dimmed.

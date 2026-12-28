@@ -788,12 +788,11 @@ extension OrderTicketViewModel {
             cell("position", after.quantity == 0 ? t("ticket.impact.flat") : afterText,
                  after.quantity == 0 ? "" : t("ticket.impact.average", KeelFormat.price(after.averagePrice, isOption: isOption)))
         ]
-        let estimate = metrics.buyingPowerAfter == nil ? "" : t("phrase.estimate")
         if isOption {
             if !isBuying, after.quantity < 0 {
                 cells.append(cell("margin", t("ticket.impact.inReview"), environment.previewName))
             } else {
-                cells.append(cell("buyingPower", KeelFormat.decimal(metrics.buyingPowerAfter), estimate))
+                cells.append(cell("buyingPower", KeelFormat.decimal(metrics.buyingPowerAfter)))
             }
             let rate = TicketCalculator.optionCommissionPerContract
             cells.append(cell(
@@ -801,7 +800,7 @@ extension OrderTicketViewModel {
             ))
             return cells
         }
-        cells.append(cell("buyingPower", KeelFormat.decimal(metrics.buyingPowerAfter), estimate))
+        cells.append(cell("buyingPower", KeelFormat.decimal(metrics.buyingPowerAfter)))
         if let risk = metrics.riskDollars {
             cells.append(cell(
                 "loss",
@@ -819,7 +818,7 @@ extension OrderTicketViewModel {
                 tone: .up
             ))
         }
-        cells.append(cell("commission", commissionText, t("phrase.estimate")))
+        cells.append(cell("commission", commissionText))
         cells.append(cell("margin", KeelFormat.signed(metrics.marginChange), t("phrase.estimate")))
         return cells
     }
@@ -873,6 +872,7 @@ extension OrderTicketViewModel {
                 help: help ?? t("ticket.chart.markHelp")
             ))
         }
+        /// Every line of the draft begins with its side: since `A209` no colour says it.
         func entryKey(_ name: String) -> String { "\(name).\(isBuying ? "buy" : "sell")" }
         func drag(_ name: String) -> String { t("ticket.chart.drag", t("ticket.chart.drag.\(name)")) }
 
@@ -881,37 +881,37 @@ extension OrderTicketViewModel {
             let key = draft.menuEntryId == .limit ? "limit" : draft.menuEntryId == .limitOnOpen ? "limitOnOpen" : "limitOnClose"
             add(.entry, draft.limitPrice, entryKey(key), [phrases.price(draft.limitPrice ?? 0), quantity], help: drag("limit"))
         case .market, .marketToLimit:
-            add(.marker, levels.referencePrice, "market", [phrases.price(levels.referencePrice)])
+            add(.marker, levels.referencePrice, entryKey("market"), [phrases.price(levels.referencePrice)])
         case .midPrice:
-            add(.marker, levels.midpoint, "midpoint", [KeelFormat.price(levels.midpoint, isOption: isOption)])
-            add(.priceCap, draft.priceCap, "cap", [phrases.price(draft.priceCap ?? 0)], help: drag("cap"))
+            add(.marker, levels.midpoint, entryKey("midpoint"), [KeelFormat.price(levels.midpoint, isOption: isOption)])
+            add(.priceCap, draft.priceCap, entryKey("cap"), [phrases.price(draft.priceCap ?? 0)], help: drag("cap"))
         case .stop:
             add(.entry, draft.stopPrice, entryKey("stop"), [phrases.price(draft.stopPrice ?? 0), quantity], help: drag("stop"))
         case .stopLimit:
             add(.trigger, draft.stopPrice, entryKey("stop"), [phrases.price(draft.stopPrice ?? 0), quantity], help: drag("stop"))
-            add(.limit, draft.limitPrice, "limitPart", [phrases.price(draft.limitPrice ?? 0)], help: drag("limit"))
+            add(.limit, draft.limitPrice, entryKey("limitPart"), [phrases.price(draft.limitPrice ?? 0)], help: drag("limit"))
         case .marketIfTouched:
             add(.entry, draft.triggerPrice, entryKey("touched"), [phrases.price(draft.triggerPrice ?? 0), quantity], help: drag("trigger"))
         case .limitIfTouched:
             add(.trigger, draft.triggerPrice, entryKey("touched"), [phrases.price(draft.triggerPrice ?? 0), quantity], help: drag("trigger"))
-            add(.limit, draft.limitPrice, "limitPart", [phrases.price(draft.limitPrice ?? 0)], help: drag("limit"))
+            add(.limit, draft.limitPrice, entryKey("limitPart"), [phrases.price(draft.limitPrice ?? 0)], help: drag("limit"))
         case .trailingStop, .trailingStopLimit, .trailingMarketIfTouched:
             if let start = levels.start, let last = lastPrice, !isUnread(.trailing) {
                 let isTouched = draft.menuEntryId == .trailingMarketIfTouched
                 let key = isTouched ? (start > last ? "trailingTriggerAbove" : "trailingTriggerBelow") : "trailingStop"
-                add(.trailing, start, key, [phrases.price(start), phrases.distance(draft.trailing)], help: t("ticket.chart.dragTrail"))
+                add(.trailing, start, entryKey(key), [phrases.price(start), phrases.distance(draft.trailing)], help: t("ticket.chart.dragTrail"))
                 zones.append(TicketChartZone(kind: .trail, lowPrice: min(start, last), highPrice: max(start, last), label: ""))
                 if draft.menuEntryId == .trailingStopLimit {
-                    add(.limit, levels.limit, "limitPart", [phrases.price(levels.limit ?? 0)], help: drag("limitOffset"))
+                    add(.limit, levels.limit, entryKey("limitPart"), [phrases.price(levels.limit ?? 0)], help: drag("limitOffset"))
                 }
             }
         case .relative:
             let sign = isBuying ? "+" : KeelFormat.minusSign
             let offset = phrases.distance(TrailingDistance(mode: draft.offsetMode, value: draft.offsetValue ?? 0))
             add(.marker, levels.peg, isBuying ? "relativeBid" : "relativeAsk", ["\(sign) \(offset)", phrases.price(levels.peg ?? 0)])
-            add(.priceCap, draft.priceCap, "cap", [phrases.price(draft.priceCap ?? 0)], help: drag("cap"))
+            add(.priceCap, draft.priceCap, entryKey("cap"), [phrases.price(draft.priceCap ?? 0)], help: drag("cap"))
         case .snapToMidpoint, .snapToMarket:
-            add(.marker, levels.peg, "snap", [phrases.price(levels.peg ?? 0)])
+            add(.marker, levels.peg, entryKey("snap"), [phrases.price(levels.peg ?? 0)])
         case .marketOnOpen, .marketOnClose, nil:
             break
         }

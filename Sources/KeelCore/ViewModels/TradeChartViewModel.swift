@@ -3708,15 +3708,15 @@ extension KeelStore {
 
             case .market, .marketToLimit:
                 if let nearPx {
-                    appendQuoteMark(idSuffix: "mkt", price: nearPx, label: "Market \u{2248} \(KeelFormat.price(nearPx))")
+                    appendQuoteMark(idSuffix: "mkt", price: nearPx, label: "\(sidePrefix)market \u{2248} \(KeelFormat.price(nearPx))")
                 }
 
             case .midPrice:
                 if let mid = levels.midpoint {
-                    appendQuoteMark(idSuffix: "mid", price: mid, label: "Mid \u{2248} \(KeelFormat.price(mid))")
+                    appendQuoteMark(idSuffix: "mid", price: mid, label: "\(sidePrefix)mid \u{2248} \(KeelFormat.price(mid))")
                 }
                 appendDraggableDraftLine(target: .draftPriceCap, fallbackPrice: draft.priceCap, tipFieldWord: "price cap") { px in
-                    "Cap \(KeelFormat.price(px))"
+                    "\(sidePrefix)cap \(KeelFormat.price(px))"
                 }
 
             case .stop:
@@ -3729,7 +3729,7 @@ extension KeelStore {
                     "\(sidePrefix)stop \(KeelFormat.price(px))\(qtySuffix)"
                 }
                 appendDraggableDraftLine(target: .draftLimit, fallbackPrice: draft.limitPrice ?? levels.limit, tipFieldWord: "limit price") { px in
-                    "Limit \(KeelFormat.price(px))"
+                    "\(sidePrefix)limit \(KeelFormat.price(px))"
                 }
 
             case .trailingStop, .trailingStopLimit, .trailingMarketIfTouched:
@@ -3742,12 +3742,12 @@ extension KeelStore {
                 ) { px in
                     let gap = KeelFormat.priceDistance(abs(px - lastPx), near: lastPx)
                     let dirSuffix = isMit ? (px > lastPx ? " above" : " below") : " behind"
-                    let prefix = isMit ? "Trailing trigger " : "Trailing stop "
+                    let prefix = sidePrefix + (isMit ? "trailing trigger " : "trailing stop ")
                     return "\(prefix)\(KeelFormat.price(px)) \u{00B7} \(gap)\(dirSuffix)"
                 }
                 if entryId == .trailingStopLimit {
                     appendDraggableDraftLine(target: .draftLimitOffset, fallbackPrice: levels.limit, tipFieldWord: "limit offset") { px in
-                        "Limit \(KeelFormat.price(px))"
+                        "\(sidePrefix)limit \(KeelFormat.price(px))"
                     }
                 }
 
@@ -3761,7 +3761,7 @@ extension KeelStore {
                     "\(sidePrefix)if touched \(KeelFormat.price(px))\(qtySuffix)"
                 }
                 appendDraggableDraftLine(target: .draftLimit, fallbackPrice: draft.limitPrice ?? levels.limit, tipFieldWord: "limit price") { px in
-                    "Limit \(KeelFormat.price(px))"
+                    "\(sidePrefix)limit \(KeelFormat.price(px))"
                 }
 
             case .relative:
@@ -3772,16 +3772,16 @@ extension KeelStore {
                     appendQuoteMark(
                         idSuffix: "peg",
                         price: peg,
-                        label: "\(buy ? "Bid + " : "Ask \u{2212} ")\(offVal)\(offUnit) \u{2248} \(KeelFormat.price(peg))"
+                        label: "\(buy ? "Buy at bid + " : "Sell at ask \u{2212} ")\(offVal)\(offUnit) \u{2248} \(KeelFormat.price(peg))"
                     )
                 }
                 appendDraggableDraftLine(target: .draftPriceCap, fallbackPrice: draft.priceCap, tipFieldWord: "price cap") { px in
-                    "Cap \(KeelFormat.price(px))"
+                    "\(sidePrefix)cap \(KeelFormat.price(px))"
                 }
 
             case .snapToMidpoint, .snapToMarket:
                 if let peg = levels.peg {
-                    appendQuoteMark(idSuffix: "peg", price: peg, label: "Snaps to \u{2248} \(KeelFormat.price(peg))")
+                    appendQuoteMark(idSuffix: "peg", price: peg, label: "\(sidePrefix)snaps to \u{2248} \(KeelFormat.price(peg))")
                 }
 
             case .marketOnOpen, .marketOnClose:

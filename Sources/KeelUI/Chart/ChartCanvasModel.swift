@@ -175,6 +175,8 @@ public enum ChartLineTone: String, Sendable, Hashable, Codable, CaseIterable {
     case buyOrder
     case sellOrder
     case alert
+    /// A price of the draft itself: black and white for buying and for selling, so that it is taken for neither a stop nor an order
+    /// that stands. Its tag says the side (`A209`, in place of the colours of `REH-O13`).
     case draftEntry
     /// The protective stop of a bracket.
     case draftStop
@@ -182,9 +184,6 @@ public enum ChartLineTone: String, Sendable, Hashable, Codable, CaseIterable {
     case draftTrigger
     case draftTarget
     case draftPegged
-    /// A price of the draft itself, in the colour of its side: filled, where a working order has an outline (`REH-O13`).
-    case draftBuy
-    case draftSell
     case lastPrice
     case neutral
 }
@@ -215,6 +214,8 @@ public struct ChartTaggedLine: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public var price: Double
     public var label: String
+    /// The first word of the label, `Buy` or `Sell` of a draft: the last that goes where the chart is too narrow for all of them.
+    public var leadingWord: String?
     public var priceText: String?
     public var detailLine: String?
     public var consequenceLine: String?
@@ -235,6 +236,7 @@ public struct ChartTaggedLine: Sendable, Hashable, Codable, Identifiable {
         id: String,
         price: Double,
         label: String,
+        leadingWord: String? = nil,
         priceText: String? = nil,
         detailLine: String? = nil,
         consequenceLine: String? = nil,
@@ -254,6 +256,7 @@ public struct ChartTaggedLine: Sendable, Hashable, Codable, Identifiable {
         self.id = id
         self.price = price
         self.label = label
+        self.leadingWord = leadingWord
         self.priceText = priceText
         self.detailLine = detailLine
         self.consequenceLine = consequenceLine

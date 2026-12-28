@@ -43,7 +43,7 @@ struct UsingWhatOrdersAreCalledTests {
         }
     }
 
-    @Test("REH-O13, REH-O11: the draft has the colour of its side; in the small chart only the draft and the two nearest orders are written out")
+    @Test("REH-O13, REH-O11: the draft is black and white and says its side (A209); in the small chart only the draft and the two nearest orders are written out")
     func tagsOfTheSmallChart() async throws {
         try await AppUser.opensKeel { user in
             // Enough of them near the draft that some have to be short.
@@ -58,7 +58,7 @@ struct UsingWhatOrdersAreCalledTests {
                 await user.settle()
                 let chart = try #require(user.sight.views(of: OrderLeftChartAndBookView.self).first as? OrderLeftChartAndBookView).chartCanvasView.model
                 let draft = try #require(chart.lines.first { $0.id.hasPrefix("draft") })
-                #expect(draft.tone == (side == .buy ? .draftBuy : .draftSell))
+                #expect(draft.tone == .draftEntry)
                 #expect(draft.label.contains(side == .buy ? "Buy" : "Sell"))
                 let orders = chart.lines.filter { $0.id.hasPrefix("order.") }.sorted { abs($0.price - draft.price) < abs($1.price - draft.price) }
                 #expect(orders.count >= 4)

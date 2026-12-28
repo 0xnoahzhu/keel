@@ -278,6 +278,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         settingsButton.setAccessibilityLabel(model.settingsTooltip)
         seeAllButton.title = model.seeAllTitle
         seeAllButton.customToolTip = model.seeAllTooltip
+        seeAllButton.setAccessibilityLabel(model.seeAllSpoken)
         setAccessibilityLabel(model.tabTitle(model.tab))
 
         let showsAlerts = model.tab == .alerts

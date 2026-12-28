@@ -400,6 +400,8 @@ public final class NotificationsViewModel {
 
     public var settingsTooltip: String { localizer.string("notifications.settings.tip") }
     public var seeAllTitle: String { localizer.string("notifications.seeAll") }
+    /// `See All` alone would not say of what.
+    public var seeAllSpoken: String { localizer.string("notifications.seeAll.spoken") }
     public var seeAllTooltip: String { localizer.string("notifications.seeAll.tip") }
 
     public func openSettings() {

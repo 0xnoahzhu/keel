@@ -164,7 +164,9 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     private static let captionHeight: CGFloat = 14
     private static let subLineHeight: CGFloat = 14
     private static let scenarioHeight: CGFloat = 15
-    private static let detailStep: CGFloat = 18
+    private static let detailStep: CGFloat = 20
+    /// Between the time of the figures and the first line, and under the last one.
+    private static let detailRoom: (above: CGFloat, below: CGFloat) = (2.5, 6.5)
 
     private static func figureFont(isHero: Bool, heroSize: CGFloat, regularSize: CGFloat) -> NSFont {
         isHero
@@ -447,7 +449,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         let detailH: CGFloat
         if viewModel.isDetailsExpanded {
             let rows = measureDetailRows(availableWidth: innerW)
-            detailH = 2 + CGFloat(max(1, rows.rowCount)) * Self.detailStep + 4
+            detailH = Self.detailRoom.above + CGFloat(max(1, rows.rowCount)) * Self.detailStep + Self.detailRoom.below
         } else {
             detailH = 22
         }
@@ -587,7 +589,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         showMakeCardButton()
 
         // Detail figures row(s)
-        let detailStartY = grid.tilesHeight + 2
+        let detailStartY = grid.tilesHeight + Self.detailRoom.above
         if viewModel.isDetailsExpanded {
             let measured = measureDetailRows(availableWidth: innerW)
             computedDetailItemsLayout = measured.placements.map { entry in

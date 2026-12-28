@@ -784,7 +784,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         case .averageCost: tone = .averageCost
         case .order: tone = line.side == .sell ? .sellOrder : .buyOrder
         case .alert: tone = .alert
-        case .draft: tone = line.side == .sell ? .draftSell : .draftBuy
+        case .draft: tone = line.id == "d:stop" ? .draftStop : line.id == "d:target" ? .draftTarget : .draftEntry
         case .last: tone = .lastPrice
         case .mark: tone = .neutral
         }
@@ -792,6 +792,8 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             id: line.id,
             price: line.price,
             label: line.label,
+            leadingWord: line.kind == .draft || line.kind == .mark
+                ? localizer.string(line.side == .sell ? "ticket.side.sell" : "ticket.side.buy") : nil,
             tone: tone,
             tagPlacement: isCompact ? .none : .automatic,
             showsBellIcon: line.hasBellIcon,

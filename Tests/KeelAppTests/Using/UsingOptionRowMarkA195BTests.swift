@@ -470,15 +470,15 @@ struct UsingOptionRowMarkA195BTests {
             let accountId = try #require(user.store.shownAccount)
             await setLayout(user, width: 960, height: 640, sidebar: false, docked: true)
 
-            // 1. Last row (`TSLA Dec 18 340 Put`): give it a working order wider than 111 pt (`Buy limit 105.00`, ~118 pt) so chosen height = 96 pt!
+            // 1. Last row (`TSLA Dec 18 340 Put`): give it a working order wider than 111 pt (`Sell limit 1,105.00`, the chips are narrower since A209) so chosen height = 96 pt!
             let tsla = try #require(user.store.effectivePositions.first { $0.contract.symbol == "TSLA" && $0.contract.kind == .option })
-            _ = try await user.broker.placeOrder(BrokerOrderRequest(contract: tsla.contract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 105.00, tif: .gtc))
+            _ = try await user.broker.placeOrder(BrokerOrderRequest(contract: tsla.contract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 1105.00, tif: .gtc))
             await user.store.flushBrokerEvents()
             _ = await user.waits { tv.portfolioViewModel.positionsTab.rows.last?.workingOrderChipText != nil }
             await user.settle()
             let lastIdx = tv.portfolioViewModel.positionsTab.rows.count - 1
             #expect(tv.portfolioViewModel.positionsTab.rows[lastIdx].positionId == tsla.id)
-            // Selecting last row grows it 66 -> 96 pt (`Sell limit 105.00` on line 2 + buttons on line 3) and scrolling shows ALL 3 lines!
+            // Selecting last row grows it 66 -> 96 pt (`Sell limit 1,105.00` on line 2 + buttons on line 3) and scrolling shows ALL 3 lines!
             user.store.setSelection(.position(id: tsla.id))
             await user.settle()
             posTV.scrollRowToVisible(lastIdx)
@@ -496,6 +496,8 @@ struct UsingOptionRowMarkA195BTests {
             let msftIdx = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex { $0.positionId == "MSFT" })
             user.store.setSelection(.position(id: "MSFT"))
             await user.settle()
+            posTV.scrollRowToVisible(msftIdx)
+            await user.settle()
             user.clock.advance(by: .milliseconds(650))
 
             // Hold mouseDown on MSFT's `Add…` button while `NVDA` (row 0, already 66 pt with order) grows or `AAPL` shrinks/grows:
@@ -505,7 +507,7 @@ struct UsingOptionRowMarkA195BTests {
             tv.resetPerformedControlCount()
             try await user.holdMouse(on: .at(pressPt.x, pressPt.y))
             let msftContract = try #require(user.store.effectivePositions.first { $0.contract.symbol == "MSFT" }?.contract)
-            let msftOrd = try await user.broker.placeOrder(BrokerOrderRequest(contract: msftContract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 520.00, tif: .gtc))
+            let msftOrd = try await user.broker.placeOrder(BrokerOrderRequest(contract: msftContract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 1520.00, tif: .gtc))
             await user.store.flushBrokerEvents()
             _ = await user.waits { abs(posTV.rect(ofRow: msftIdx).height - 96) <= 0.5 }
             await user.settle()

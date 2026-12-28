@@ -136,7 +136,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     public let filledTableView: PortfolioCanvasNSTableView
     public let cancelledTableView: PortfolioCanvasNSTableView
 
-    private let positionsScrollView = KeelScrollView()
+    let positionsScrollView = KeelScrollView()
     private let ordersScrollView = KeelScrollView()
     private let filledScrollView = KeelScrollView()
     private let cancelledScrollView = KeelScrollView()
@@ -194,7 +194,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     public private(set) var toolsRightInset: CGFloat = 24
     var onToolsBarYChanged: (() -> Void)?
 
-    private let tabBar: KeelTabBar
+    let tabBar: KeelTabBar
     private let assetFilterSegment: KeelSegmentedControl
     private let symbolFilterChip: KeelChip
     let replayTagView: KeelTagView
@@ -202,8 +202,8 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     private let cancelAllButton: KeelButton
 
 
-    fileprivate let stickyHeaderView = PortfolioStickyHeaderView()
-    fileprivate let stickyFooterView = PortfolioStickyFooterView()
+    let stickyHeaderView = PortfolioStickyHeaderView()
+    let stickyFooterView = PortfolioStickyFooterView()
     // Reusable Liquid Glass inline cell pencil-editor (positions `Qty`, `Entry`, `Stop`, `Target`)
     private let inlineCellEditor = InlineCellPencilEditorView()
     private var inlineCellEditorField: EmbeddedCellPencilTextField { inlineCellEditor.field }
@@ -3519,7 +3519,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         y += headH
 
         // 5. Sticky Bottom Footer (`Positions` tab)
-        let footerH: CGFloat = (portfolioViewModel.activeTab == .positions) ? KeelMetrics.tableFooterHeight : 0
+        let footerH: CGFloat = (portfolioViewModel.activeTab == .positions) ? PortfolioStickyFooterView.height : 0
         if footerH > 0 {
             stickyFooterView.frame = CGRect(x: padX, y: max(y, bounds.height - footerH), width: innerW, height: footerH)
         }
@@ -3957,19 +3957,19 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
 
                 // Vertical header separator (`--th-sep`)
                 theme.tableHeaderSeparator.setFill()
-                CGRect(x: cellRect.minX, y: cellRect.midY - 8, width: 1, height: 16).fill(using: .sourceOver)
+                CGRect(x: cellRect.minX, y: cellRect.midY - 8, width: 1, height: 17).fill(using: .sourceOver)
 
                 let isSorted = (tr.sortDirection != nil)
                 let font = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
                 let baseFg = theme.glassInk
                 let fg = tr.isDragSource ? baseFg.withAlphaComponent(0.35) : baseFg
 
-                // The name begins 4 behind the line and ends 4 before the next one.
-                var textRect = CGRect(x: cellRect.minX + 5, y: cellRect.minY, width: max(0, cellRect.width - 9), height: cellRect.height)
+                // The name begins 4 behind the line and ends 4 before the next one, and stands 1 below the middle.
+                var textRect = CGRect(x: cellRect.minX + 5, y: cellRect.minY + 1, width: max(0, cellRect.width - 9), height: cellRect.height)
                 if let dir = tr.sortDirection {
-                    textRect = Self.nameRect(inSortedHead: cellRect)
+                    textRect = Self.nameRect(inSortedHead: cellRect).offsetBy(dx: 0, dy: 1)
                     KeelDrawing.drawIcon(
-                        .pullDownArrow, box: 12, in: CGRect(x: cellRect.maxX - 15, y: cellRect.midY - 6, width: 12, height: 12), color: fg,
+                        .pullDownArrow, box: 12, in: CGRect(x: cellRect.maxX - 15, y: cellRect.midY - 5, width: 12, height: 12), color: fg,
                         quarterTurns: dir == .ascending ? 2 : 0
                     )
                 }
@@ -3989,7 +3989,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
             let endX = (last.isPinnedFirst ? last.x : (last.x - sx)) + last.width
             if endX < bounds.width - 8 {
                 theme.tableHeaderSeparator.setFill()
-                CGRect(x: endX, y: topOffset + hRectHeight * 0.5 - 8, width: 1, height: 16).fill(using: .sourceOver)
+                CGRect(x: endX, y: topOffset + hRectHeight * 0.5 - 8, width: 1, height: 17).fill(using: .sourceOver)
             }
         }
 
@@ -4044,7 +4044,11 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
 
 @MainActor
 final class PortfolioStickyFooterView: KeelFlippedView {
+    static let height: CGFloat = 42
+
     weak var owner: PortfolioTableView?
+    /// The total has the ground of a row under the pointer, like every other row.
+    private var isHovered = false { didSet { if isHovered != oldValue { needsDisplay = true } } }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let owner, owner.portfolioViewModel.activeTab == .positions else { return }
@@ -4054,8 +4058,10 @@ final class PortfolioStickyFooterView: KeelFlippedView {
 
         theme.line.setFill()
         CGRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
-        // The sums stand in a row of 30, 3 below the line and 3 above the edge.
-        let row = CGRect(x: 0, y: 3, width: bounds.width, height: 30)
+        // The sums stand in a row as high as those above it, 2 below the line and 4 above the edge.
+        let ground = CGRect(x: 4, y: 2, width: max(0, bounds.width - 8), height: 36)
+        let row = CGRect(x: 0, y: ground.minY - 0.5, width: bounds.width, height: ground.height)
+        if isHovered { KeelDrawing.fillRoundedRect(ground, radius: 7, color: theme.hoverOverlay) }
 
         let totalRow = owner.portfolioViewModel.positionsTab.totalFooterRow
         let sx = owner.positionsTableView.enclosingScrollView?.contentView.bounds.origin.x ?? 0
@@ -4095,7 +4101,14 @@ final class PortfolioStickyFooterView: KeelFlippedView {
         if let symTrack = owner.positionsTracks.first {
             if sx > 0 {
                 theme.background.setFill()
-                CGRect(x: 0, y: 1, width: symTrack.x + symTrack.width + 2, height: bounds.height - 1).fill()
+                let pinned = CGRect(x: 0, y: 1, width: symTrack.x + symTrack.width + 2, height: bounds.height - 1)
+                pinned.fill()
+                if isHovered {
+                    NSGraphicsContext.saveGraphicsState()
+                    pinned.clip()
+                    KeelDrawing.fillRoundedRect(ground, radius: 7, color: theme.hoverOverlay)
+                    NSGraphicsContext.restoreGraphicsState()
+                }
             }
             let titleX = symTrack.x + 4
             let titleW: CGFloat
@@ -4151,7 +4164,10 @@ final class PortfolioStickyFooterView: KeelFlippedView {
         trackingAreaRef = area
     }
 
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
     override func mouseMoved(with event: NSEvent) {
+        isHovered = true
         guard let owner else { return }
         let scrolled = owner.positionsTableView.enclosingScrollView?.contentView.bounds.origin.x ?? 0
         let x = convert(event.locationInWindow, from: nil).x + scrolled
@@ -7910,7 +7926,7 @@ final class PortfolioOrderChipsOverlayView: KeelFlippedView {
     private var lastTheme: KeelTheme = .default
     private var overlayOrigin: CGPoint = .zero
 
-    private static let chipFont = KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize, weight: .medium)
+    private static let chipFont = KeelTagView.orderChipFont
 
     init() {
         super.init(frame: .zero)

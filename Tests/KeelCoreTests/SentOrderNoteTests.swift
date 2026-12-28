@@ -118,8 +118,11 @@ struct SentOrderNoteTests {
         try await Fixture.run(likeGateway: true) { store, clock in
             #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
             #expect(store.openOrderReview())
+            // The form says it once, under the margin; the review under each figure that IBKR's answer will replace (`A209`).
+            let form = try #require(store.orderTicket()).footer.cells
+            #expect(form.filter { $0.detail == "Keel estimate" }.map(\.id) == ["margin"])
             let session = try #require(store.openedReview())
-            #expect(session.review.impactCells.first { $0.id == "margin" }?.detail == "Keel estimate")
+            #expect(session.review.impactCells.filter { $0.detail == "Keel estimate" }.map(\.id) == ["buyingPower", "commission", "margin"])
             await Fixture.arm(session, clock)
             guard case .ready(let preview) = session.review.answer else {
                 Issue.record("The simulated broker answers a preview")

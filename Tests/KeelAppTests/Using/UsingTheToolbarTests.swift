@@ -294,7 +294,7 @@ struct UsingTheToolbarTests {
 
     // MARK: - The sidebar and the bell
 
-    @Test("The sidebar has no row Notifications; Open Notifications under the bell opens the page", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    @Test("The sidebar has no row Notifications; See All under the bell opens the page", arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func notifications(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
             #expect(!SidebarViewController.places.contains(.notifications))
@@ -303,8 +303,8 @@ struct UsingTheToolbarTests {
             let bell = user.place(of: user.bar.bellGroup)
             try await user.click(.at(bell.midX, bell.midY))
             #expect(await user.nowSees(.kind(BellPopoverBodyView.self)))
-            // "Open Notifications"
-            try await user.click(user.button(language == .english ? "Open Notifications" : "\u{6253}\u{5F00}\u{901A}\u{77E5}"))
+            // "See All"
+            try await user.click(user.button(language == .english ? "See All" : "\u{67E5}\u{770B}\u{5168}\u{90E8}"))
             #expect(await user.waits { user.store.navigation.page == .notifications && user.store.overlays.popover == nil })
         }
     }

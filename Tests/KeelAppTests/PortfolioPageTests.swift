@@ -519,8 +519,8 @@ struct PortfolioPageTests {
         let open = account.preferredHeight(forWidth: account.bounds.width)
         account.onToggleDetailsExpanded?(false)
         let closed = account.preferredHeight(forWidth: account.bounds.width)
-        // Three wrapped detail rows of 18 pt + 6 pt vertical padding, instead of the closed line of 22 pt.
-        #expect(open - closed == 38.0)
+        // Three wrapped detail rows of 20 pt with 2.5 pt above and 6.5 pt below, instead of the closed line of 22 pt (A209).
+        #expect(open - closed == 47.0)
 
         await winCtrl.shutdown()
         await store.shutdown()

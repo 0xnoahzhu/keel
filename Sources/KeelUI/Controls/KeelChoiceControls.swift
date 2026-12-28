@@ -1004,13 +1004,18 @@ public final class KeelTabBar: NSView, KeelThemeable {
     private var inset: CGFloat { style == .toolbarGlass ? 4 : 3 }
     private var gap: CGFloat { style == .toolbarGlass ? 5 : 3 }
 
-    private static var titleFont: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.largeCapsule.fontSize) }
+    private static func titleFont(isChosen: Bool) -> NSFont {
+        KeelTypography.systemFont(ofSize: KeelControlSize.largeCapsule.fontSize, weight: isChosen ? .semibold : .regular)
+    }
 
+    private static func countFont(isChosen: Bool) -> NSFont { KeelTypography.font(.subheadline, emphasized: isChosen) }
+
+    /// Every tab has the room for its words in semibold, so that none moves when another one is chosen.
     private func naturalTabWidths() -> [CGFloat] {
         guard !tabs.isEmpty else { return [] }
-        let countFont = KeelTypography.font(.subheadline)
+        let titleFont = Self.titleFont(isChosen: true), countFont = Self.countFont(isChosen: true)
         let raw = tabs.map { item -> CGFloat in
-            var w = KeelTypography.measureSingleLine(item.title, font: Self.titleFont).width + 20
+            var w = KeelTypography.measureSingleLine(item.title, font: titleFont).width + 20
             if let count = item.countText, !count.isEmpty {
                 w += 6 + KeelTypography.measureSingleLine(count, font: countFont).width
             } else if keepsRoomForCounts {
@@ -1220,11 +1225,12 @@ public final class KeelTabBar: NSView, KeelThemeable {
                 }
             }
 
-            let titleFont = Self.titleFont
+            let titleFont = Self.titleFont(isChosen: isSelected)
             let titleColor = theme.glassInk.faded(by: item.isEnabled ? 1 : 0.4)
 
             if let count = item.countText, !count.isEmpty {
-                let countFont = KeelTypography.font(.subheadline)
+                let countFont = Self.countFont(isChosen: isSelected)
+                let countInk = isSelected ? theme.glassChosenCountInk : theme.glassSecondaryInk
                 let titleW = KeelTypography.measureSingleLine(item.title, font: titleFont).width
                 let countW = KeelTypography.measureSingleLine(count, font: countFont).width
                 let totalW = titleW + 6 + countW
@@ -1232,7 +1238,7 @@ public final class KeelTabBar: NSView, KeelThemeable {
                 let titleRect = CGRect(x: startX, y: tabRect.minY, width: titleW + 2, height: tabRect.height)
                 let countRect = CGRect(x: startX + titleW + 6, y: tabRect.minY, width: countW + 2, height: tabRect.height)
                 KeelTypography.drawSingleLine(item.title, in: titleRect, font: titleFont, color: titleColor, alignment: .left)
-                KeelTypography.drawSingleLine(count, in: countRect, font: countFont, color: theme.glassSecondaryInk.faded(by: item.isEnabled ? 1 : 0.4), alignment: .left)
+                KeelTypography.drawSingleLine(count, in: countRect, font: countFont, color: countInk.faded(by: item.isEnabled ? 1 : 0.4), alignment: .left)
             } else {
                 let dx = min(6, max(0, tabRect.width * 0.5 - 0.5))
                 var box = tabRect.insetBy(dx: dx, dy: 0)

@@ -129,7 +129,7 @@ struct WholeWindowPicturesTests {
         NSGraphicsContext.restoreGraphicsState()
         let folder = room.appendingPathComponent(".build/pictures-of-mine")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent("a194-window-\(scene.rawValue)-\(mode).png")
+        let url = folder.appendingPathComponent("a209-window-\(scene.rawValue)-\(mode).png")
         let target = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)), result = try #require(context.makeImage())
         CGImageDestinationAddImage(target, result, nil)
         #expect(CGImageDestinationFinalize(target))

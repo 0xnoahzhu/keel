@@ -572,6 +572,9 @@ public final class KeelTagView: NSView, KeelThemeable {
         return CGSize(width: ceil(width + look.padding * 2), height: look.height)
     }
 
+    /// What a working order is written in, on its chip.
+    public nonisolated static var orderChipFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .medium) }
+
     /// There is one size of tags; the chip of a working order is larger, because it is pressed, and `IB` beside a name is narrower.
     private struct Look {
         let font: NSFont
@@ -583,7 +586,7 @@ public final class KeelTagView: NSView, KeelThemeable {
             spacing = model.tone == .orderChip ? 0 : 0.2
             if model.tone == .orderChip {
                 (font, height, padding, radius) = (
-                    KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize, weight: .medium),
+                    KeelTagView.orderChipFont,
                     KeelMetrics.controlHeightSmall,
                     8,
                     KeelMetrics.controlHeightSmall * 0.5

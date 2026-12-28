@@ -1708,7 +1708,11 @@ extension OrderReviewViewModel {
     /// `If it fills` below the review. Once IB has answered, its figure stands in both places under its name; until then the
     /// figure is Keel's and says so. What the form left to the preview is filled in with the answer, or said to be missing.
     public var impactCells: [TicketImpactCell] {
-        let cells = ticket?.footer.cells ?? []
+        // What the form leaves to its place under the margin stands here under each figure that IBKR's answer replaces.
+        let cells = (ticket?.footer.cells ?? []).map { cell in
+            guard ["buyingPower", "commission"].contains(cell.id), cell.detail.isEmpty, cell.value != KeelFormat.emDash else { return cell }
+            return TicketImpactCell(id: cell.id, title: cell.title, value: cell.value, detail: t("phrase.estimate"), tone: cell.tone)
+        }
         let preview: OrderWhatIfPreview?
         switch answer {
         case .ready(let ready): preview = ready

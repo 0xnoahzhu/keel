@@ -391,7 +391,8 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
             item.title,
             in: titleRect,
             font: titleFont,
-            color: theme.text,
+            // Behind another window the names step back, the chosen one too.
+            color: theme.text.faded(by: theme.isWindowInactive ? (theme.increaseContrast ? 0.72 : 0.66) : 1),
             alignment: .left
         )
     }

@@ -98,7 +98,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         }
     }
 
-    private let plusButton: KeelIconButton
+    let plusButton: KeelIconButton
     /// Shows the symbols of this list as tiles in the place of the chart, and the chart again.
     let tilesButton: KeelIconButton
     let titleGlassBody: KeelGlassBody
@@ -118,7 +118,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
     private var addSymbolField: KeelSearchField?
     private var pooledAddSymbolField: KeelSearchField?
     private var headerButtons: [WatchlistColumnHeaderButtonView] = []
-    private let scrollView = KeelScrollView()
+    let scrollView = KeelScrollView()
     private let rowsView: ListRowsContentView
     /// Whether the row of the selected symbol is marked because the preview panel shows it.
     var marksPreviewedRow: Bool { rowsView.isSelectionPreviewed }
@@ -1440,7 +1440,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         let nameW = KeelTypography.measureSingleLine(listName, font: font).width
         let ibExtra: CGFloat = activeList.isScanner ? 4 + Self.ibTagSize.width : 0
         let maxW = max(64, buttonsMinX - 2 - 8 - ibExtra)
-        return CGRect(x: 8, y: 7, width: min(maxW, ceil(nameW) + 34), height: 26)
+        return CGRect(x: 8, y: 8, width: min(maxW, ceil(nameW) + 34), height: 26)
     }
 
     private var ibTagRect: CGRect {
@@ -1455,7 +1455,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
     private var buttonsMinX: CGFloat { bounds.width - 36 - (tilesButton.isHidden ? 0 : 30) }
 
     private var headerRowRect: CGRect {
-        CGRect(x: 6, y: 36, width: max(0, rowsWidth - 12), height: 22)
+        CGRect(x: 6, y: 39, width: max(0, rowsWidth - 12), height: 23)
     }
 
     private var isShowingFrozenLine: Bool {
@@ -1501,19 +1501,19 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
     override public func layout() {
         super.layout()
         let btnH = KeelMetrics.controlHeightMedium
-        plusButton.frame = CGRect(x: bounds.width - 8 - btnH, y: 7, width: btnH, height: btnH)
-        tilesButton.frame = CGRect(x: plusButton.frame.minX - 4 - btnH, y: 7, width: btnH, height: btnH)
+        plusButton.frame = CGRect(x: bounds.width - 8 - btnH, y: 8, width: btnH, height: btnH)
+        tilesButton.frame = CGRect(x: plusButton.frame.minX - 4 - btnH, y: 8, width: btnH, height: btnH)
         syncTitleGlassBody()
         heldOrderPill.isHidden = !isHoldingOrderOverlayVisible
         heldOrderPill.text = store.localizer.string("watchlist.orderHeldOverlay")
-        heldOrderPill.frame = CGRect(x: 10, y: max(60, bounds.height - 27), width: max(0, bounds.width - 20), height: 21)
+        heldOrderPill.frame = CGRect(x: 10, y: max(64, bounds.height - 27), width: max(0, bounds.width - 20), height: 21)
 
         for field in ([titleRenameField, addSymbolField] as [NSView?]).compactMap(\.self) {
             let height = field.intrinsicContentSize.height
-            field.frame = CGRect(x: 10, y: 20 - height * 0.5, width: max(40, buttonsMinX - 6 - 10), height: height)
+            field.frame = CGRect(x: 10, y: 21 - height * 0.5, width: max(40, buttonsMinX - 6 - 10), height: height)
         }
 
-        var yCursor: CGFloat = 60
+        var yCursor: CGFloat = 64
         if isShowingFrozenLine || isShowingReplayLine {
             stateLine.frame = CGRect(x: 10, y: yCursor + 2, width: max(0, bounds.width - 20), height: 21)
             yCursor += 25

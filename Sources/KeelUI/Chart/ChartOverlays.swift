@@ -428,6 +428,7 @@ internal enum ChartOverlays {
                 let (display, textW) = fittedPlotLineDisplayText(
                     prefix: prefix,
                     label: line.label,
+                    leadingWord: line.leadingWord,
                     font: tagFont,
                     maxWidth: maxTextW
                 )
@@ -2010,9 +2011,6 @@ internal enum ChartOverlays {
         case .draftEntry:
             color = theme.text
             dashes = [6, 3]
-        case .draftBuy, .draftSell:
-            color = tone == .draftBuy ? theme.riseFill : theme.fallFill
-            dashes = [6, 3]
         case .draftStop:
             color = theme.fallFill
             dashes = []
@@ -2044,8 +2042,8 @@ internal enum ChartOverlays {
     private static func leaderColor(_ tone: ChartLineTone, theme: KeelTheme) -> NSColor {
         switch tone {
         case .averageCost: theme.accent
-        case .buyOrder, .draftBuy, .draftTarget: theme.riseFill
-        case .sellOrder, .draftTrigger, .draftSell, .draftStop: theme.fallFill
+        case .buyOrder, .draftTarget: theme.riseFill
+        case .sellOrder, .draftTrigger, .draftStop: theme.fallFill
         case .alert: theme.warningFill
         case .draftEntry, .draftPegged: theme.text
         case .lastPrice, .neutral: theme.muted
@@ -2075,9 +2073,9 @@ internal enum ChartOverlays {
             (fill, ring, ink) = (theme.panel, theme.warningFill, theme.warning)
         case .draftEntry:
             (fill, ring, ink) = (theme.text, nil, theme.background)
-        case .draftStop, .draftTrigger, .draftSell:
+        case .draftStop, .draftTrigger:
             (fill, ring, ink) = (theme.fallFill, nil, .white)
-        case .draftTarget, .draftBuy:
+        case .draftTarget:
             (fill, ring, ink) = (theme.riseFill, nil, .white)
         case .draftPegged, .neutral, .lastPrice:
             (fill, ring, ink) = (theme.panel, theme.line, theme.text)
@@ -2770,6 +2768,7 @@ internal enum ChartOverlays {
     private static func fittedPlotLineDisplayText(
         prefix: String,
         label: String,
+        leadingWord: String?,
         font: NSFont,
         maxWidth: CGFloat
     ) -> (text: String, width: CGFloat) {
@@ -2801,6 +2800,14 @@ internal enum ChartOverlays {
         // 3. Keep the price (and direction arrow when it fits) so the price always stands whole.
         if let priceMatch = current.firstMatch(of: #/[0-9][0-9,]*(?:\.[0-9]+)?/#) {
             let priceText = String(priceMatch.0)
+            // Only this word says the side of a draft: it stays before the price, and alone where not even both have room.
+            if let leadingWord, label.hasPrefix(leadingWord) {
+                let shorter = [prefix + leadingWord + " " + priceText, leadingWord + " " + priceText, prefix + leadingWord, leadingWord]
+                for candidate in shorter {
+                    let w = KeelTypography.measureSingleLine(candidate, font: font).width
+                    if w <= maxWidth || candidate == shorter.last { return (candidate, w) }
+                }
+            }
             if !prefix.isEmpty {
                 let withPrefix = prefix + priceText
                 let pw = KeelTypography.measureSingleLine(withPrefix, font: font).width
@@ -3024,7 +3031,7 @@ internal enum ChartOverlays {
             return 4.0
         }
         switch line.tone {
-        case .draftEntry, .draftStop, .draftTrigger, .draftSell, .draftTarget, .draftBuy:
+        case .draftEntry, .draftStop, .draftTrigger, .draftTarget:
             return 0.0
         case .averageCost, .buyOrder, .sellOrder, .alert, .draftPegged, .neutral, .lastPrice:
             return 1.0
@@ -3036,7 +3043,7 @@ internal enum ChartOverlays {
             return 100
         }
         switch line.tone {
-        case .draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged, .draftBuy, .draftSell:
+        case .draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged:
             return 50
         case .buyOrder, .sellOrder:
             return 40
@@ -3053,9 +3060,9 @@ internal enum ChartOverlays {
         switch tone {
         case .lastPrice:
             return .last
-        case .buyOrder, .draftTarget, .draftBuy:
+        case .buyOrder, .draftTarget:
             return .up
-        case .sellOrder, .draftStop, .draftTrigger, .draftSell:
+        case .sellOrder, .draftStop, .draftTrigger:
             return .down
         case .alert:
             return .warn

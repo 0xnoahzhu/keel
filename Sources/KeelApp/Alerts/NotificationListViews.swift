@@ -179,7 +179,7 @@ final class NotificationGlyphView: AlertsSurfaceView {
 /// One notification of the popover or of the page's list.
 @MainActor
 final class NotificationRowView: AlertsSurfaceView {
-    private static let oneLineHeight: CGFloat = 44
+    private static let oneLineHeight: CGFloat = 46
     private static let lineHeight: CGFloat = 16
 
     /// Words around the rows, the same for all of them.

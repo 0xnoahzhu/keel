@@ -985,7 +985,7 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
     }
 
     private func rowRect(at index: Int) -> CGRect {
-        let y: CGFloat = 51 + CGFloat(index) * 33
+        let y: CGFloat = 51 + CGFloat(index) * 34
         return CGRect(x: 9, y: y, width: max(0, bounds.width - 19), height: 32)
     }
 

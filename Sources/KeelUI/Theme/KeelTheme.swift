@@ -341,6 +341,17 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         )
     }
 
+    /// The number beside the chosen tab (`--lq-n-on`).
+    public var glassChosenCountInk: NSColor {
+        let inactive = isWindowInactive
+        return dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: inactive ? 0.56 : 0.88),
+            light: srgb(0x55, 0x55, 0x5A, alpha: inactive ? 0.50 : 1.0),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: inactive ? 0.72 : 1.0),
+            highContrastLight: srgb(0x3B, 0x3B, 0x41, alpha: inactive ? 0.62 : 1.0)
+        )
+    }
+
     /// Labels on glass and in the side bar (`--muted-g`).
     public var glassLabel: NSColor {
         dynamicColor(
