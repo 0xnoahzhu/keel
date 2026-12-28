@@ -121,17 +121,21 @@ struct TWSBesideGatewayIBA201Tests {
         await rig.broker.subscribeQuotes([order], for: .order)
         await rig.broker.rankQuotes(places)
 
-        func keelLines() async -> Set<String> {
-            Set(await rig.gateway.openLines.filter { $0.hasPrefix("quotes") }.map { $0 })
+        /// The symbols of the lines that are open at the mock.
+        func symbolsWithLines() async -> Set<String> {
+            var symbols: [String: String] = [:]
+            for request in await rig.gateway.requests(named: "MarketDataRequest") {
+                symbols["quotes \(request.integer("reqId") ?? 0)"] = request.group("contract")?.text("symbol")
+            }
+            return Set(await rig.gateway.openLines.compactMap { symbols[$0] })
         }
-        try await rig.until("Keel settled at the four lines that are left") {
+        // Four lines are open for a moment before the last refusal is answered, too: it counts whose they are.
+        try await rig.until("Keel settled at the four lines that are left: out of sight went first, the alert and the order kept theirs") {
             let limit = await rig.client.currentDataBudget().marketDataLinesLimit
-            let lines = await keelLines()
-            return limit == 4 && lines.count == 4
+            return await symbolsWithLines() == ["AAPL", "NVDA", "TSLA", "MSFT"] && limit == 4
         }
         let lined = await rig.client.currentDataBudget().marketDataLinesUsed
         #expect(lined == 4)
-        // Out of sight went first; the alert and the order kept theirs.
         let standing = await Self.standing(rig.gateway)
         try await rig.until("the alert, the order and the rows have their lines") {
             let budget = await rig.client.marketDataBudget
