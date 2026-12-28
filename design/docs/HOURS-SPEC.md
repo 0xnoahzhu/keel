@@ -115,6 +115,17 @@ An order that another program sent to the exchange `EARLY` alone (Tape can) work
 - Toolbar status text: "Regular, closes 4:00 PM" / "After-hours, until 8:00 PM" / "Weekend, until Sunday 9:00 PM" (on Sunday "Weekend, until 9:00 PM") / "Early, until 9:00 PM" / "Overnight, pre-market at 4:00 AM" / "Closed, …" with what opens next.
 - A quote outside regular hours carries its session name next to the price ("After-hours 184.90 +0.30%", "Weekend 184.10 −0.14%"); the regular close stays visible beside it.
 - Charts: with extended hours shown, the weekend, the night and the pre- and after-hours bars sit on a faint band; the day separator is at 8:00 PM and is labelled with the trade date it starts. IB's history on `SMART` runs from 9:00 PM to 8:00 PM; the Early hour comes from the exchange `EARLY`, and the weekend is expected from there as well (to be seen on the weekend of Dec 25 2026). Time without trades is not drawn: a weekend is as wide as the bars it has.
+- **Candles of 1, 2, 3, 4 and 8 hours begin anew with every session** (the owner, 2026-12-28). Each session counts from its own beginning; a candle lasts as long as its name says or until its session ends, whichever comes first, so the last one can be short. No candle lies in two of night, pre-market, regular, after-hours and weekend, and the bands of the chart end where a candle ends.
+
+  | | Night, 8 PM to 4 AM | Pre-market, 4 to 9:30 AM | Regular, 9:30 AM to 4 PM | After-hours, 4 to 8 PM |
+  |---|---|---|---|---|
+  | 1h | every full hour | 4, 5, 6, 7, 8, 9:00–9:30 | 9:30, 10:30, …, 3:30–4:00 | every full hour |
+  | 2h | 8, 10, 12, 2 | 4, 6, 8:00–9:30 | 9:30, 11:30, 1:30, 3:30–4:00 | 4, 6 |
+  | 3h | 8, 11, 2:00–4:00 | 4, 7:00–9:30 | 9:30, 12:30, 3:30–4:00 | 4, 7:00–8:00 |
+  | 4h | 8, 12 | 4, 8:00–9:30 | 9:30, 1:30–4:00 | 4 |
+  | 8h | 8:00 PM–4:00 AM | 4:00–9:30 | 9:30 AM–4:00 PM | 4:00–8:00 |
+
+  The sessions are those of the contract and of the day: on a half day the regular session is 9:30 AM to 1:00 PM and after-hours 1:00 to 5:00 PM; an option that trades to 4:15 PM has its own last candle. Early and Overnight are one night, counted from 8:00 PM; behind a weekend the night begins on Sunday at 9:00 PM and still counts from 8:00 (9 PM to 12 AM, 12 to 4 AM). The weekend counts from Friday 8:00 PM. The clock in New York decides, so in the night in which the clocks change one candle is an hour longer or shorter. IB's own candles of hours stand on a fixed grid and run across the opening bell: Keel puts these five together from candles of 30 minutes. The same candles are used by every chart, by the replay and by the alerts. 30 minutes and less, a day and longer: as IB sends them.
 - Day replay: one day on the timeline is one trade date, 8:00 PM to 8:00 PM. The weekend in front of a Monday is one short block of its scale.
 - Filled: a fill outside regular hours shows its session ("Early", "Overnight", "Weekend", …) in the venue column.
 - Alerts: "All Sessions" means day and night, weekends too. "Pre-market to After-hours" and "Regular Hours Only" stay as they are.

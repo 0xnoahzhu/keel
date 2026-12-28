@@ -36,7 +36,7 @@ struct BarFoldingTests {
     func ownSizesStay() {
         let bars = [bar(moment(2026, 12, 4, minute: 570), 1, .minute2), bar(moment(2026, 12, 4, minute: 572), 2, .minute2)]
         #expect(BarFolding.fold(bars, into: .minute2) == bars)
-        #expect(BarInterval.allCases.filter { $0.composition != nil } == [.second45, .quarter1, .year1])
+        #expect(BarInterval.allCases.filter { $0.composition != nil } == [.second45, .hour1, .hour2, .hour3, .hour4, .hour8, .quarter1, .year1])
     }
 
     @Test("T19: the clock of a bar shorter than a minute tells the seconds, that of a longer one does not")

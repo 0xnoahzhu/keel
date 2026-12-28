@@ -21,15 +21,15 @@ struct CandleCountdownTests {
     @Test("REH-T5: from the start of the last candle, not from the opening bell")
     func fromTheLastCandle() {
         #expect(left([bar(Self.day, 10, 45)], .minute5, 10, 48) == "2:00")
-        // IB's candles of an hour begin at 9:30, 10:00, 11:00.
-        let hours = [bar(Self.before, 9, 30), bar(Self.before, 10, 0), bar(Self.before, 11, 0), bar(Self.day, 9, 30), bar(Self.day, 10, 0)]
-        #expect(left(hours, .hour1, 10, 45) == "15:00")
-        #expect(left(Array(hours.dropLast()), .hour1, 9, 45) == "15:00")
+        // Candles of an hour begin at 9:30, 10:30, 11:30.
+        let hours = [bar(Self.before, 9, 30), bar(Self.before, 10, 30), bar(Self.before, 11, 30), bar(Self.day, 9, 30), bar(Self.day, 10, 30)]
+        #expect(left(hours, .hour1, 10, 45) == "45:00")
+        #expect(left(Array(hours.dropLast()), .hour1, 9, 45) == "45:00")
     }
 
     @Test("REH-T5: the end of the session cuts the last candle, and longer candles than a day have no countdown")
     func ends() {
-        #expect(left([bar(Self.day, 15, 0)], .hour1, 15, 50) == "10:00")
+        #expect(left([bar(Self.day, 15, 30)], .hour1, 15, 50) == "10:00")
         #expect(left([bar(Self.day, 13, 30)], .hour4, 15, 50) == "10:00")
         #expect(left([bar(Self.day, 0, 0)], .week1, 11, 0).isEmpty)
         #expect(left([bar(Self.day, 0, 0)], .month1, 11, 0).isEmpty)

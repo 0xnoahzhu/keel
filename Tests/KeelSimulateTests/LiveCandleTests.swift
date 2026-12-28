@@ -34,7 +34,7 @@ struct LiveCandleTests {
     private static func stock(_ symbol: String) throws -> Contract { try #require(CanonicalMarket.contract(for: symbol)) }
 
     @Test("N17: when a bar ends the next one begins, and the bars that were sent are those that a new question gets", arguments: [
-        BarInterval.second5, .second30, .minute1, .minute5, .minute15, .hour1, .day1, .week1, .month1
+        BarInterval.second5, .second30, .minute1, .minute5, .minute15, .minute30, .day1, .week1, .month1
     ])
     func newCandles(interval: BarInterval) async throws {
         let market = try await Market()
@@ -61,7 +61,7 @@ struct LiveCandleTests {
         #expect(shown.suffix(20).dropLast().map(\.close) == asked.suffix(20).dropLast().map(\.close))
         #expect(shown.suffix(20).dropLast().map(\.volume) == asked.suffix(20).dropLast().map(\.volume))
         #expect(asked.allSatisfy { $0.low <= min($0.open, $0.close) && $0.high >= max($0.open, $0.close) && $0.volume > 0 })
-        guard let length = [BarInterval.second5: 5.0, .second30: 30, .minute1: 60, .minute5: 300, .minute15: 900, .hour1: 3_600][interval] else {
+        guard let length = [BarInterval.second5: 5.0, .second30: 30, .minute1: 60, .minute5: 300, .minute15: 900, .minute30: 1_800][interval] else {
             #expect(last.timestamp == before.timestamp, "A day, a week and a month go on.")
             #expect(last.volume > before.volume)
             return
@@ -79,7 +79,7 @@ struct LiveCandleTests {
         let nvidia = try Self.stock("NVDA")
         await market.runs(for: 2.25 * 3_600, every: 30)  // To 4:07 PM.
         let close = TradeDate.canonicalMockToday.easternDate(hour: 16, minute: 0)
-        #expect(try await market.bars(nvidia, .hour1).last?.timestamp == close)
+        #expect(try await market.bars(nvidia, .minute30).last?.timestamp == close)
         #expect(try await market.bars(nvidia, .minute5, extendedHours: false).last?.timestamp == close.addingTimeInterval(-300))
         await market.runs(for: 4 * 3_600, every: 30)  // To 8:07 PM on Friday: the weekend has begun.
         let weekend = try #require(try await market.bars(nvidia, .minute5).last)

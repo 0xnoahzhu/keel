@@ -59,13 +59,14 @@ struct ChartCanvasTests {
             extendedHours: true,
             keepUpToDate: false
         )
-        let bars1h = try await store.broker.bars(
+        let halfHours = try await store.broker.bars(
             contract: contract,
-            interval: .hour1,
-            query: .latest(count: 60),
+            interval: .minute30,
+            query: .latest(count: 130),
             extendedHours: true,
             keepUpToDate: false
         )
+        let bars1h = Array(BarFolding.fold(halfHours, into: .hour1).suffix(60))
         let buckets = try await store.broker.volumeProfile(contract: contract, regularHoursOnly: false)
         let bins = buckets.map { VolumeProfileBin(price: $0.price, size: $0.size) }
 

@@ -173,7 +173,8 @@ public struct AlertPreviewDataset: Sendable, Hashable {
     }
 
     internal struct AggregatedHourBar: Sendable, Hashable {
-        let bucketKey: String
+        /// When it began: the hour of its session (`SessionCandles`), as on the chart and in the running engine.
+        let start: Date
         let bar: Bar
         let tradeDate: TradeDate
         let minuteOfDayET: Int
@@ -203,12 +204,7 @@ public struct AlertPreviewDataset: Sendable, Hashable {
     internal let todayOneMinuteBars: [IndexedFiveMinuteBar]
     internal let dailyIndexByTradeDate: [TradeDate: Int]
 
-    /// The hour a five-minute bar belongs to: from half to half, so that one starts with the opening.
-    private static func hourKey(tradeDate: TradeDate, linearMinute: Int) -> String {
-        "\(tradeDate.yyyymmdd):\(Int(floor(Double(linearMinute + 30) / 60.0)))"
-    }
-
-    private static func joined(_ old: Bar, with bar: Bar, session: String?) -> Bar {
+    private static func joined(_ old: Bar, with bar: Bar) -> Bar {
         Bar(
             timestamp: old.timestamp,
             open: old.open,
@@ -218,35 +214,9 @@ public struct AlertPreviewDataset: Sendable, Hashable {
             volume: old.volume + bar.volume,
             vwap: bar.vwap ?? old.vwap,
             interval: .hour1,
-            session: session,
+            session: old.session,
             tradeDayOffset: old.tradeDayOffset
         )
-    }
-
-    /// The same hours for the running engine, so that what the preview counts is what sounds.
-    static func hourBars(of fiveMinuteBars: [Bar], schedule: SessionSchedule) -> [Bar] {
-        var hours: [Bar] = []
-        var lastKey = ""
-        for bar in fiveMinuteBars {
-            let wall = EasternWallTime(date: bar.timestamp)
-            let key = hourKey(tradeDate: schedule.tradeDate(wallTime: wall), linearMinute: wall.linearMinute)
-            if key == lastKey, let old = hours.last {
-                hours[hours.count - 1] = joined(old, with: bar, session: old.session)
-            } else {
-                hours.append(Bar(
-                    timestamp: bar.timestamp, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume,
-                    vwap: bar.vwap, interval: .hour1, session: bar.session, tradeDayOffset: bar.tradeDayOffset
-                ))
-                lastKey = key
-            }
-        }
-        return hours
-    }
-
-    /// When the hour that starts with a bar at `start` is over.
-    static func hourBarEnd(startingAt start: Date) -> Date {
-        let minute = EasternWallTime(date: start).minuteOfDay
-        return start.addingTimeInterval(Double(60 - (minute + 30) % 60) * 60)
     }
 
     public init(
@@ -314,19 +284,15 @@ public struct AlertPreviewDataset: Sendable, Hashable {
             self.displayStartFiveMinuteIndex = 0
         }
 
-        // Aggregate 5-minute bars into half-hour-aligned 1-hour bars (`floor((at + 30) / 60)`, `alertwin.js` line 37).
+        var hourCandles = SessionCandles(.hour1, schedule: schedule)
         var builtHours: [AggregatedHourBar] = []
         var hourMap: [Int] = Array(repeating: 0, count: filtered5m.count)
         for (i, item) in filtered5m.enumerated() {
-            let hk = Self.hourKey(tradeDate: item.tradeDate, linearMinute: item.linearMinuteET)
-            if let last = builtHours.last, last.bucketKey == hk {
-                let old = last.bar
-                let mergedSession = (item.session == .regular || old.session == SessionKind.regular.rawValue)
-                    ? SessionKind.regular.rawValue
-                    : old.session
-                let mergedBar = Self.joined(old, with: item.bar, session: mergedSession)
+            let start = hourCandles?.slot(at: item.bar.timestamp)?.start ?? item.bar.timestamp
+            if let last = builtHours.last, last.start == start {
+                let mergedBar = Self.joined(last.bar, with: item.bar)
                 builtHours[builtHours.count - 1] = AggregatedHourBar(
-                    bucketKey: hk,
+                    start: start,
                     bar: mergedBar,
                     tradeDate: last.tradeDate,
                     minuteOfDayET: last.minuteOfDayET,
@@ -335,7 +301,7 @@ public struct AlertPreviewDataset: Sendable, Hashable {
                 )
             } else {
                 let hrBar = Bar(
-                    timestamp: item.bar.timestamp,
+                    timestamp: start,
                     open: item.bar.open,
                     high: item.bar.high,
                     low: item.bar.low,
@@ -348,7 +314,7 @@ public struct AlertPreviewDataset: Sendable, Hashable {
                 )
                 builtHours.append(
                     AggregatedHourBar(
-                        bucketKey: hk,
+                        start: start,
                         bar: hrBar,
                         tradeDate: item.tradeDate,
                         minuteOfDayET: item.minuteOfDayET,

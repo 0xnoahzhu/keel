@@ -833,8 +833,10 @@ struct AlertAndNotificationsViewModelTests {
             let withoutValue = rules.filter { $0.lastEvaluatedValue == nil }.map(\.condition.kind)
             #expect(Set(withoutValue) == [.newHeadline, .fastRise, .fastFall])
             #expect(rules.filter { !$0.sounds.isEmpty }.map(\.summaryText) == [])
-            // NVDA is at the upper band and well above the day's low: these two wait for the next time.
-            #expect(rules.filter { !$0.isArmed }.map(\.condition.kind) == [.bounceFromLow, .bollinger])
+            // NVDA is at the upper band, well above the day's low, and its RSI of an hour is over 70: these three wait for the next time.
+            #expect(rules.filter { !$0.isArmed }.map(\.condition.kind) == [.bounceFromLow, .rsi, .bollinger])
+            let rsi = try #require(rules.first { $0.condition.kind == .rsi })
+            #expect((rsi.lastEvaluatedValue ?? 0) > 70, "\(String(describing: rsi.lastEvaluatedValue))")
         }
     }
 

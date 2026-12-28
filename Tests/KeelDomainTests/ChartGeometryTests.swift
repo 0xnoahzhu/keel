@@ -706,8 +706,8 @@ struct ChartGeometryTests {
         // Countdowns (including half-day 1:00 PM close)
         let friday = TradeDate.canonicalMockToday
         #expect(ChartGeometry.countdown(interval: .minute5, at: friday.easternDate(minuteOfDay: 832, second: 46)) == "2:14")
-        #expect(ChartGeometry.countdown(interval: .hour1, at: friday.easternDate(minuteOfDay: 832)) == "8:00")
-        #expect(ChartGeometry.countdown(interval: .hour4, at: friday.easternDate(minuteOfDay: 832)) == "1:08:00")
+        #expect(ChartGeometry.countdown(interval: .hour1, at: friday.easternDate(minuteOfDay: 832)) == "38:00")
+        #expect(ChartGeometry.countdown(interval: .hour4, at: friday.easternDate(minuteOfDay: 832)) == "2:08:00")
         #expect(ChartGeometry.countdown(interval: .day1, at: friday.easternDate(minuteOfDay: 832)) == "2h 08m")
         #expect(ChartGeometry.countdown(interval: .day1, at: blackFriday.easternDate(minuteOfDay: 720)) == "1h 00m")
 
@@ -955,7 +955,7 @@ struct ChartGeometryTests {
             #expect(ChartGeometry.indexAtTime(bars: bars1M, at: closedInstant, schedule: schedule) == nil)
         }
 
-        // 5. Continuous Sunday 6:00–9:00 PM ET Early bar is NOT cut at 8:00 PM ET; standalone 4h aligns to UTC 4h grid (7:00 PM ET, A156).
+        // 5. The night counts from 8:00 PM, also behind a Sunday that began at 6:00 PM; Early and Overnight are one night (A215).
         let sunEarly4h = Bar(
             timestamp: TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_080),
             open: 184.0,
@@ -968,7 +968,7 @@ struct ChartGeometryTests {
             tradeDayOffset: 3
         )
         let sunOvernight4h = Bar(
-            timestamp: TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_260),
+            timestamp: TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_200),
             open: 184.6,
             high: 185.2,
             low: 184.1,
@@ -980,13 +980,12 @@ struct ChartGeometryTests {
         )
         let sun815PM = TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_215)
         let sun905PM = TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_265)
-        #expect(ChartGeometry.indexAtTime(bars: [sunEarly4h, sunOvernight4h], at: sun815PM, schedule: schedule) == 0)
+        #expect(ChartGeometry.indexAtTime(bars: [sunEarly4h, sunOvernight4h], at: sun815PM, schedule: schedule) == 1)
         #expect(ChartGeometry.indexAtTime(bars: [sunEarly4h, sunOvernight4h], at: sun905PM, schedule: schedule) == 1)
-        // Sunday 6:30 PM EST (23:30 UTC) on the 4h UTC grid ends at 00:00 UTC (7:00 PM EST -> 30:00 left).
         #expect(
             ChartGeometry.countdown(
                 interval: .hour4, at: TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_110), schedule: schedule
-            ) == "30:00"
+            ) == "1:30:00"
         )
 
         // 6. On a holiday and at a weekend the daily candle counts down to the next close, and dayAxis skips 0-length segments

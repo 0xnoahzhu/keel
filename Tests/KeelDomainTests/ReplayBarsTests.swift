@@ -99,7 +99,7 @@ struct ReplayBarsTests {
             let index = BarPriceIndex(bars: bars, schedule: schedule, regularHoursOf: option)
             #expect(index.lastClose(endedBy: atClose) == bars.last?.close)
             #expect(index.lastClose(endedBy: atClose.addingTimeInterval(-60)) == bars.dropLast().last?.close)
-            #expect(BarPriceIndex(bars: bars, schedule: schedule).lastClose(endedBy: atClose) == bars.dropLast().last?.close)
+            #expect(BarPriceIndex(bars: bars, schedule: schedule).lastClose(endedBy: atClose) == bars.last?.close)
         }
     }
 }

@@ -1,10 +1,12 @@
 import Foundation
 
-/// Bars of a length that IB does not have, put together from the next smaller size that it has (`BarInterval.composition`).
+/// Bars of a length that IB is not asked for, put together from a smaller size (`BarInterval.composition`).
 public enum BarFolding {
     /// `parts`, oldest first, as bars of `interval`. A bar begins where the clock or the calendar says, and never spans two sessions.
-    public static func fold(_ parts: [Bar], into interval: BarInterval) -> [Bar] {
+    /// The candles of an hour and longer count from the beginning of their session (`SessionCandles`): `parts` may be of any smaller size then.
+    public static func fold(_ parts: [Bar], into interval: BarInterval, schedule: SessionSchedule = .usEquities) -> [Bar] {
         guard interval.composition != nil else { return parts }
+        if let candles = SessionCandles(interval, schedule: schedule) { return hours(parts, interval: interval, candles: candles) }
         var folded: [Bar] = []
         var group: [Bar] = []
         var current: Key?
@@ -19,6 +21,44 @@ public enum BarFolding {
         }
         if !group.isEmpty { folded.append(merged(group, interval: interval)) }
         return folded
+    }
+
+    /// A half hour without a trade is missing in its candle, and nothing is put in its place.
+    private static func hours(_ parts: [Bar], interval: BarInterval, candles: SessionCandles) -> [Bar] {
+        var candles = candles
+        var folded: [Bar] = []
+        var slot: SessionCandles.Slot?
+        var first = 0
+        func close(at end: Int) {
+            guard first < end else { return }
+            folded.append(hour(parts[first..<end], start: slot?.start ?? parts[first].timestamp, interval: interval))
+            first = end
+        }
+        for index in parts.indices {
+            let moment = parts[index].timestamp
+            if let slot, slot.contains(moment) { continue }
+            close(at: index)
+            slot = candles.slot(at: moment)
+        }
+        close(at: parts.count)
+        return folded
+    }
+
+    private static func hour(_ parts: ArraySlice<Bar>, start: Date, interval: BarInterval) -> Bar {
+        let first = parts[parts.startIndex]
+        var high = first.high, low = first.low, volume = 0, turnover: Double? = 0, trades: Int? = 0
+        for bar in parts {
+            high = max(high, bar.high)
+            low = min(low, bar.low)
+            volume += bar.volume
+            if let sum = trades { trades = bar.tradeCount.map { sum + $0 } }
+            if bar.volume > 0, let sum = turnover { turnover = bar.vwap.map { sum + $0 * Double(bar.volume) } }
+        }
+        return Bar(
+            timestamp: start, open: first.open, high: high, low: low, close: parts[parts.endIndex - 1].close, volume: volume,
+            vwap: volume > 0 ? turnover.map { $0 / Double(volume) } : nil, tradeCount: trades, interval: interval,
+            session: first.session, tradeDayOffset: first.tradeDayOffset
+        )
     }
 
     private struct Key: Equatable {

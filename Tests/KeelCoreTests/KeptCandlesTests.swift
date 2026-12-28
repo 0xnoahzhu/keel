@@ -11,7 +11,7 @@ enum MadeHistory {
     static func date(_ month: Int, _ day: Int, _ year: Int = 2026) -> TradeDate { TradeDate(year: year, month: month, day: day) }
 
     static func minutes(_ minutes: Int, of days: [TradeDate], until end: Date = .distantFuture, factor: Double = 1) -> [Bar] {
-        let interval: BarInterval = minutes == 1 ? .minute1 : minutes == 5 ? .minute5 : .hour1
+        let interval: BarInterval = minutes == 1 ? .minute1 : minutes == 5 ? .minute5 : minutes == 30 ? .minute30 : .hour1
         return days.flatMap { day in
             schedule.segments(for: day).filter { $0.kind != .closed }.flatMap { segment -> [Bar] in
                 let (from, to) = (segment.start.toDate(), min(segment.end.toDate(), end))

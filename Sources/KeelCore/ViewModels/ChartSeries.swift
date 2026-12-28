@@ -73,6 +73,7 @@ struct ChartSeriesRequest: Sendable, Hashable {
     /// Bars a full trade date has.
     var barsPerTradeDate: Int {
         guard interval.isIntraday else { return 1 }
+        if let day = SessionCandles.perDay(interval, extendedHours: extendedHours, schedule: schedule) { return day.candles }
         let seconds: Int
         if extendedHours, schedule.profile == .usEquities {
             seconds = 1_440 * 60
@@ -93,7 +94,16 @@ struct ChartSeriesRequest: Sendable, Hashable {
 
     /// Bars of `askedInterval` that `count` candles take; the first candle is seldom whole, so one more.
     func askedCount(_ count: Int) -> Int {
-        interval.composition.map { (count + 1) * $0.count } ?? count
+        Self.askedCount(count, of: interval, extendedHours: extendedHours, schedule: schedule)
+    }
+
+    static func askedCount(_ count: Int, of interval: BarInterval, extendedHours: Bool, schedule: SessionSchedule) -> Int {
+        guard let parts = interval.composition?.count else { return count }
+        // The last candle of a session is often short: as many half hours as the days have that hold the candles.
+        if let day = SessionCandles.perDay(interval, extendedHours: extendedHours, schedule: schedule) {
+            return (count * day.halfHours + day.candles - 1) / day.candles + parts
+        }
+        return (count + 1) * parts
     }
 
     /// How many of the newest candles the chart wants.
@@ -285,7 +295,7 @@ extension KeelStore {
                 schedule: schedule
             )
         }
-        usable = BarFolding.fold(usable, into: request.interval)
+        usable = BarFolding.fold(usable, into: request.interval, schedule: schedule)
         var shown = request.shownBars(of: usable) { BarStatistics.barTradeDate(of: $0, schedule: schedule) }
         var endsNow = !lacksEnd
         let displayExtended = request.extendedHours && isChartExtendedHoursAvailable(for: request.contract)
@@ -379,7 +389,7 @@ extension KeelStore {
             return isMadeOfDays ? localizer.format("chart.note.madeOfDays", chartDayLabel(day)) : chartDayLabel(day)
         }
         let came = max(last.timestamp, key.flatMap(market.candlesCameAt) ?? clock.now)
-        let endDate = min(came, last.timestamp.addingTimeInterval(TimeInterval(last.interval.durationSeconds ?? 0)))
+        let endDate = min(came, ChartGeometry.candleEnd(of: [last], at: 0, interval: last.interval, schedule: schedule))
         if localizer.clock.isDefault {
             let end = EasternWallTime(date: endDate)
             let time = localizer.format("ticket.when.time", end.timeLabel)

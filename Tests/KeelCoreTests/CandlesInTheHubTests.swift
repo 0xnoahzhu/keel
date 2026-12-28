@@ -129,6 +129,43 @@ struct CandlesInTheHubTests {
         }
     }
 
+    @Test("A215: 30m, 1h and 4h read one series: a change of the interval is no question, and kept candles make the same ones as a fresh answer")
+    func hoursOfHalfHours() async throws {
+        try await withRig { rig in
+            let days = Self.days.filter { $0 <= MadeHistory.date(12, 3) }
+            let halves = MadeHistory.minutes(30, of: days, until: rig.clock.now)
+            await rig.broker.setHistory(halves, for: "ZZTA", interval: .minute30)
+            func request(_ interval: BarInterval) -> ChartSeriesRequest {
+                ChartSeriesRequest(contract: contract, interval: interval, extendedHours: true, visibleCount: 40, schedule: MadeHistory.schedule)
+            }
+            func need(_ interval: BarInterval) -> MarketNeed {
+                let asked = request(interval)
+                return .bars(contract, interval: asked.askedInterval, extendedHours: true, live: true, count: asked.askedCount(40))
+            }
+            @MainActor func candles(_ interval: BarInterval) -> [Bar] {
+                BarFolding.fold(rig.hub.bars(contract, interval: .minute30, extendedHours: true, live: true).value ?? [], into: interval).suffix(40)
+            }
+
+            rig.hub.setNeeds([need(.hour4)], for: .tradeChart)
+            await rig.hub.settled()
+            let whole = BarFolding.fold(halves, into: .hour4)
+            #expect(isSame(candles(.hour4), Array(whole.suffix(40))))
+            _ = await rig.broker.takeBarQuestions()
+            for interval in [BarInterval.hour1, .hour2, .minute30, .hour3, .hour4] {
+                rig.hub.setNeeds([need(interval)], for: .tradeChart)
+                await rig.hub.settled()
+                #expect(isSame(candles(interval), Array(BarFolding.fold(halves, into: interval).suffix(40))), "\(interval)")
+            }
+            #expect(await rig.broker.takeBarQuestions().isEmpty)
+
+            try await rig.startAgain()
+            rig.hub.setNeeds([need(.hour4)], for: .tradeChart)
+            await rig.hub.settled()
+            #expect(isSame(candles(.hour4), Array(whole.suffix(40))))
+            #expect(await rig.broker.takeBarQuestions() == [BarQuery(durationTradingDays: 2)])
+        }
+    }
+
     @Test("After days away the gap is asked for, and the row on the disk is whole again")
     func gapIsAskedFor() async throws {
         try await withRig(at: MadeHistory.date(11, 24).easternDate(hour: 11, minute: 0, second: 0)) { rig in

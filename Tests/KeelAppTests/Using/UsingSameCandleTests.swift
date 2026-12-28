@@ -539,8 +539,8 @@ struct UsingSameCandleTests {
 
         // 5c. Alert window chart
         #expect(AlertWindowViewModel.axisWidth == 60, "AlertWindowViewModel.axisWidth must match ChartStyle.alert (60)")
-        let qrnxHourBars = Self.makeIntradayBars(basePrice: 1_240.50, interval: .hour1, count: 60, endingAt: OtherMarketBroker.referenceNow)
-        await app.broker.setBars(qrnxHourBars, for: "QRNX", interval: .hour1)
+        let qrnxHourBars = Self.makeIntradayBars(basePrice: 1_240.50, interval: .minute30, count: 120, endingAt: OtherMarketBroker.referenceNow)
+        await app.broker.setBars(qrnxHourBars, for: "QRNX", interval: .minute30)
         app.store.openAlertWindow(.symbol("QRNX"))
         await app.settle()
         if let alertVM = app.window.alertWindowSheetController.viewModel {

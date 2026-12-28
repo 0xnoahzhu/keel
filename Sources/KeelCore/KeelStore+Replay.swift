@@ -623,20 +623,20 @@ extension SessionSchedule {
 
 /// The series that every P&L of a past day takes the close of the day before from: the replay and the preview name the same figure.
 extension MarketBarSeriesKey {
-    /// IB has no daily bars of options: theirs are the hours of the Regular session.
+    /// IB has no daily bars of options: theirs are the half hours of the Regular session.
     static func closes(of contract: Contract) -> MarketBarSeriesKey {
-        MarketBarSeriesKey(contract: contract, interval: contract.kind == .option ? .hour1 : .day1)
+        MarketBarSeriesKey(contract: contract, interval: contract.kind == .option ? .minute30 : .day1)
     }
 }
 
 extension MarketNeed {
-    /// Hourly bars an option has on a day: its prices of past days, as IB has no daily bars of options.
-    private static let optionHoursPerDay = 7
+    /// Half hours an option has on a day, to 4:15 PM: its prices of past days, as IB has no daily bars of options.
+    private static let optionHalfHoursPerDay = 14
 
     static func closes(of contract: Contract, since first: TradeDate, today: TradeDate) -> MarketNeed {
         // Weekdays, so holidays are asked for once too often rather than too few.
         let weekdays = max(0, today.calendarDays(from: first)) * 5 / 7 + 3
-        return .bars(.closes(of: contract), count: contract.kind == .option ? weekdays * optionHoursPerDay : weekdays)
+        return .bars(.closes(of: contract), count: contract.kind == .option ? weekdays * optionHalfHoursPerDay : weekdays)
     }
 
     /// The closes from the week before `date` on, as far as its P&L needs them.

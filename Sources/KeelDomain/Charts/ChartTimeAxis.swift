@@ -10,12 +10,6 @@ internal struct CandleDays: Sendable {
         let end: Double
     }
 
-    struct PrecedentKey: Hashable, Sendable {
-        let utcOffset: Int
-        let minuteOfDay: Int
-        let second: Int
-    }
-
     let times: [Date]
     private let sessionNames: [String?]
     let interval: BarInterval
@@ -46,11 +40,6 @@ internal struct CandleDays: Sendable {
     /// The sessions the chart shows.
     let kinds: Set<SessionKind>
     let barSeconds: Int
-    /// Learned duration of candles `> 1h` that had an immediate successor on the same trading stretch,
-    /// keyed by `(utcOffset, minuteOfDay, second)` so DST shifts never carry an old grid across.
-    let precedents: [PrecedentKey: Int]
-    /// UTC offsets where `bars` demonstrably used a non-UTC grid for `> 1h` candles.
-    let nonUTCGridOffsets: Set<Int>
 
     private init(bars: [Bar], interval: BarInterval, extendedHours: Bool?, schedule: SessionSchedule) {
         let times = bars.map(\.timestamp)
@@ -80,8 +69,6 @@ internal struct CandleDays: Sendable {
             weekTurns = []
             monthTurns = []
             kinds = []
-            precedents = [:]
-            nonUTCGridOffsets = []
             turns = days.indices.dropFirst().filter { Self.group(days[$0], interval) != Self.group(days[$0 - 1], interval) }
             return
         }
@@ -97,7 +84,9 @@ internal struct CandleDays: Sendable {
             let defaults: Set<SessionKind> = schedule.profile == .extendedOptions
                 ? (schedule.defaultPreMarketOpenMinute < 240 ? [.overnight, .pre, .regular, .after] : [.pre, .regular, .after])
                 : [.overnight, .pre, .regular, .after]
-            activeKinds = Set(sessions).union(defaults).subtracting([.closed])
+            // Candles of two hours and more count the night from 8:00 PM, whether the Early hour is traded or not.
+            let night: Set<SessionKind> = seconds > 3_600 && defaults.contains(.overnight) ? [.early] : []
+            activeKinds = Set(sessions).union(defaults).union(night).subtracting([.closed])
         } else {
             activeKinds = [.regular]
         }
@@ -129,17 +118,14 @@ internal struct CandleDays: Sendable {
         var running: DatedSession?
         var computedEnds: [Date] = []
         computedEnds.reserveCapacity(times.count)
-        var learned: [PrecedentKey: Int] = [:]
-        var nonUTC: Set<Int> = []
+        var hourCandles = SessionCandles(interval, schedule: schedule)
 
         for index in times.indices {
             let start = times[index]
-            let wall = walls[index]
-            let currentStretch = stretch(for: start, tradeDate: days[index])
+            let slot = hourCandles?.slot(at: start)
+            let currentStretch = slot == nil ? stretch(for: start, tradeDate: days[index]) : nil
             let isFirstInStretch = currentStretch.map { abs(start.timeIntervalSince($0.start)) < 1.0 } ?? false
             let nextStart = index + 1 < times.count ? times[index + 1] : nil
-            let offset = seconds > 3_600 ? Self.easternUTCOffset(at: start) : 0
-            let key = PrecedentKey(utcOffset: offset, minuteOfDay: wall.minuteOfDay, second: wall.second)
 
             let end = Self.computeCandleEnd(
                 start: start,
@@ -147,8 +133,7 @@ internal struct CandleDays: Sendable {
                 stretch: currentStretch,
                 barSeconds: seconds,
                 isFirstInStretch: isFirstInStretch,
-                precedent: seconds > 3_600 ? learned[key] : nil,
-                usesCustomGrid: seconds > 3_600 && nonUTC.contains(offset)
+                slot: slot
             )
             computedEnds.append(end)
             if let now = running, now.time.start <= start, end <= now.time.end {
@@ -161,23 +146,9 @@ internal struct CandleDays: Sendable {
                     parts[index] = Self.parts(from: start, to: end, of: dated)
                 }
             }
-
-            // Record empirical precedent for > 1h candles only when ended by an immediate successor on the same open stretch.
-            if seconds > 3_600, let next = nextStart, next > start,
-               let stretchEnd = currentStretch?.end, next <= stretchEnd {
-                let diff = Int(next.timeIntervalSince(start).rounded())
-                if diff > 0 && diff <= seconds {
-                    learned[key] = diff
-                    if !Self.isOnGrid(next, step: seconds) {
-                        nonUTC.insert(offset)
-                    }
-                }
-            }
         }
         ends = computedEnds
         sessionParts = parts
-        precedents = learned
-        nonUTCGridOffsets = nonUTC
 
         // Compute chart day blocks once in O(n), caching `schedule.weekend(before:)` per trade date.
         var computedBlocks: [ChartDayBlock] = []
@@ -304,19 +275,7 @@ internal struct CandleDays: Sendable {
         return result
     }
 
-    static func easternUTCOffset(at date: Date) -> Int {
-        EasternOffsets.shared.offset(at: date) ?? TradeDate.easternTimeZone.secondsFromGMT(for: date)
-    }
-
-    static func isOnGrid(_ date: Date, step: Int) -> Bool {
-        let remainder = date.timeIntervalSince1970.truncatingRemainder(dividingBy: Double(max(1, step)))
-        let distance = min(abs(remainder), Double(max(1, step)) - abs(remainder))
-        return distance < 1e-3
-    }
-
-    /// Next grid boundary strictly after `start` on a grid of `step` seconds anchored at Unix epoch (UTC).
-    /// Because New York's UTC offset is always a whole number of hours (-5h or -4h), every divisor of 3,600 s (`<= 1h`)
-    /// shares the exact same grid in New York time and UTC; for 2h, 3h, 4h (clue) and 8h (guess), this is the UTC grid.
+    /// Next boundary strictly after `start` on a grid of `step` seconds, an hour at most: New York is whole hours away from universal time.
     static func nextGridBoundary(after start: Date, step: Int) -> Date {
         let s = Double(max(1, step))
         return Date(timeIntervalSince1970: (floor((start.timeIntervalSince1970 + 1e-6) / s) + 1.0) * s)
@@ -324,68 +283,20 @@ internal struct CandleDays: Sendable {
 
     /// The single rule for when an intraday candle ends (`PLAN.md` A156).
     ///
-    /// - 30 minutes and less: New York grid (matches both session-open and full-hour grids); `20m` uses full length.
-    /// - 1 hour (measured from IB Gateway): next full hour in New York (`9:00–10:00` extended; `9:30–10:00`, `10:00–11:00` regular).
-    /// - 2, 3, 4 and 8 hours (NOT measured against a real Gateway; 2/3/4h UTC-grid fallback comes from another Gateway client's
-    ///   documentation and 8h is a guess):
-    ///   1. If `nextStart` begins within `barSeconds` and before `stretch.end`, `nextStart` is the authority.
-    ///   2. Otherwise, reuse the duration of an earlier candle that began at the same wall-clock time on a day with the same
-    ///      New York-to-UTC offset (`precedent`), so DST changes never carry an old grid across.
-    ///   3. Otherwise, if this candle is not the first of its stretch (or this UTC offset uses a custom grid), use `barSeconds`.
-    ///   4. Otherwise, fall back to the next UTC grid boundary.
-    /// - Never longer than `barSeconds` (a gap does not stretch a candle), never later than `nextStart`, and cut where nothing trades.
+    /// - An hour and longer: `slot`, the candle of its session (`SessionCandles`).
+    /// - 30 minutes and less: the first candle of a stretch ends on the grid of the hour (`20m` has its full length), the others last as long
+    ///   as they are called.
+    /// - Never later than `nextStart`, and cut where nothing trades.
     static func computeCandleEnd(
-        start: Date,
-        nextStart: Date?,
-        stretch: DateInterval?,
-        barSeconds: Int,
-        isFirstInStretch: Bool,
-        precedent: Int?,
-        usesCustomGrid: Bool
+        start: Date, nextStart: Date?, stretch: DateInterval?, barSeconds: Int, isFirstInStretch: Bool, slot: SessionCandles.Slot?
     ) -> Date {
-        let fullEnd = start.addingTimeInterval(Double(barSeconds))
+        let fullEnd = slot?.end ?? start.addingTimeInterval(Double(barSeconds))
         var maxEnd = stretch.map { min(fullEnd, $0.end) } ?? fullEnd
         if let nextStart, nextStart > start {
             maxEnd = min(maxEnd, nextStart)
         }
-        // 1. If the next candle begins within this candle's length on the open stretch, it is the authority.
-        if let nextStart, nextStart > start, nextStart <= maxEnd {
-            return nextStart
-        }
-        // 2. For > 1h candles, reuse an earlier candle's duration at the same wall clock and NY-to-UTC offset.
-        if barSeconds > 3_600, let precedent, precedent > 0 {
-            return min(start.addingTimeInterval(Double(precedent)), maxEnd)
-        }
-        // 3. Otherwise, the first candle of a stretch aligns to the grid (NY grid for <= 1h; UTC grid for 2/3/4h clue & 8h guess)
-        //    unless earlier candles at this UTC offset used a custom non-UTC grid.
-        if isFirstInStretch && !usesCustomGrid {
-            if barSeconds >= 3_600 || 1_800 % barSeconds == 0 {
-                return min(nextGridBoundary(after: start, step: barSeconds), maxEnd)
-            }
-        }
-        return maxEnd
-    }
-
-    /// End of a hypothetical or future candle starting at `start` using this series' learned precedents and schedule.
-    func futureEnd(of start: Date, stretch: DateInterval?, isFirstInStretch: Bool) -> Date {
-        guard barSeconds > 3_600 else {
-            return Self.computeCandleEnd(
-                start: start, nextStart: nil, stretch: stretch, barSeconds: barSeconds,
-                isFirstInStretch: isFirstInStretch, precedent: nil, usesCustomGrid: false
-            )
-        }
-        let wall = EasternWallTime(date: start)
-        let offset = Self.easternUTCOffset(at: start)
-        let key = PrecedentKey(utcOffset: offset, minuteOfDay: wall.minuteOfDay, second: wall.second)
-        return Self.computeCandleEnd(
-            start: start,
-            nextStart: nil,
-            stretch: stretch,
-            barSeconds: barSeconds,
-            isFirstInStretch: isFirstInStretch,
-            precedent: precedents[key],
-            usesCustomGrid: nonUTCGridOffsets.contains(offset)
-        )
+        guard slot == nil, isFirstInStretch, 1_800 % barSeconds == 0 else { return maxEnd }
+        return min(nextGridBoundary(after: start, step: barSeconds), maxEnd)
     }
 
     /// What a longer candle belongs to: its month, or its year.
@@ -468,8 +379,6 @@ internal struct CandleDays: Sendable {
         let extendedHours: Bool
         let kinds: Set<SessionKind>
         let schedule: SessionSchedule
-        let precedents: [PrecedentKey: Int]
-        let nonUTCGridOffsets: Set<Int>
     }
 
     private struct FutureCandle: Sendable {
@@ -503,8 +412,7 @@ internal struct CandleDays: Sendable {
         guard count > 0, let last = times.last, let lastWall = walls.last else { return [] }
         let lastEnd = ends.last ?? last
         let key = FutureKey(
-            last: last, lastEnd: lastEnd, interval: interval, extendedHours: extendedHours, kinds: kinds,
-            schedule: schedule, precedents: precedents, nonUTCGridOffsets: nonUTCGridOffsets
+            last: last, lastEnd: lastEnd, interval: interval, extendedHours: extendedHours, kinds: kinds, schedule: schedule
         )
         let known = Self.futures.withLock { $0.first { $0.key == key }?.candles } ?? []
         if known.count >= count { return Array(known.prefix(count)) }
@@ -516,13 +424,13 @@ internal struct CandleDays: Sendable {
             stretchesByDay[day] = built
             return built
         }
+        var hourCandles = SessionCandles(interval, schedule: schedule)
         // More than asked for, so that a chart that moves on does not ask at every point.
         while candles.count < count + 64 {
             let next: FutureCandle?
             if interval.isIntraday {
                 let prevEnd = candles.last?.end ?? lastEnd
-                let prevStart = candles.last?.start ?? last
-                next = nextIntradayCandle(afterEnd: prevEnd, prevStart: prevStart, stretches: stretches)
+                next = nextIntradayCandle(afterEnd: prevEnd, hourCandles: &hourCandles, stretches: stretches)
             } else {
                 let prevWall = candles.last?.wall ?? lastWall
                 next = nextLongerCandle(after: prevWall)
@@ -540,14 +448,20 @@ internal struct CandleDays: Sendable {
 
     private func nextIntradayCandle(
         afterEnd candidate: Date,
-        prevStart: Date,
+        hourCandles: inout SessionCandles?,
         stretches: (TradeDate) -> [DateInterval]
     ) -> FutureCandle? {
         guard let start = nextShownStart(from: candidate) else { return nil }
+        if let slot = hourCandles?.slot(at: start) {
+            let start = max(slot.start, candidate)
+            return FutureCandle(start: start, wall: EasternWallTime(date: start), end: slot.end)
+        }
         let td = schedule.tradeDate(at: start)
         let stretch = stretches(td).first { $0.start <= start && start < $0.end }
         let isFirstInStretch = stretch.map { abs(start.timeIntervalSince($0.start)) < 1.0 } ?? false
-        let end = futureEnd(of: start, stretch: stretch, isFirstInStretch: isFirstInStretch)
+        let end = Self.computeCandleEnd(
+            start: start, nextStart: nil, stretch: stretch, barSeconds: barSeconds, isFirstInStretch: isFirstInStretch, slot: nil
+        )
         return FutureCandle(start: start, wall: EasternWallTime(date: start), end: end)
     }
 
@@ -655,6 +569,7 @@ extension ChartGeometry {
         let allowExtended = extendedHours && schedule.profile != .regularHoursOnly
         let kind = schedule.session(at: moment)
         let td = schedule.tradeDate(at: moment)
+        var hourCandles = SessionCandles(interval, schedule: schedule)
 
         if !bars.isEmpty {
             let days = CandleDays.of(bars, interval: interval, extendedHours: extendedHours, schedule: schedule)
@@ -672,21 +587,24 @@ extension ChartGeometry {
                 return (start, start.addingTimeInterval(s))
             }
             if moment >= lastEnd {
-                // Fast O(1) jump for <= 1h intervals on NY grid.
-                if seconds == 3_600 || (seconds <= 1_800 && 1_800 % seconds == 0) {
+                if let slot = hourCandles?.slot(at: moment) { return (max(slot.start, lastEnd), slot.end) }
+                // Fast O(1) jump for intervals on NY grid.
+                if 1_800 % seconds == 0 {
                     let s = Double(seconds)
                     let gridStart = Date(timeIntervalSince1970: floor((moment.timeIntervalSince1970 + 1e-6) / s) * s)
                     let start = max(stretch.start, gridStart)
                     let end = min(CandleDays.nextGridBoundary(after: start, step: seconds), stretch.end)
                     return (start, end)
                 }
-                // Same stretch as last bar: step from `lastEnd` respecting learned precedents.
+                // Same stretch as last bar: step from `lastEnd`.
                 let lastStretch = CandleDays.openStretches(for: schedule.tradeDate(at: lastStart), kinds: days.kinds, schedule: schedule)
                     .first { $0.start <= lastStart && lastStart < $0.end }
                 var cursor = (lastStretch == stretch && lastEnd >= stretch.start && lastEnd <= moment) ? lastEnd : stretch.start
                 var isFirst = abs(cursor.timeIntervalSince(stretch.start)) < 1.0
                 for _ in 0..<512 {
-                    let end = days.futureEnd(of: cursor, stretch: stretch, isFirstInStretch: isFirst)
+                    let end = CandleDays.computeCandleEnd(
+                        start: cursor, nextStart: nil, stretch: stretch, barSeconds: seconds, isFirstInStretch: isFirst, slot: nil
+                    )
                     if moment < end || end <= cursor {
                         return (cursor, max(end, cursor.addingTimeInterval(1)))
                     }
@@ -709,7 +627,8 @@ extension ChartGeometry {
             let start = Date(timeIntervalSince1970: floor((moment.timeIntervalSince1970 + 1e-6) / s) * s)
             return (start, start.addingTimeInterval(s))
         }
-        if seconds == 3_600 || (seconds <= 1_800 && 1_800 % seconds == 0) {
+        if let slot = hourCandles?.slot(at: moment) { return (slot.start, slot.end) }
+        if 1_800 % seconds == 0 {
             let s = Double(seconds)
             let gridStart = Date(timeIntervalSince1970: floor((moment.timeIntervalSince1970 + 1e-6) / s) * s)
             let start = max(stretch.start, gridStart)
@@ -721,7 +640,7 @@ extension ChartGeometry {
         for _ in 0..<512 {
             let end = CandleDays.computeCandleEnd(
                 start: cursor, nextStart: nil, stretch: stretch, barSeconds: seconds,
-                isFirstInStretch: isFirst, precedent: nil, usesCustomGrid: false
+                isFirstInStretch: isFirst, slot: nil
             )
             if moment < end || end <= cursor {
                 return (cursor, max(end, cursor.addingTimeInterval(1)))
@@ -750,14 +669,10 @@ extension ChartGeometry {
         let stretch = CandleDays.openStretches(for: td, kinds: kinds, schedule: schedule)
             .first { $0.start <= startDate && startDate < $0.end }
         let isFirst = stretch.map { abs(startDate.timeIntervalSince($0.start)) < 1.0 } ?? false
+        var hourCandles = SessionCandles(seconds: barSeconds, schedule: schedule)
         let endDate = CandleDays.computeCandleEnd(
-            start: startDate,
-            nextStart: nil,
-            stretch: stretch,
-            barSeconds: max(1, barSeconds),
-            isFirstInStretch: isFirst,
-            precedent: nil,
-            usesCustomGrid: false
+            start: startDate, nextStart: nil, stretch: stretch, barSeconds: max(1, barSeconds), isFirstInStretch: isFirst,
+            slot: hourCandles?.slot(at: startDate)
         )
         return EasternWallTime(date: endDate)
     }

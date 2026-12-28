@@ -1369,7 +1369,7 @@ public final class MarketHub {
         inFlightLoadOlderKeys.removeAll()
         growingBars.removeAll()
         seriesStore.clearAllOlderRefusals()
-        indexExtendedHoursByContractId.removeAll()
+        keepProvenRegularHours()
         inFlightArticleKeys.removeAll()
         inFlightOptionModelKeys.removeAll()
         inFlightSearchQueryKey = nil
@@ -1399,6 +1399,14 @@ public final class MarketHub {
         reconcileTrades()
     }
 
+    /// What an index does not trade it does not trade behind an outage either, and the question for the gap alone would not prove it anew.
+    private func keepProvenRegularHours() {
+        indexExtendedHoursByContractId = indexExtendedHoursByContractId.filter {
+            if case .regularHoursOnly = $0.value { return true }
+            return false
+        }
+    }
+
     /// How long a line outlives its last reader. Without a connection there is no line to keep for him.
     private var graceForLines: Double { connectionState.isConnected ? configuration.releaseGraceSeconds : 0 }
 
@@ -1406,7 +1414,7 @@ public final class MarketHub {
         endHistorySilence()
         refusedBars = [:]
         seriesStore.clearAllOlderRefusals()
-        indexExtendedHoursByContractId.removeAll()
+        keepProvenRegularHours()
         _ = takesHistoryFarmOfNow()
         forgetSeriesThatDoNotRun()
         forgetBooksOfBefore()

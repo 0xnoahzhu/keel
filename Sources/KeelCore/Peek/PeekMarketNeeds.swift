@@ -212,19 +212,25 @@ extension KeelStore {
         let isIntraday = spec.barInterval.isIntraday
         let key = MarketBarSeriesKey(
             contract: contract,
-            interval: spec.barInterval,
+            interval: spec.barInterval.composition?.part ?? spec.barInterval,
             extendedHours: isIntraday ? extended : false,
             isLive: isIntraday && isLive,
             tradeDate: replayDate
         )
         let count: Int
         if isIntraday {
-            let perDay = 86_400 / max(60, spec.barInterval.durationSeconds ?? 300)
-            count = max(PeekBarSeries.dayCount, perDay)
+            count = ChartSeriesRequest.askedCount(
+                alertPreviewCandleCount(spec.barInterval), of: spec.barInterval, extendedHours: extended, schedule: .usEquities
+            )
         } else {
             count = PeekBarSeries.dailyCount
         }
         return (key, count)
+    }
+
+    private nonisolated static func alertPreviewCandleCount(_ interval: BarInterval) -> Int {
+        guard interval.isIntraday else { return PeekBarSeries.dailyCount }
+        return max(PeekBarSeries.dayCount, 86_400 / max(60, interval.durationSeconds ?? 300))
     }
 
     /// Candles for the Alert preview chart, cut at the replayed moment if replaying.
@@ -249,7 +255,11 @@ extension KeelStore {
                 schedule: market.facts(underlying).value?.schedule ?? .usEquities
             )
         }
-        return .ready(Array(bars.suffix(series.count)), asOf: asOf)
+        let interval = ChartIntervalCatalog.spec(for: intervalId ?? peekState.alertPreviewChartIntervalId).barInterval
+        guard interval.composition != nil else { return .ready(Array(bars.suffix(series.count)), asOf: asOf) }
+        // The first one may lack its beginning: the last ones of more than are shown.
+        let candles = BarFolding.fold(bars, into: interval, schedule: chartSchedule(for: underlying))
+        return .ready(Array(candles.suffix(Self.alertPreviewCandleCount(interval))), asOf: asOf)
     }
 
     public func alertPreviewChartBarCount(plotWidth: Double, intervalId: String? = nil) -> Int {

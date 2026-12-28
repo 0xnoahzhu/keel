@@ -395,8 +395,8 @@ public enum BarStatistics: Sendable {
         if isQuote(quote, of: shownDate, requestedDate: tradeDate, upTo: upTo, schedule: schedule),
            let live = livePrice(of: quote, after: selected.last, regularHoursOnly: regularHoursOnly, schedule: schedule) {
             // A price of a later time is a point of its own: the last bar keeps its close (`A91`). The same price again adds none.
-            if live != knots[knots.count - 1], let last = selected.last, let length = last.interval.durationSeconds, last.interval.isIntraday,
-               let time = quote?.lastTradeTimestamp, time.timeIntervalSince(last.timestamp) >= Double(length) {
+            if live != knots[knots.count - 1], let last = selected.last, last.interval.isIntraday,
+               let time = quote?.lastTradeTimestamp, time >= endTime(of: last, next: nil, schedule: schedule) {
                 knots.append(live)
             } else {
                 knots[knots.count - 1] = live
@@ -662,7 +662,9 @@ public enum BarStatistics: Sendable {
         case .year1:
             return bar.timestamp.addingTimeInterval(366 * 86_400)
         default:
-            let end = bar.timestamp.addingTimeInterval(Double(bar.interval.durationSeconds ?? 0))
+            var hourCandles = SessionCandles(bar.interval, schedule: schedule)
+            let end = hourCandles?.slot(at: bar.timestamp)?.end
+                ?? bar.timestamp.addingTimeInterval(Double(bar.interval.durationSeconds ?? 0))
             guard let next, next.timestamp > bar.timestamp else { return end }
             return min(end, next.timestamp)
         }

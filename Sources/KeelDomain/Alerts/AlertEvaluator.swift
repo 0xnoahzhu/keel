@@ -2778,16 +2778,11 @@ public enum AlertEvaluator: Sendable {
         let length = Double(interval.durationSeconds ?? 300)
         var bars = series(interval)
         var end = bars.last?.timestamp.addingTimeInterval(length)
-        if interval == .hour1, bars.isEmpty {
-            // Hours from half to half, so that the first one starts with the opening.
-            let five = series(.minute5)
-            bars = AlertPreviewDataset.hourBars(of: five, schedule: schedule)
-            if let last = five.last, let start = bars.last?.timestamp {
-                let lastEnd = last.timestamp.addingTimeInterval(300)
-                // The hours of the alert can end inside a bar: at 4:00 PM nothing comes to the one of 3:30 any more.
-                let full = AlertPreviewDataset.hourBarEnd(startingAt: start)
-                end = isOfItsHours(lastEnd) && schedule.tradeDate(at: lastEnd) == schedule.tradeDate(at: start) ? full : min(full, lastEnd)
-            }
+        var hourCandles = SessionCandles(interval, schedule: schedule)
+        if interval == .hour1 {
+            // The hours of the chart: each begins with its session or a full hour after it, and ends with the session at the latest.
+            if bars.isEmpty { bars = BarFolding.fold(series(.minute5), into: .hour1, schedule: schedule) }
+            end = bars.last.map { hourCandles?.slot(at: $0.timestamp)?.end ?? $0.timestamp.addingTimeInterval(length) }
         }
         guard rule.condition.indicatorTiming == .live else {
             guard let last = end, last > now else { return (bars, end) }
@@ -2796,7 +2791,7 @@ public enum AlertEvaluator: Sendable {
         }
         guard let price = quote?.last, price.isFinite, price > 0, let last = bars.last, let end, isOfItsHours(now) else { return (bars, nil) }
         if now >= end {
-            let start = end.addingTimeInterval(floor(now.timeIntervalSince(end) / length) * length)
+            let start = hourCandles?.slot(at: now)?.start ?? end.addingTimeInterval(floor(now.timeIntervalSince(end) / length) * length)
             bars.append(Bar(
                 timestamp: start, open: price, high: price, low: price, close: price, volume: 0, interval: interval, session: last.session
             ))

@@ -292,19 +292,19 @@ struct A202FaultsTests {
         let zzta = OtherMarketBroker.contract(for: "ZZTA")
         let initialBars = (0..<20).map { i in
             Bar(
-                timestamp: TradeDate(year: 2026, month: 12, day: 21).easternDate(hour: 10, minute: 0).addingTimeInterval(Double(i) * 3_600),
-                open: 220, high: 221, low: 219, close: 220.5, volume: 1_000, interval: .hour1, session: "regular"
+                timestamp: TradeDate(year: 2026, month: 12, day: 21).easternDate(hour: 10, minute: 0).addingTimeInterval(Double(i) * 1_800),
+                open: 220, high: 221, low: 219, close: 220.5, volume: 1_000, interval: .minute30, session: "regular"
             )
         }
-        await broker.setHistory(initialBars, for: "ZZTA", interval: .hour1)
-        let key = MarketBarSeriesKey(contract: zzta, interval: .hour1, extendedHours: true, isLive: true)
+        await broker.setHistory(initialBars, for: "ZZTA", interval: .minute30)
+        let key = MarketBarSeriesKey(contract: zzta, interval: .minute30, extendedHours: true, isLive: true)
         hub.setNeeds([.bars(key, count: 20)], for: .tradeChart)
         await hub.settled()
         #expect(hub.bars(key).value?.count == 20)
         _ = await broker.takeBarQuestions()
 
         // Now refuse older requests with 10314 (wrong timezone) and scroll left 3 times.
-        await broker.failBars(for: "ZZTA", interval: .hour1, with: .gatewayError(code: 10_314, message: "End Date/Time invalid"))
+        await broker.failBars(for: "ZZTA", interval: .minute30, with: .gatewayError(code: 10_314, message: "End Date/Time invalid"))
         hub.loadOlder(key, count: 40)
         await hub.settled()
         let afterFirstScroll = await broker.takeBarQuestions()
@@ -322,33 +322,33 @@ struct A202FaultsTests {
 
         // Leaving and coming back resets the refusal for a new view.
         hub.setNeeds([], for: .tradeChart)
-        await broker.failBars(for: "ZZTA", interval: .hour1, with: nil)
+        await broker.failBars(for: "ZZTA", interval: .minute30, with: nil)
         hub.setNeeds([.bars(key, count: 20)], for: .tradeChart)
         await hub.settled()
         #expect(hub.olderBarRefusal(for: key) == nil, "Returning to the series must clear the prior older-bar refusal")
 
         // Same check with 321 (invalid duration) on 4h.
-        let bars4h = (0..<10).map { i in
+        let bars20m = (0..<10).map { i in
             Bar(
-                timestamp: TradeDate(year: 2026, month: 12, day: 18).easternDate(hour: 10, minute: 0).addingTimeInterval(Double(i) * 14_400),
-                open: 220, high: 221, low: 219, close: 220.5, volume: 1_000, interval: .hour4, session: "regular"
+                timestamp: TradeDate(year: 2026, month: 12, day: 18).easternDate(hour: 10, minute: 0).addingTimeInterval(Double(i) * 1_200),
+                open: 220, high: 221, low: 219, close: 220.5, volume: 1_000, interval: .minute20, session: "regular"
             )
         }
-        await broker.setHistory(bars4h, for: "ZZTA", interval: .hour4)
-        let key4h = MarketBarSeriesKey(contract: zzta, interval: .hour4, extendedHours: true, isLive: true)
-        hub.setNeeds([.bars(key4h, count: 10)], for: .tradeChart)
+        await broker.setHistory(bars20m, for: "ZZTA", interval: .minute20)
+        let key20m = MarketBarSeriesKey(contract: zzta, interval: .minute20, extendedHours: true, isLive: true)
+        hub.setNeeds([.bars(key20m, count: 10)], for: .tradeChart)
         await hub.settled()
         _ = await broker.takeBarQuestions()
 
-        await broker.failBars(for: "ZZTA", interval: .hour4, with: .gatewayError(code: 321, message: "Historical data query duration is invalid."))
-        hub.loadOlder(key4h, count: 40)
+        await broker.failBars(for: "ZZTA", interval: .minute20, with: .gatewayError(code: 321, message: "Historical data query duration is invalid."))
+        hub.loadOlder(key20m, count: 40)
         await hub.settled()
         _ = await broker.takeBarQuestions()
-        hub.loadOlder(key4h, count: 40)
+        hub.loadOlder(key20m, count: 40)
         await hub.settled()
         #expect(await broker.takeBarQuestions().isEmpty, "Repeated scroll after 321 refusal must not send another request")
-        #expect(!hub.mayHaveOlderBars(key4h))
-        #expect(hub.olderBarRefusal(for: key4h) != nil)
+        #expect(!hub.mayHaveOlderBars(key20m))
+        #expect(hub.olderBarRefusal(for: key20m) != nil)
 
         // 162 "no data" before first trading day ends older-bar search cleanly WITHOUT showing an error refusal note.
         let bars15m = (0..<10).map { i in
@@ -394,44 +394,44 @@ struct A202FaultsTests {
             }
         }
 
-        let spxKey = MarketBarSeriesKey(contract: Self.spx, interval: .hour1, extendedHours: true, isLive: true)
+        let spxKey = MarketBarSeriesKey(contract: Self.spx, interval: .minute30, extendedHours: true, isLive: true)
         // Before any answer: NOT proven regular-hours-only.
         #expect(!hub.isProvenRegularHoursOnly(Self.spx))
 
         // 1. Pacing violation (162) or farm-away (2105) must NOT prove regular-hours-only.
-        await broker.failBars(for: "SPX", interval: .hour1, with: .gatewayError(code: 162, message: "Historical data request pacing violation"))
+        await broker.failBars(for: "SPX", interval: .minute30, with: .gatewayError(code: 162, message: "Historical data request pacing violation"))
         hub.setNeeds([.bars(spxKey, count: 20)], for: .tradeChart)
         await hub.settled()
         #expect(!hub.isProvenRegularHoursOnly(Self.spx))
 
         // Test 2105 farm-away on a separate key (4h) so historySilence is tested cleanly before clearing on reconnect.
-        let spx4hKey = MarketBarSeriesKey(contract: Self.spx, interval: .hour4, extendedHours: true, isLive: true)
-        await broker.failBars(for: "SPX", interval: .hour4, with: .gatewayError(code: 2_105, message: "HMDS data farm connection is broken:ushmds"))
-        hub.setNeeds([.bars(spx4hKey, count: 20)], for: .tradeChart)
+        let spx20mKey = MarketBarSeriesKey(contract: Self.spx, interval: .minute20, extendedHours: true, isLive: true)
+        await broker.failBars(for: "SPX", interval: .minute20, with: .gatewayError(code: 2_105, message: "HMDS data farm connection is broken:ushmds"))
+        hub.setNeeds([.bars(spx20mKey, count: 20)], for: .tradeChart)
         await hub.settled()
         #expect(!hub.isProvenRegularHoursOnly(Self.spx))
 
         // Recover connection (clears historySilence cleanly) before testing empty, half-day-only, and full normal-day answers.
-        await broker.failBars(for: "SPX", interval: .hour1, with: nil)
-        await broker.failBars(for: "SPX", interval: .hour4, with: nil)
+        await broker.failBars(for: "SPX", interval: .minute30, with: nil)
+        await broker.failBars(for: "SPX", interval: .minute20, with: nil)
         hub.setNeeds([], for: .tradeChart)
         await broker.disconnect()
         try await broker.connect()
         await hub.settled()
 
         // 2. Empty answer must NOT prove regular-hours-only.
-        await broker.setBars([], for: "SPX", interval: .hour1)
+        await broker.setBars([], for: "SPX", interval: .minute30)
         hub.setNeeds([.bars(spxKey, count: 20)], for: .tradeChart)
         await hub.settled()
         #expect(!hub.isProvenRegularHoursOnly(Self.spx))
 
         // 3. Half-day-only answer (Dec 24 alone) must NOT prove regular-hours-only.
         let halfDayBars = [
-            Bar(timestamp: dec24.easternDate(hour: 9, minute: 30), open: 6150, high: 6155, low: 6148, close: 6152, volume: 0, interval: .hour1, session: "regular"),
-            Bar(timestamp: dec24.easternDate(hour: 10, minute: 0), open: 6152, high: 6160, low: 6150, close: 6158, volume: 0, interval: .hour1, session: "regular"),
-            Bar(timestamp: dec24.easternDate(hour: 11, minute: 0), open: 6158, high: 6162, low: 6155, close: 6160, volume: 0, interval: .hour1, session: "regular")
+            Bar(timestamp: dec24.easternDate(hour: 9, minute: 30), open: 6150, high: 6155, low: 6148, close: 6152, volume: 0, interval: .minute30, session: "regular"),
+            Bar(timestamp: dec24.easternDate(hour: 10, minute: 0), open: 6152, high: 6160, low: 6150, close: 6158, volume: 0, interval: .minute30, session: "regular"),
+            Bar(timestamp: dec24.easternDate(hour: 11, minute: 0), open: 6158, high: 6162, low: 6155, close: 6160, volume: 0, interval: .minute30, session: "regular")
         ]
-        await broker.setBars(halfDayBars, for: "SPX", interval: .hour1)
+        await broker.setBars(halfDayBars, for: "SPX", interval: .minute30)
         hub.setNeeds([], for: .tradeChart)
         await broker.disconnect()
         try await broker.connect()
@@ -442,11 +442,11 @@ struct A202FaultsTests {
         #expect(!hub.isProvenRegularHoursOnly(Self.spx), "A half-day-only answer must not prove an index regular-hours-only")
 
         // 4. Whole answer covering normal trading day Dec 23 + Dec 24 with zero extended bars proves SPX regular-hours-only.
-        let normalDayBars = (9...15).map { h in
-            let ts = h == 9 ? dec23.easternDate(hour: 9, minute: 30) : dec23.easternDate(hour: h, minute: 0)
-            return Bar(timestamp: ts, open: 6140, high: 6145, low: 6138, close: 6142, volume: 0, interval: .hour1, session: "regular")
+        let normalDayBars = (0..<13).map { index in
+            let ts = dec23.easternDate(minuteOfDay: 570 + index * 30)
+            return Bar(timestamp: ts, open: 6140, high: 6145, low: 6138, close: 6142, volume: 0, interval: .minute30, session: "regular")
         } + halfDayBars
-        await broker.setBars(normalDayBars, for: "SPX", interval: .hour1)
+        await broker.setBars(normalDayBars, for: "SPX", interval: .minute30)
         hub.setNeeds([], for: .tradeChart)
         await broker.disconnect()
         try await broker.connect()
@@ -454,7 +454,16 @@ struct A202FaultsTests {
         await hub.settled()
         hub.setNeeds([.bars(spxKey, count: 20)], for: .tradeChart)
         await hub.settled()
+        // The running chart asked for its gap alone. A chart that begins now asks for everything.
+        let fresh = MarketBarSeriesKey(contract: Self.spx, interval: .minute30, extendedHours: true, isLive: false)
+        hub.setNeeds([.bars(fresh, count: 60)], for: .chartsGrid)
+        await hub.settled()
         #expect(hub.isProvenRegularHoursOnly(Self.spx), "Whole normal-day regular-only answer must prove SPX regular-hours-only")
+        // An outage changes nothing about it.
+        await broker.disconnect()
+        try await broker.connect()
+        await hub.settled()
+        #expect(hub.isProvenRegularHoursOnly(Self.spx), "The proof of a trade date outlives an outage")
 
         // 5. Resets automatically on the next trade date (Mon Dec 28).
         clock.setNow(TradeDate(year: 2026, month: 12, day: 28).easternDate(hour: 9, minute: 0))
@@ -503,13 +512,13 @@ struct A202FaultsTests {
         let disk = try DiskStore(rootDirectory: folder)
         let candles = CandleStore(diskStore: disk, source: .ibkr, clock: rig.clock)
 
-        // Pre-populate disk with regular-only VIX 1h bars for Mon Dec 21 under `extended: true` (as pre-A202 Keel wrote).
+        // Pre-populate disk with regular-only VIX 30m bars for Mon Dec 21 under `extended: true` (as pre-A202 Keel wrote).
         let dec21 = TradeDate(year: 2026, month: 12, day: 21)
-        let oldRegularBars: [Bar] = (9...15).map { hour in
-            let ts = hour == 9 ? dec21.easternDate(hour: 9, minute: 30) : dec21.easternDate(hour: hour, minute: 0)
-            return Bar(timestamp: ts, open: 15.5, high: 15.8, low: 15.4, close: 15.6, volume: 0, interval: .hour1, session: "regular")
+        let oldRegularBars: [Bar] = (0..<13).map { index in
+            let ts = dec21.easternDate(minuteOfDay: 570 + index * 30)
+            return Bar(timestamp: ts, open: 15.5, high: 15.8, low: 15.4, close: 15.6, volume: 0, interval: .minute30, session: "regular")
         }
-        let seriesId = CandleSeriesID(contract: Self.vix, interval: .hour1, extendedHours: true)
+        let seriesId = CandleSeriesID(contract: Self.vix, interval: .minute30, extendedHours: true)
         try await candles.keep([
             CandleDay(
                 tradeDate: dec21, follows: TradeDate(year: 2026, month: 12, day: 18),
@@ -528,8 +537,8 @@ struct A202FaultsTests {
             }
         }
 
-        let key = MarketBarSeriesKey(contract: Self.vix, interval: .hour1, extendedHours: true, isLive: true)
-        hub.setNeeds([.bars(key, count: 40)], for: .tradeChart)
+        let key = MarketBarSeriesKey(contract: Self.vix, interval: .minute30, extendedHours: true, isLive: true)
+        hub.setNeeds([.bars(key, count: 80)], for: .tradeChart)
         try await rig.until("VIX extended bars loaded from broker over old regular-only disk cache") {
             let loaded = hub.bars(key).value ?? []
             let dec21Bars = loaded.filter { TradeDate(easternCalendarDateOf: $0.timestamp) == dec21 }

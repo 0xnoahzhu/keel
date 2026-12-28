@@ -121,7 +121,7 @@ struct MomentsAndExpiriesTests {
     @Test("An intraday candle counts down to its real end, and not at all while nothing trades")
     func intradayCountdown() {
         #expect(ChartGeometry.countdown(interval: .hour1, at: at(day(12, 19), 10, 5)) == "55:00")
-        #expect(ChartGeometry.countdown(interval: .hour4, at: at(day(12, 19), 13)) == "2:00:00")
+        #expect(ChartGeometry.countdown(interval: .hour4, at: at(day(12, 19), 13)) == "3:00:00")
         // Before IBKR traded at weekends nothing ran on a Saturday.
         #expect(ChartGeometry.countdown(interval: .hour1, at: at(day(12, 12), 10, 5)).isEmpty)
         #expect(ChartGeometry.countdown(interval: .minute5, at: at(day(12, 25), 10)).isEmpty)

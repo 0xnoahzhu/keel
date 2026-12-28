@@ -60,14 +60,14 @@ struct WeekendDatesA196Tests {
         return out
     }
 
-    /// Hand-built 4h series aligned to IB's UTC 4h grid (`19:00, 23:00, 03:00, 07:00, 11:00, 15:00 EST`
-    /// and `20:00, 00:00, 04:00, 08:00, 12:00, 16:00 EDT`) plus session-open starts (`20:00` Fri weekend).
+    /// Candles of four hours, each session counted from its own beginning (A215).
     private static func fourHourSeries(
         from start: Date,
         through end: Date,
         schedule: SessionSchedule = ibkr
     ) -> [Bar] {
         var bars: [Bar] = []
+        var candles = SessionCandles(.hour4, schedule: schedule)
         var cursor = start
         var idx = 0
         while cursor <= end {
@@ -76,9 +76,7 @@ struct WeekendDatesA196Tests {
                 let px = 185.0 + sin(Double(idx) * 0.35) * 2.0
                 bars.append(bar(at: cursor, interval: .hour4, price: px, volume: 500, schedule: schedule))
                 idx += 1
-                // Advance to next 4h UTC boundary (14400s), clipped at next trade-date open if closed.
-                let nextUTC = Date(timeIntervalSince1970: (floor((cursor.timeIntervalSince1970 + 1e-6) / 14_400.0) + 1.0) * 14_400.0)
-                cursor = nextUTC
+                cursor = candles?.slot(at: cursor)?.end ?? cursor.addingTimeInterval(14_400)
             } else {
                 // Step by 1 hour until market opens again.
                 cursor = cursor.addingTimeInterval(3_600)
@@ -223,27 +221,18 @@ struct WeekendDatesA196Tests {
 
     // MARK: - 4. Candle spanning Sunday 9:00 PM (4h) and missing Sunday 9:00 PM candle
 
-    @Test("4h candle starting Sun 7 PM EST spans Sun 9 PM uncut in weekend block; Dec 28 stands at Sun 11 PM")
-    func spanningCandleBelongsToStartBlock() throws {
-        let prior = Self.fourHourSeries(
-            from: Self.day(2026, 12, 24).easternDate(hour: 7, minute: 0),
-            through: Self.day(2026, 12, 24).easternDate(hour: 15, minute: 0)
-        )
-        let weekendAndMonday = Self.fourHourSeries(
-            from: Self.day(2026, 12, 25).easternDate(hour: 20, minute: 0),
-            through: Self.day(2026, 12, 28).easternDate(hour: 15, minute: 0)
-        )
-        let bars = prior + weekendAndMonday
-        let sun7pmIdx = try #require(bars.firstIndex { EasternWallTime(date: $0.timestamp) == EasternWallTime(calendarDate: Self.day(2026, 12, 27), minuteOfDay: 19 * 60) })
-        let sun11pmIdx = try #require(bars.firstIndex { EasternWallTime(date: $0.timestamp) == EasternWallTime(calendarDate: Self.day(2026, 12, 27), minuteOfDay: 23 * 60) })
-
-        // Verify the 4h candle itself is NOT cut at Sunday 9:00 PM: it still runs 7:00 PM - 11:00 PM.
-        let endOfSun7pm = ChartGeometry.candleEnd(of: bars, at: sun7pmIdx, interval: .hour4, extendedHours: true, schedule: Self.ibkr)
-        #expect(EasternWallTime(date: endOfSun7pm) == EasternWallTime(calendarDate: Self.day(2026, 12, 27), minuteOfDay: 23 * 60))
+    @Test("The 4h candle of Sunday 8 PM ends with the weekend at 9 PM; Dec 28 stands at the one that begins there")
+    func candleOfTheWeekendsEnd() throws {
+        func bar(_ day: Int, _ hour: Double) -> Bar {
+            Self.bar(at: Self.day(2026, 12, day).easternDate(minuteOfDay: Int(hour * 60)), interval: .hour4)
+        }
+        let bars = [bar(24, 4), bar(24, 8), bar(24, 9.5), bar(24, 13), bar(27, 12), bar(27, 16), bar(27, 20), bar(27, 21), bar(28, 0), bar(28, 4)]
+        let end = ChartGeometry.candleEnd(of: bars, at: 6, interval: .hour4, extendedHours: true, schedule: Self.ibkr)
+        #expect(EasternWallTime(date: end) == EasternWallTime(calendarDate: Self.day(2026, 12, 27), minuteOfDay: 21 * 60))
 
         let frame = Self.makeFrame(bars, interval: .hour4, width: 1_200, today: Self.day(2026, 12, 28))
         let monSep = try #require(frame.separators.first { $0.label == "Dec 28" }, "Expected Dec 28 separator, got \(frame.separators)")
-        #expect(abs(monSep.x - (frame.x(forBarAt: sun11pmIdx) - frame.step / 2.0)) < 0.2, "Dec 28 must stand at Sun 11 PM candle, not Sun 7 PM")
+        #expect(abs(monSep.x - (frame.x(forBarAt: 7) - frame.step / 2.0)) < 0.2, "Dec 28 must stand at the candle of Sunday 9 PM")
     }
 
     @Test("When nobody traded at Sunday 9 PM, Monday Dec 28 stands at the first candle after the weekend")
@@ -572,25 +561,15 @@ struct WeekendDatesA196Tests {
         #expect(ChartDayBlock.of(wallTime: satWall, schedule: noEarly) == .tradeDate(Self.day(2026, 12, 28)))
         #expect(ChartDayBlock.of(wallTime: satWall, schedule: .usIndices) == .tradeDate(Self.day(2026, 12, 28)))
 
-        // Verify exact intervals that span Sunday 9:00 PM on UTC grid (2h in EDT; 3h, 4h, 8h in both EST and EDT).
-        // EDT Sunday: Jul 11, 2027 8:00 PM EDT (00:00 UTC) -> 2h/3h/4h/8h all start in .weekend and end after 9:00 PM EDT!
-        let edtSun8pm = Self.day(2027, 7, 11).easternDate(hour: 20, minute: 0)
-        for iv in [BarInterval.hour2, .hour3, .hour4, .hour8] {
-            let b = Self.bar(at: edtSun8pm, interval: iv)
-            let end = ChartGeometry.candleEnd(of: [b], at: 0, interval: iv, extendedHours: true, schedule: Self.ibkr)
-            #expect(end > Self.day(2027, 7, 11).easternDate(hour: 21, minute: 0), "\(iv) in EDT should span Sunday 9 PM")
-            #expect(ChartDayBlock.of(b, schedule: Self.ibkr).isWeekend, "\(iv) starting Sun 8 PM EDT belongs to weekend block")
+        // No candle runs over Sunday 9:00 PM, in summer and in winter; the last one of the weekend belongs to it.
+        for sunday in [Self.day(2027, 7, 11), Self.day(2026, 12, 27)] {
+            for interval in [BarInterval.hour1, .hour2, .hour3, .hour4, .hour8] {
+                let last = Self.bar(at: sunday.easternDate(hour: 20, minute: 0), interval: interval)
+                let end = ChartGeometry.candleEnd(of: [last], at: 0, interval: interval, extendedHours: true, schedule: Self.ibkr)
+                #expect(end == sunday.easternDate(hour: 21, minute: 0), "\(interval) on \(sunday)")
+                #expect(ChartDayBlock.of(last, schedule: Self.ibkr).isWeekend, "\(interval) on \(sunday)")
+            }
         }
-        // EST Sunday: Dec 27, 2026 7:00 PM EST (00:00 UTC) -> 3h/4h/8h span 9:00 PM EST; 2h ends at 9:00 PM EST exact!
-        let estSun7pm = Self.day(2026, 12, 27).easternDate(hour: 19, minute: 0)
-        for iv in [BarInterval.hour3, .hour4, .hour8] {
-            let b = Self.bar(at: estSun7pm, interval: iv)
-            let end = ChartGeometry.candleEnd(of: [b], at: 0, interval: iv, extendedHours: true, schedule: Self.ibkr)
-            #expect(end > Self.day(2026, 12, 27).easternDate(hour: 21, minute: 0), "\(iv) in EST should span Sunday 9 PM")
-            #expect(ChartDayBlock.of(b, schedule: Self.ibkr).isWeekend)
-        }
-        let est2h = Self.bar(at: estSun7pm, interval: .hour2)
-        #expect(ChartGeometry.candleEnd(of: [est2h], at: 0, interval: .hour2, extendedHours: true, schedule: Self.ibkr) == Self.day(2026, 12, 27).easternDate(hour: 21, minute: 0))
     }
 
     @Test("Non-weekend ChartFrame is byte-for-byte equal regardless of schedule weekend flag when no weekend bars exist")

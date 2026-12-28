@@ -25,6 +25,8 @@ struct UsingWeekendDatesA196Tests {
 
     private static func seedWeekendBars(for symbol: String, interval: BarInterval, in store: KeelStore) {
         guard let contract = store.equityOrIndexContract(forSymbol: symbol) ?? CanonicalMarket.contract(for: symbol) else { return }
+        // An hour and more is made of half hours (A215): those are what the store holds.
+        let interval = interval.composition?.part ?? interval
         let satNoon = Self.day(2026, 12, 26).easternDate(hour: 12, minute: 0)
         var bars: [Bar] = []
         var cursor = Self.day(2026, 12, 18).easternDate(hour: 9, minute: 30)
@@ -38,11 +40,7 @@ struct UsingWeekendDatesA196Tests {
                     volume: 1_500, interval: interval, session: sess.rawValue
                 ))
                 idx += 1
-                if interval == .hour4 {
-                    cursor = Date(timeIntervalSince1970: (floor((cursor.timeIntervalSince1970 + 1e-6) / 14_400.0) + 1.0) * 14_400.0)
-                } else {
-                    cursor = cursor.addingTimeInterval(Double(interval.durationSeconds ?? 300))
-                }
+                cursor = cursor.addingTimeInterval(Double(interval.durationSeconds ?? 300))
             } else {
                 cursor = cursor.addingTimeInterval(3_600)
             }

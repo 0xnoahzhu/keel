@@ -62,7 +62,6 @@ struct A202Round2Tests {
         regularOnlyDays: Set<TradeDate> = []
     ) -> (expected: Int, found: Int, missing: Int, twice: Int, invented: Int) {
         let daySet = Set(days)
-        let stepSeconds = TimeInterval(interval.durationSeconds ?? 3_600)
         let expected = expectedMinutes(days: days, calendar: calendar, regularOnlyDays: regularOnlyDays)
         var counts: [Int: Int] = [:]
         var invented = 0
@@ -75,13 +74,9 @@ struct A202Round2Tests {
                 continue
             }
             let stepInt = interval.durationSeconds ?? 3_600
-            let alignedEnd: Date
-            if stepInt >= 3_600 {
-                let floored = floor(bar.timestamp.timeIntervalSince1970 / Double(stepInt)) * Double(stepInt)
-                alignedEnd = Date(timeIntervalSince1970: floored + Double(stepInt))
-            } else {
-                alignedEnd = bar.timestamp.addingTimeInterval(stepSeconds)
-            }
+            // The first one of a session that begins at a quarter past is short.
+            let floored = floor(bar.timestamp.timeIntervalSince1970 / Double(stepInt)) * Double(stepInt)
+            let alignedEnd = Date(timeIntervalSince1970: floored + Double(stepInt))
             let barEnd = min(alignedEnd, owningSpan.end)
             let startMin = Int(floor(bar.timestamp.timeIntervalSince1970 / 60.0))
             let endMin = Int(ceil(barEnd.timeIntervalSince1970 / 60.0))
@@ -184,9 +179,9 @@ struct A202Round2Tests {
         return hub.bars(key).value ?? []
     }
 
-    // MARK: - Point 1, Test 1: 30 regular-only VIX days (1h & 5m) on disk -> scroll all 30 -> restart -> exact question counts
+    // MARK: - Point 1, Test 1: 30 regular-only VIX days (30m & 5m) on disk -> scroll all 30 -> restart -> exact question counts
 
-    @Test("Round 2.1 #1: Disk with 30 regular-only VIX days (1h & 5m) loads nights on scroll, then restart uses disk with exact question counts")
+    @Test("Round 2.1 #1: Disk with 30 regular-only VIX days (30m & 5m) loads nights on scroll, then restart uses disk with exact question counts")
     @MainActor
     func vix30RegularOnlyDaysScrollAndRestart() async throws {
         let scenario = Self.vixScenario()
@@ -198,11 +193,11 @@ struct A202Round2Tests {
         let folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a202-r2-t1")
         defer { try? FileManager.default.removeItem(at: folder) }
 
-        // Seed disk with 30 finished regular-only days for VIX 1h and 5m (as pre-A202 Keel wrote under extended=true).
+        // Seed disk with 30 finished regular-only days for VIX 30m and 5m (as pre-A202 Keel wrote under extended=true).
         do {
             let disk = try DiskStore(rootDirectory: folder)
             let seedStore = CandleStore(diskStore: disk, source: .ibkr, clock: TestClock(now: scenario.moment))
-            for interval in [BarInterval.hour1, .minute5] {
+            for interval in [BarInterval.minute30, .minute5] {
                 let seedDays = try Self.makeWireCandleDays(
                     symbol: "VIX", interval: interval, days: thirtyDays, wholeWithNights: [], scenario: scenario
                 )
@@ -212,7 +207,7 @@ struct A202Round2Tests {
             await seedStore.close()
         }
 
-        // Session 1: Open 1h and 5m and scroll left through all 30 days.
+        // Session 1: Open 30m and 5m and scroll left through all 30 days.
         do {
             let rig = try await BrokerRig.connected(scenario)
             let disk = try DiskStore(rootDirectory: folder, clock: rig.clock)
@@ -220,7 +215,7 @@ struct A202Round2Tests {
             let hub = MarketHub(broker: rig.broker, clock: rig.clock, diskStore: disk, configuration: .ofTheApp, candles: candles)
             await hub.start()
 
-            for (interval, openCount, scrollStep) in [(BarInterval.hour1, 120, 120), (.minute5, 600, 600)] {
+            for (interval, openCount, scrollStep) in [(BarInterval.minute30, 240, 240), (.minute5, 600, 600)] {
                 let key = MarketBarSeriesKey(contract: Self.vix, interval: interval, extendedHours: true, isLive: true)
                 hub.setNeeds([.bars(key, count: openCount)], for: .tradeChart)
                 await hub.settled()
@@ -252,7 +247,7 @@ struct A202Round2Tests {
                 }.count
             }
 
-            for (interval, openCount, scrollStep) in [(BarInterval.hour1, 120, 120), (.minute5, 600, 600)] {
+            for (interval, openCount, scrollStep) in [(BarInterval.minute30, 240, 240), (.minute5, 600, 600)] {
                 let key = MarketBarSeriesKey(contract: Self.vix, interval: interval, extendedHours: true, isLive: true)
                 let beforeOpen = await vixBarQuestions()
                 hub.setNeeds([.bars(key, count: openCount)], for: .tradeChart)
@@ -297,7 +292,7 @@ struct A202Round2Tests {
         do {
             let disk = try DiskStore(rootDirectory: folder)
             let seedStore = CandleStore(diskStore: disk, source: .ibkr, clock: TestClock(now: scenario.moment))
-            for interval in [BarInterval.hour1, .minute5] {
+            for interval in [BarInterval.minute30, .minute5] {
                 let seedDays = try Self.makeWireCandleDays(
                     symbol: "VIX", interval: interval, days: thirtyDays, wholeWithNights: newestFive, scenario: scenario
                 )
@@ -315,7 +310,7 @@ struct A202Round2Tests {
             let hub = MarketHub(broker: rig.broker, clock: rig.clock, diskStore: disk, configuration: .ofTheApp, candles: candles)
             await hub.start()
 
-            for (interval, openCount, scrollStep) in [(BarInterval.hour1, 120, 120), (.minute5, 600, 600)] {
+            for (interval, openCount, scrollStep) in [(BarInterval.minute30, 240, 240), (.minute5, 600, 600)] {
                 let key = MarketBarSeriesKey(contract: Self.vix, interval: interval, extendedHours: true, isLive: true)
                 hub.setNeeds([.bars(key, count: openCount)], for: .tradeChart)
                 await hub.settled()
@@ -346,7 +341,7 @@ struct A202Round2Tests {
                 }.count
             }
 
-            for (interval, openCount, scrollStep) in [(BarInterval.hour1, 120, 120), (.minute5, 600, 600)] {
+            for (interval, openCount, scrollStep) in [(BarInterval.minute30, 240, 240), (.minute5, 600, 600)] {
                 let key = MarketBarSeriesKey(contract: Self.vix, interval: interval, extendedHours: true, isLive: true)
                 let beforeOpen = await vixBarQuestions()
                 hub.setNeeds([.bars(key, count: openCount)], for: .tradeChart)
@@ -384,7 +379,7 @@ struct A202Round2Tests {
         do {
             let disk = try DiskStore(rootDirectory: folder)
             let seedStore = CandleStore(diskStore: disk, source: .ibkr, clock: TestClock(now: scenario.moment))
-            for interval in [BarInterval.hour1, .minute5] {
+            for interval in [BarInterval.minute30, .minute5] {
                 let seedDays = try Self.makeWireCandleDays(
                     symbol: "SPX", interval: interval, days: thirtyDays, wholeWithNights: [], scenario: scenario
                 )
@@ -413,36 +408,36 @@ struct A202Round2Tests {
             }.count
         }
 
-        // Open SPX 1h -> 1 question proves SPX regular-hours-only today.
-        let key1h = MarketBarSeriesKey(contract: Self.spx, interval: .hour1, extendedHours: true, isLive: true)
-        let before1h = await spxBarQuestions()
-        hub.setNeeds([.bars(key1h, count: 60)], for: .tradeChart)
+        // Open SPX 30m -> 1 question proves SPX regular-hours-only today.
+        let key30m = MarketBarSeriesKey(contract: Self.spx, interval: .minute30, extendedHours: true, isLive: true)
+        let before30m = await spxBarQuestions()
+        hub.setNeeds([.bars(key30m, count: 120)], for: .tradeChart)
         await hub.settled()
-        let after1hOpen = await spxBarQuestions()
-        #expect(after1hOpen - before1h == 1)
+        let after30mOpen = await spxBarQuestions()
+        #expect(after30mOpen - before30m == 1)
         #expect(hub.isProvenRegularHoursOnly(Self.spx))
 
-        // Scrolling across the remaining kept 1h days (within the 30 days on disk) asks 0 broker questions.
+        // Scrolling across the remaining kept 30m days (within the 30 days on disk) asks 0 broker questions.
         for _ in 0..<20 {
-            let current = hub.bars(key1h).value ?? []
+            let current = hub.bars(key30m).value ?? []
             guard let first = current.first else { break }
             let remainingKept = thirtyDays.filter { $0 < TradeDate(easternCalendarDateOf: first.timestamp) }.count
             guard remainingKept > 0 else { break }
-            let step = max(1, min(42, remainingKept * 6))
-            hub.loadOlder(key1h, count: step)
+            let step = max(1, min(84, remainingKept * 12))
+            hub.loadOlder(key30m, count: step)
             await hub.settled()
         }
-        let scrolled1h = hub.bars(key1h).value ?? []
-        let after1hScroll = await spxBarQuestions()
-        #expect(after1hScroll - after1hOpen == 0, "Proven regular-only SPX must use kept 1h days with 0 scroll questions")
-        #expect(scrolled1h.first.map { TradeDate(easternCalendarDateOf: $0.timestamp) } == oldestDay)
+        let scrolled30m = hub.bars(key30m).value ?? []
+        let after30mScroll = await spxBarQuestions()
+        #expect(after30mScroll - after30mOpen == 0, "Proven regular-only SPX must use kept 30m days with 0 scroll questions")
+        #expect(scrolled30m.first.map { TradeDate(easternCalendarDateOf: $0.timestamp) } == oldestDay)
 
         // Opening SPX 5m uses reach (1 question) and scrolling across the 30 kept days asks 0 questions.
         let key5m = MarketBarSeriesKey(contract: Self.spx, interval: .minute5, extendedHours: true, isLive: true)
         hub.setNeeds([.bars(key5m, count: 400)], for: .tradeChart)
         await hub.settled()
         let after5mOpen = await spxBarQuestions()
-        #expect(after5mOpen - after1hScroll == 1)
+        #expect(after5mOpen - after30mScroll == 1)
 
         for _ in 0..<20 {
             let current = hub.bars(key5m).value ?? []
@@ -460,7 +455,7 @@ struct A202Round2Tests {
 
         // Replay of a past SPX day 3 weeks back asks 0 broker questions.
         let pastDay = thirtyDays[14]
-        let replayKey = MarketBarSeriesKey(contract: Self.spx, interval: .hour1, extendedHours: true, isLive: false, tradeDate: pastDay)
+        let replayKey = MarketBarSeriesKey(contract: Self.spx, interval: .minute30, extendedHours: true, isLive: false, tradeDate: pastDay)
         hub.setNeeds([.bars(replayKey, count: 30)], for: .replay)
         await hub.settled()
         let afterReplay = await spxBarQuestions()
@@ -488,7 +483,7 @@ struct A202Round2Tests {
         let allDaysWithToday = thirtyDays + [dec22]
         let wholeNightSet = Set(allDaysWithToday).subtracting(noNightDays)
         let brokerCandleDays = try Self.makeWireCandleDays(
-            symbol: "VIX", interval: .hour1, days: allDaysWithToday, wholeWithNights: wholeNightSet, scenario: scenario
+            symbol: "VIX", interval: .minute30, days: allDaysWithToday, wholeWithNights: wholeNightSet, scenario: scenario
         )
         let brokerBars = brokerCandleDays.flatMap(\.bars).filter { $0.timestamp <= scenario.moment }
 
@@ -500,12 +495,12 @@ struct A202Round2Tests {
         let disk = try DiskStore(rootDirectory: folder, clock: clock)
         let candles = CandleStore(diskStore: disk, source: .ibkr, clock: clock)
         let seedDays = try Self.makeWireCandleDays(
-            symbol: "VIX", interval: .hour1, days: thirtyDays, wholeWithNights: [], scenario: scenario
+            symbol: "VIX", interval: .minute30, days: thirtyDays, wholeWithNights: [], scenario: scenario
         )
-        try await candles.keep(seedDays, of: CandleSeriesID(contract: Self.vix, interval: .hour1, extendedHours: true))
+        try await candles.keep(seedDays, of: CandleSeriesID(contract: Self.vix, interval: .minute30, extendedHours: true))
 
         let broker = OtherMarketBroker(clock: clock)
-        await broker.setHistory(brokerBars, for: "VIX", interval: .hour1)
+        await broker.setHistory(brokerBars, for: "VIX", interval: .minute30)
         try await broker.connect()
         let hub = MarketHub(broker: broker, clock: clock, diskStore: disk, candles: candles)
         await hub.start()
@@ -517,38 +512,38 @@ struct A202Round2Tests {
             }
         }
 
-        // First pass: open live VIX 1h and scroll back past Dec 10 and Nov 27 to oldestDay.
-        let liveKey = MarketBarSeriesKey(contract: Self.vix, interval: .hour1, extendedHours: true, isLive: true)
-        hub.setNeeds([.bars(liveKey, count: 60)], for: .tradeChart)
+        // First pass: open live VIX 30m and scroll back past Dec 10 and Nov 27 to oldestDay.
+        let liveKey = MarketBarSeriesKey(contract: Self.vix, interval: .minute30, extendedHours: true, isLive: true)
+        hub.setNeeds([.bars(liveKey, count: 120)], for: .tradeChart)
         await hub.settled()
-        let pass1 = try await Self.scrollBackTo(oldestDay, key: liveKey, hub: hub, stepCount: 60)
+        let pass1 = try await Self.scrollBackTo(oldestDay, key: liveKey, hub: hub, stepCount: 120)
         let cov1 = Self.verifyMinuteCoverage(
-            bars: pass1, days: thirtyDays, interval: .hour1, calendar: scenario.calendar, regularOnlyDays: noNightDays
+            bars: pass1, days: thirtyDays, interval: .minute30, calendar: scenario.calendar, regularOnlyDays: noNightDays
         )
         #expect(cov1.missing == 0 && cov1.twice == 0 && cov1.invented == 0 && cov1.found == cov1.expected)
         let firstPassQuestions = await broker.takeBarQuestions()
         #expect(!firstPassQuestions.isEmpty)
 
-        // Second pass (same running session): open non-live Charts grid series for VIX 1h and scroll back across Dec 10 and Nov 27.
+        // Second pass (same running session): open non-live Charts grid series for VIX 30m and scroll back across Dec 10 and Nov 27.
         // Because Dec 10 and Nov 27 were already answered by the broker in this session, scrolling past them must ask 0 questions.
         hub.setNeeds([], for: .tradeChart)
         await hub.settled()
-        let gridKey = MarketBarSeriesKey(contract: Self.vix, interval: .hour1, extendedHours: true, isLive: false)
-        hub.setNeeds([.bars(gridKey, count: 60)], for: .chartsGrid)
+        let gridKey = MarketBarSeriesKey(contract: Self.vix, interval: .minute30, extendedHours: true, isLive: false)
+        hub.setNeeds([.bars(gridKey, count: 120)], for: .chartsGrid)
         await hub.settled()
         _ = await broker.takeBarQuestions() // ignore initial open/reach if any
 
-        let pass2 = try await Self.scrollBackTo(oldestDay, key: gridKey, hub: hub, stepCount: 60)
+        let pass2 = try await Self.scrollBackTo(oldestDay, key: gridKey, hub: hub, stepCount: 120)
         let scrollQuestionsPass2 = await broker.takeBarQuestions()
         #expect(scrollQuestionsPass2.isEmpty, "Nov 27 and Dec 10 must not be re-asked on scroll, got \(scrollQuestionsPass2)")
         let cov2 = Self.verifyMinuteCoverage(
-            bars: pass2, days: thirtyDays, interval: .hour1, calendar: scenario.calendar, regularOnlyDays: noNightDays
+            bars: pass2, days: thirtyDays, interval: .minute30, calendar: scenario.calendar, regularOnlyDays: noNightDays
         )
         #expect(cov2.missing == 0 && cov2.twice == 0 && cov2.invented == 0 && cov2.found == cov2.expected)
 
         // Third pass: replay Nov 27 and Dec 10 directly -> 0 broker questions (remembered as asked in this session).
         for day in [dec10, nov27] {
-            let replayKey = MarketBarSeriesKey(contract: Self.vix, interval: .hour1, extendedHours: true, isLive: false, tradeDate: day)
+            let replayKey = MarketBarSeriesKey(contract: Self.vix, interval: .minute30, extendedHours: true, isLive: false, tradeDate: day)
             hub.setNeeds([.bars(replayKey, count: 20)], for: .replay)
             await hub.settled()
             let replayQuestions = await broker.takeBarQuestions()
@@ -577,20 +572,20 @@ struct A202Round2Tests {
             let disk = try DiskStore(rootDirectory: folder, clock: rig.clock)
             let candles = CandleStore(diskStore: disk, source: .ibkr, clock: rig.clock)
             let seedDays = try Self.makeWireCandleDays(
-                symbol: "VIX", interval: .hour1, days: thirtyDays, wholeWithNights: newestFive, scenario: scenario
+                symbol: "VIX", interval: .minute30, days: thirtyDays, wholeWithNights: newestFive, scenario: scenario
             )
-            try await candles.keep(seedDays, of: CandleSeriesID(contract: Self.vix, interval: .hour1, extendedHours: true))
+            try await candles.keep(seedDays, of: CandleSeriesID(contract: Self.vix, interval: .minute30, extendedHours: true))
 
             let hub = MarketHub(broker: rig.broker, clock: rig.clock, diskStore: disk, configuration: .ofTheApp, candles: candles)
             await hub.start()
 
-            let replayKey = MarketBarSeriesKey(contract: Self.vix, interval: .hour1, extendedHours: true, isLive: false, tradeDate: threeWeeksBack)
-            hub.setNeeds([.bars(replayKey, count: 90)], for: .replay)
+            let replayKey = MarketBarSeriesKey(contract: Self.vix, interval: .minute30, extendedHours: true, isLive: false, tradeDate: threeWeeksBack)
+            hub.setNeeds([.bars(replayKey, count: 180)], for: .replay)
             await hub.settled()
 
             let replayBars = hub.bars(replayKey).value ?? []
-            let replayDays = Array(thirtyDays[10...14]) // 5 days ending at threeWeeksBack (~75 hourly bars)
-            let cov = Self.verifyMinuteCoverage(bars: replayBars, days: replayDays, interval: .hour1, calendar: scenario.calendar)
+            let replayDays = Array(thirtyDays[10...14]) // 5 days ending at threeWeeksBack (~150 bars of half an hour)
+            let cov = Self.verifyMinuteCoverage(bars: replayBars, days: replayDays, interval: .minute30, calendar: scenario.calendar)
             #expect(cov.missing == 0, "Replay 3 weeks back missing \(cov.missing) of \(cov.expected) minutes")
             #expect(cov.twice == 0 && cov.invented == 0 && cov.found == cov.expected)
 
@@ -608,29 +603,29 @@ struct A202Round2Tests {
             let disk = try DiskStore(rootDirectory: folder, clock: rig.clock)
             let candles = CandleStore(diskStore: disk, source: .ibkr, clock: rig.clock)
             let seedDays = try Self.makeWireCandleDays(
-                symbol: "VIX", interval: .hour1, days: thirtyDays, wholeWithNights: newestFive, scenario: scenario
+                symbol: "VIX", interval: .minute30, days: thirtyDays, wholeWithNights: newestFive, scenario: scenario
             )
-            try await candles.keep(seedDays, of: CandleSeriesID(contract: Self.vix, interval: .hour1, extendedHours: true))
+            try await candles.keep(seedDays, of: CandleSeriesID(contract: Self.vix, interval: .minute30, extendedHours: true))
 
             let hub = MarketHub(broker: rig.broker, clock: rig.clock, diskStore: disk, configuration: .ofTheApp, candles: candles)
             await hub.start()
 
-            // Charts grid wants 150 hourly bars (~10 days, spanning newest 5 whole + older 5 regular-only on disk).
-            let gridKey = MarketBarSeriesKey(contract: Self.vix, interval: .hour1, extendedHours: true, isLive: false)
-            hub.setNeeds([.bars(gridKey, count: 150)], for: .chartsGrid)
+            // Charts grid wants 300 bars of half an hour (~10 days, spanning newest 5 whole + older 5 regular-only on disk).
+            let gridKey = MarketBarSeriesKey(contract: Self.vix, interval: .minute30, extendedHours: true, isLive: false)
+            hub.setNeeds([.bars(gridKey, count: 300)], for: .chartsGrid)
             await hub.settled()
 
             let gridBars = hub.bars(gridKey).value ?? []
             let lastNineFinished = Array(thirtyDays.suffix(9))
-            let gridCov = Self.verifyMinuteCoverage(bars: gridBars, days: lastNineFinished, interval: .hour1, calendar: scenario.calendar)
+            let gridCov = Self.verifyMinuteCoverage(bars: gridBars, days: lastNineFinished, interval: .minute30, calendar: scenario.calendar)
             #expect(gridCov.missing == 0, "Charts grid on mixed disk missing \(gridCov.missing) of \(gridCov.expected) minutes")
             #expect(gridCov.twice == 0 && gridCov.invented == 0 && gridCov.found == gridCov.expected)
 
             // bars(ofDays: 14) reaches even further into the older regular-only days (days 6..13 back).
-            let ofDaysKey = MarketBarSeriesKey(contract: Self.vix, interval: .hour1, extendedHours: true, isLive: false)
+            let ofDaysKey = MarketBarSeriesKey(contract: Self.vix, interval: .minute30, extendedHours: true, isLive: false)
             let daysBars = try #require(try await hub.bars(ofDays: 14, ofDaysKey))
             let lastThirteenFinished = Array(thirtyDays.suffix(13))
-            let daysCov = Self.verifyMinuteCoverage(bars: daysBars, days: lastThirteenFinished, interval: .hour1, calendar: scenario.calendar)
+            let daysCov = Self.verifyMinuteCoverage(bars: daysBars, days: lastThirteenFinished, interval: .minute30, calendar: scenario.calendar)
             #expect(daysCov.missing == 0, "bars(ofDays:) on mixed disk missing \(daysCov.missing) of \(daysCov.expected) minutes")
             #expect(daysCov.twice == 0 && daysCov.invented == 0 && daysCov.found == daysCov.expected)
 
@@ -648,7 +643,7 @@ struct A202Round2Tests {
         let scenario = Self.vixScenario()
         let dec21 = TradeDate(year: 2026, month: 12, day: 21)
         let thirtyDays = scenario.calendar.tradingDays(30, upTo: dec21)
-        let seriesId = CandleSeriesID(contract: Self.vix, interval: .hour1, extendedHours: true)
+        let seriesId = CandleSeriesID(contract: Self.vix, interval: .minute30, extendedHours: true)
 
         let folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a202-r2-t6")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -657,7 +652,7 @@ struct A202Round2Tests {
         let disk = try DiskStore(rootDirectory: folder, clock: clock)
         let candles = CandleStore(diskStore: disk, source: .ibkr, clock: clock)
         let seedDays = try Self.makeWireCandleDays(
-            symbol: "VIX", interval: .hour1, days: thirtyDays, wholeWithNights: [], scenario: scenario
+            symbol: "VIX", interval: .minute30, days: thirtyDays, wholeWithNights: [], scenario: scenario
         )
         try await candles.keep(seedDays, of: seriesId)
 
@@ -665,13 +660,13 @@ struct A202Round2Tests {
         let hub = MarketHub(broker: broker, clock: clock, diskStore: disk, candles: candles)
         await hub.start()
 
-        let key = MarketBarSeriesKey(contract: Self.vix, interval: .hour1, extendedHours: true, isLive: true)
-        hub.setNeeds([.bars(key, count: 120)], for: .tradeChart)
+        let key = MarketBarSeriesKey(contract: Self.vix, interval: .minute30, extendedHours: true, isLive: true)
+        hub.setNeeds([.bars(key, count: 240)], for: .tradeChart)
         await hub.settled()
 
         // 1. Offline: kept candles are on show, and all 30 days remain intact on disk.
         let shownOffline = hub.keptBars(key)
-        #expect(shownOffline.count >= 120, "Offline kept candles must be on show, got \(shownOffline.count)")
+        #expect(shownOffline.count >= 240, "Offline kept candles must be on show, got \(shownOffline.count)")
         #expect(hub.bars(key) == .waiting)
         let diskAfterOffline = try await candles.days(seriesId, count: 10_000)
         #expect(diskAfterOffline.count == 30, "Nothing may be lost on disk offline, got \(diskAfterOffline.count) days")
@@ -680,19 +675,19 @@ struct A202Round2Tests {
         await broker.setRefusal(.gatewayError(code: 162, message: "Historical Market Data Service error message:No market data permissions for CBOE"), for: .bars)
         try await broker.connect()
         await hub.settled()
-        #expect(hub.keptBars(key).count >= 120, "Refused extended-hours index request must keep kept candles on show")
+        #expect(hub.keptBars(key).count >= 240, "Refused extended-hours index request must keep kept candles on show")
         let diskAfterRefusal = try await candles.days(seriesId, count: 10_000)
         #expect(diskAfterRefusal.count == 30)
 
         // 3. Connected, broker returns empty [] -> kept candles stay on show, nothing deleted on disk.
         await broker.setRefusal(nil, for: .bars)
-        await broker.setBars([], for: "VIX", interval: .hour1)
+        await broker.setBars([], for: "VIX", interval: .minute30)
         hub.setNeeds([], for: .tradeChart)
         await hub.settled()
-        hub.setNeeds([.bars(key, count: 120)], for: .tradeChart)
+        hub.setNeeds([.bars(key, count: 240)], for: .tradeChart)
         await hub.settled()
         let shownEmpty = hub.bars(key).value ?? hub.keptBars(key)
-        #expect(shownEmpty.count >= 120, "Empty broker answer must keep kept candles on show, got \(shownEmpty.count)")
+        #expect(shownEmpty.count >= 240, "Empty broker answer must keep kept candles on show, got \(shownEmpty.count)")
         let diskAfterEmpty = try await candles.days(seriesId, count: 10_000)
         #expect(diskAfterEmpty.count == 30)
 
@@ -805,7 +800,7 @@ struct A202Round2Tests {
         store.setReplayBarVisible(true, showsTrack: true)
         try await waitUntil("AAPL pastSessions & bars settled") {
             guard let aapl = store.chartContract(forSymbol: "AAPL") else { return false }
-            let key = MarketBarSeriesKey(contract: aapl, interval: .hour1, extendedHours: true, isLive: true)
+            let key = MarketBarSeriesKey(contract: aapl, interval: .minute30, extendedHours: true, isLive: true)
             return store.market.pastSessions(aapl).isReady && store.market.bars(key).isReady
         }
         let liveAAPL = liveSignature(store)

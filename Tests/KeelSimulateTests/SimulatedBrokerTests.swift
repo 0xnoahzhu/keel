@@ -2347,7 +2347,7 @@ struct SimulatedBrokerTests {
         // Fill all 100 shared market-data lines with `keepUpToDate: true` live-bar streams (25 contracts x 4 intervals):
         let barContracts = CanonicalMarket.dataKitStockAndETFSymbols.prefix(25).compactMap { CanonicalMarket.contract(for: $0) }
         #expect(barContracts.count == 25)
-        for interval in [BarInterval.minute1, .minute5, .minute15, .hour1] {
+        for interval in [BarInterval.minute1, .minute5, .minute15, .minute30] {
             for c in barContracts {
                 _ = try await broker.bars(contract: c, interval: interval, query: .latest(count: 5), extendedHours: false, keepUpToDate: true)
             }
@@ -2368,7 +2368,7 @@ struct SimulatedBrokerTests {
         let tickEvents = await tap.snapshot()
         #expect(tickEvents.contains { if case .quoteUpdated(let cid, _) = $0 { return cid == amd.id } else { return false } })
         #expect(!tickEvents.contains { if case .liveBarUpdated(let c, let iv, _, _) = $0 { return c.id == nvda.id && iv == .minute1 } else { return false } })
-        #expect(tickEvents.contains { if case .liveBarUpdated(let c, let iv, _, _) = $0 { return c.id == msft.id && iv == .hour1 } else { return false } })
+        #expect(tickEvents.contains { if case .liveBarUpdated(let c, let iv, _, _) = $0 { return c.id == msft.id && iv == .minute30 } else { return false } })
 
         // Pause market data via competing live/mobile session (`10197`):
         await tap.clear()

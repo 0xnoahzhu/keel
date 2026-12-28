@@ -46,13 +46,20 @@ extension MissedAlertScanner {
         let kind = rule.condition.kind
         guard !readsBars(of: kind), kind != .reminderAtTime, !AlertEvaluator.onlyGrows(kind) else { return false }
         // An indicator is judged at the end of a candle: the last one is there after the stretch.
-        if [.rsi, .macd, .bollinger, .kdj].contains(kind), rule.condition.indicatorTiming != .live,
-           end.timeIntervalSince(start) < Double(rule.condition.indicatorBarInterval.durationSeconds ?? 300) { return false }
         let schedule = schedule(of: rule)
+        if [.rsi, .macd, .bollinger, .kdj].contains(kind), rule.condition.indicatorTiming != .live,
+           endsOneCandleAtMost(rule.condition.indicatorBarInterval, from: start, to: end, schedule: schedule) { return false }
         func isWatched(_ moment: Date) -> Bool {
             rule.hours.covers(schedule.session(at: moment), subject: rule.subject, conditionKind: kind, schedule: schedule)
         }
         return isWatched(end) || stride(from: start, to: min(end, start.addingTimeInterval(7 * 86_400)), by: 1_800).contains(where: isWatched)
+    }
+
+    /// The last candle of a session can be short: a stretch of less than an hour may hold the ends of two (`SessionCandles`).
+    private static func endsOneCandleAtMost(_ interval: BarInterval, from start: Date, to end: Date, schedule: SessionSchedule) -> Bool {
+        guard end.timeIntervalSince(start) < Double(interval.durationSeconds ?? 300) else { return false }
+        guard var candles = SessionCandles(interval, schedule: schedule), let first = candles.slot(at: start) else { return true }
+        return candles.slot(at: first.end).map { $0.end > end } ?? true
     }
 
     /// The headlines from `start` on that `rule` has not sounded for, as one crossing at the time of the first.

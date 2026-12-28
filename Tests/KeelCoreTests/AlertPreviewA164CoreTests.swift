@@ -754,16 +754,16 @@ struct AlertPreviewA164CoreTests {
             try await store.addOrReplaceAlertRule(r)
         }
 
-        // 1. RSI 1h opens at 1h and PeekMarketNeeds asks for .hour1 bars
+        // 1. RSI 1h opens at 1h and PeekMarketNeeds asks for the half hours of which its candles are made
         store.setSelection(.alert(id: rsi1h.id))
         store.openPeek()
         await store.settlePeek()
         #expect(store.peekPanelViewModel().alertPreview?.intervalId == "1h")
         let rsi1hNeeds = store.peekMarketNeeds()
         #expect(rsi1hNeeds.contains {
-            if case .bars(let key, _) = $0 { return key.contract.symbol == "NVDA" && key.interval == .hour1 }
+            if case .bars(let key, _) = $0 { return key.contract.symbol == "NVDA" && key.interval == .minute30 }
             return false
-        }, "PeekMarketNeeds must request 1h bars for RSI 1h alert")
+        }, "PeekMarketNeeds must request 30m bars for RSI 1h alert")
 
         // 2. User picks 15m in the menu for RSI 1h: holds for THIS alert, PeekMarketNeeds updates to .minute15
         store.selectPeekAlertChartInterval("15m")

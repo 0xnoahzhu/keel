@@ -177,7 +177,7 @@ struct A202PicturesTests {
                         && controller.tradePageViewController.chartCanvasView.model.bars.count >= 10
                 }
                 let apple = try #require(store.chartContract(forSymbol: "AAPL"))
-                let key = MarketBarSeriesKey(contract: apple, interval: .hour1, extendedHours: true, isLive: true)
+                let key = MarketBarSeriesKey(contract: apple, interval: .minute30, extendedHours: true, isLive: true)
                 let earliest = try #require(controller.tradePageViewController.chartCanvasView.model.bars.first?.timestamp)
                 store.market.seriesStore.recordOlderRefusal(
                     .gatewayError(code: 321, message: "Historical data query duration is invalid."),

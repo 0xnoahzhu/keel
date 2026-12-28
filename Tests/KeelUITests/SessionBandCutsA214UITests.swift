@@ -12,21 +12,21 @@ struct SessionBandCutsA214UITests {
         .weekend: "Weekend", .early: "Early", .overnight: "Overnight", .pre: "Pre-market", .regular: "Regular", .after: "After-hours",
     ]
 
-    /// Candles as IBKR sends them: the first of a day from 8:00 PM, the next ones on the hours of the length in universal time.
+    /// Candles of whole days, from 8:00 PM of the evening before to 8:00 PM, each session counted from its own beginning (A215).
     static func bars(_ interval: BarInterval, days: Int, last: TradeDate = TradeDate(year: 2026, month: 12, day: 11)) -> [Bar] {
-        let schedule = SessionSchedule.usEquities, step = Double(interval.durationSeconds ?? 3_600)
-        var bars: [Bar] = [], day = last.addingCalendarDays(1 - days)
+        let schedule = SessionSchedule.usEquities
+        var bars: [Bar] = [], day = last.addingCalendarDays(1 - days), candles = SessionCandles(interval, schedule: schedule)
         while day <= last {
             if schedule.isTradingDay(day), day.weekday != .monday {
                 var start = day.addingCalendarDays(-1).easternDate(minuteOfDay: 1_200)
                 let end = day.easternDate(minuteOfDay: 1_200)
-                while start < end {
+                while start < end, let slot = candles?.slot(at: start) {
                     let place = Double(bars.count), open = 186 + sin(place * 0.28) * 3.2, close = open + cos(place * 0.9) * 1.1
                     bars.append(Bar(
                         timestamp: start, open: open, high: max(open, close) + 0.7, low: min(open, close) - 0.6, close: close,
                         volume: 14_000 + (bars.count % 7) * 2_500, interval: interval, session: schedule.session(at: start).rawValue
                     ))
-                    start = Date(timeIntervalSince1970: (floor(start.timeIntervalSince1970 / step) + 1) * step)
+                    start = slot.end
                 }
             }
             day = day.addingCalendarDays(1)
@@ -49,7 +49,7 @@ struct SessionBandCutsA214UITests {
         let layout = ChartResolvedLayout.build(model: model(bars), style: style, size: size), frame = layout.frame
         let words = ChartOverlays.hourWords(model: model(bars), layout: layout)
         func start(_ place: Double) -> Double { frame.x(forBarAt: 0) + (place - 0.5) * frame.step }
-        for (name, place) in [("Overnight", 1 / 3.0), ("Pre-market", 2.25), ("After-hours", 5.25)] {
+        for (name, place) in [("Overnight", 0.25), ("Pre-market", 2.0), ("After-hours", 6.0)] {
             let word = try #require(words.first { $0.word.text == name }?.word, "\(name)")
             #expect(abs(Double(word.rect.minX) - 4 - start(place)) < 0.11, "\(name): \(word.rect.minX), \(start(place))")
         }
@@ -62,8 +62,8 @@ struct SessionBandCutsA214UITests {
         let plan = ChartOverlays.plan(model: model(bars), layout: layout)
         let seams = plan.stageSessionSeamXs.map { (Double($0) - frame.x(forBarAt: 0)) / frame.step + 0.5 }
         #expect(seams.count == 4, "\(seams)")
-        for (found, wanted) in zip(seams, [1 / 3.0, 2.25, 3.625, 5.25]) { #expect(abs(found - wanted) < 0.01, "\(seams)") }
-        #expect(plan.sessionHeaders.contains { $0.text == "Regular" && abs((Double($0.rect.minX) - 6 - frame.x(forBarAt: 0)) / frame.step + 0.5 - 3.625) < 0.01 })
+        for (found, wanted) in zip(seams, [0.25, 2, 4, 6]) { #expect(abs(found - wanted) < 0.01, "\(seams)") }
+        #expect(plan.sessionHeaders.contains { $0.text == "Regular" && abs((Double($0.rect.minX) - 6 - frame.x(forBarAt: 0)) / frame.step + 0.5 - 4) < 0.01 })
         // Every seam but the one between two shaded sessions is an edge of the shading.
         for band in frame.bands where band.session == .pre { #expect(abs(band.x + band.width - Double(plan.stageSessionSeamXs[2])) < 0.11) }
     }

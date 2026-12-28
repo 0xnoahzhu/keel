@@ -76,9 +76,9 @@ struct SeriesOfFinishedDaysTests {
         #expect(month.bars.map(\.close) == [103, 104])
     }
 
-    @Test("An hour candle past its end begins the next one; extended hours run uncut over 9:30 and 16:00 and end at 20:00")
+    @Test("An hour candle past its end begins the next one; with extended hours one begins at 9:30 and one at 16:00")
     func hourCandles() {
-        let start = Self.dec22.easternDate(hour: 14, minute: 0)
+        let start = Self.dec22.easternDate(hour: 14, minute: 30)
         let hours = Fixture([Self.bar(start, .hour1, close: 100)])
         hours.trade(101, at: start.addingTimeInterval(3_599))
         hours.trade(102, at: start.addingTimeInterval(3_700))
@@ -96,13 +96,13 @@ struct SeriesOfFinishedDaysTests {
         morning.trade(140, at: Self.dec22.easternDate(hour: 19, minute: 59))
         #expect(morning.bars == [early])
 
-        // With extended hours 1h candles begin on full hours: 9:00 runs uncut over 9:30, and 15:00 ends at 16:00.
+        // The hour before the opening bell ends with it, and the one before the closing bell too.
         let bell = Fixture([Self.bar(Self.dec22.easternDate(hour: 9, minute: 0), .hour1, close: 100)], extendedHours: true)
         bell.trade(115, at: Self.dec22.easternDate(hour: 9, minute: 45))
-        #expect(bell.bars.map(\.close) == [115])
-        #expect(bell.bars.last?.timestamp == Self.dec22.easternDate(hour: 9, minute: 0))
+        #expect(bell.bars.map(\.close) == [100, 115])
+        #expect(bell.bars.last?.timestamp == Self.dec22.easternDate(hour: 9, minute: 30))
 
-        let around = Fixture([Self.bar(Self.dec22.easternDate(hour: 15, minute: 0), .hour1, close: 100)], extendedHours: true)
+        let around = Fixture([Self.bar(Self.dec22.easternDate(hour: 15, minute: 30), .hour1, close: 100)], extendedHours: true)
         around.trade(110, at: Self.dec22.easternDate(hour: 16, minute: 5))
         #expect(around.bars.map(\.close) == [100, 110])
         #expect(around.bars.last?.timestamp == Self.dec22.easternDate(hour: 16, minute: 0))

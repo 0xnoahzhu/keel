@@ -841,36 +841,7 @@ internal enum PeekAlertKind {
                 return raw
             }
             if targetInterval == .hour1 {
-                var grouped: [Int: Bar] = [:]
-                var order: [Int] = []
-                for b in raw {
-                    let bucket = Int(floor(b.timestamp.timeIntervalSince1970 / 3600.0))
-                    if let cur = grouped[bucket] {
-                        grouped[bucket] = Bar(
-                            timestamp: cur.timestamp,
-                            open: cur.open,
-                            high: max(cur.high, b.high),
-                            low: min(cur.low, b.low),
-                            close: b.close,
-                            volume: cur.volume + b.volume,
-                            interval: .hour1,
-                            session: b.session
-                        )
-                    } else {
-                        order.append(bucket)
-                        grouped[bucket] = Bar(
-                            timestamp: b.timestamp,
-                            open: b.open,
-                            high: b.high,
-                            low: b.low,
-                            close: b.close,
-                            volume: b.volume,
-                            interval: .hour1,
-                            session: b.session
-                        )
-                    }
-                }
-                let hours = order.compactMap { grouped[$0] }
+                let hours = BarFolding.fold(raw, into: .hour1, schedule: alertContext.schedule)
                 return hours.isEmpty ? raw : hours
             }
             return raw

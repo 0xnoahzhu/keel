@@ -9,7 +9,7 @@ import Testing
 @testable import KeelSimulate
 @testable import KeelUI
 
-/// A214: every chart of the program with candles of an hour begins the regular session in the middle of the candle from 9:00 to 10:00.
+/// A214, A215: on every chart of the program with candles of an hour one begins at 9:30 and one at 4:00 PM, and the shading ends and begins there.
 @Suite("Using the app (A214): the shading is cut at 9:30 on every chart", .serialized, .timeLimit(.minutes(10)))
 @MainActor
 struct UsingSessionCutsA214Tests {
@@ -71,7 +71,7 @@ struct UsingSessionCutsA214Tests {
         }
     }
 
-    @Test("One hour candles: pre-market ends in the middle of the one from 9:00, after-hours begins at 4:00 PM", arguments: Place.allCases)
+    @Test("One hour candles: pre-market ends where the one of 9:30 begins, after-hours where the one of 4:00 PM does", arguments: Place.allCases)
     func cutAtTheOpen(place: Place) async throws {
         try await AppUser.opensKeel(width: 1440, height: 900, settings: KeelSettings(autoLockTimeout: .never), likeGateway: true) { user in
             user.marketMoves = false
@@ -82,16 +82,14 @@ struct UsingSessionCutsA214Tests {
             #expect(canvas.model.showsSessionBands, "\(place)")
             var cuts = 0, closes = 0
             for index in frame.fromIndex...frame.toIndex {
-                let wall = EasternWallTime(date: bars[index].timestamp), middle = frame.x(forBarAt: index), left = middle - frame.step / 2
+                let wall = EasternWallTime(date: bars[index].timestamp), left = frame.x(forBarAt: index) - frame.step / 2
                 guard left > frame.plot.minX + 1, left + frame.step < frame.plot.maxX - 1 else { continue }
-                // New Alert makes its hours itself, from half to half: there the candle from 3:30 PM is the one that is cut.
-                let (open, close) = place == .newAlert ? ((570, left), (930, middle)) : ((540, middle), (960, left))
-                if wall.minuteOfDay == open.0 {
+                if wall.minuteOfDay == 570 {
                     cuts += 1
-                    #expect(frame.bands.contains { $0.session == .pre && abs($0.x + $0.width - open.1) < 0.11 }, "\(place): \(wall) at \(middle), \(frame.bands)")
-                } else if wall.minuteOfDay == close.0 {
+                    #expect(frame.bands.contains { $0.session == .pre && abs($0.x + $0.width - left) < 0.11 }, "\(place): \(wall) at \(left), \(frame.bands)")
+                } else if wall.minuteOfDay == 960 {
                     closes += 1
-                    #expect(frame.bands.contains { $0.session == .after && abs($0.x - close.1) < 0.11 }, "\(place): \(wall) at \(left), \(frame.bands)")
+                    #expect(frame.bands.contains { $0.session == .after && abs($0.x - left) < 0.11 }, "\(place): \(wall) at \(left), \(frame.bands)")
                 }
             }
             #expect(cuts > 0 && closes > 0, "\(place): \(cuts) and \(closes) in \(frame.visibleCount) candles")

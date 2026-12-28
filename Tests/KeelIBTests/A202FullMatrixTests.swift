@@ -356,7 +356,8 @@ struct A202FullMatrixTests {
         contract: Contract,
         interval: BarInterval,
         query: BarQuery,
-        extendedHours: Bool
+        extendedHours: Bool,
+        schedule: SessionSchedule
     ) async throws -> [Bar] {
         let asked = interval.composition?.part ?? interval
         let raw = try await broker.bars(
@@ -366,7 +367,7 @@ struct A202FullMatrixTests {
             extendedHours: extendedHours,
             keepUpToDate: false
         )
-        return BarFolding.fold(raw, into: interval)
+        return BarFolding.fold(raw, into: interval, schedule: schedule)
     }
 
     private func makeScenario(situation: DaySituation, mode: HoursMode) -> WireScenario {
@@ -444,7 +445,8 @@ struct A202FullMatrixTests {
                             contract: spec.contract,
                             interval: interval,
                             query: query,
-                            extendedHours: mode.extendedHours
+                            extendedHours: mode.extendedHours,
+                            schedule: sched
                         )
                         let ctx = "\(spec.name) \(interval.rawValue) \(mode.rawValue) \(situation.rawValue)"
                         #expect(!bars.isEmpty, "Expected bars for \(ctx)")
@@ -561,13 +563,13 @@ struct A202FullMatrixTests {
                 let initBars = try await fetchFolded(
                     broker: rig.broker, contract: spec.contract, interval: iv,
                     query: isSec ? BarQuery(maxCount: 60) : BarQuery(durationTradingDays: 2),
-                    extendedHours: true
+                    extendedHours: true, schedule: sched
                 )
                 let earliest = try #require(initBars.first, "Initial bars empty for \(spec.name) \(iv.rawValue)")
                 let olderBars = try await fetchFolded(
                     broker: rig.broker, contract: spec.contract, interval: iv,
                     query: isSec ? BarQuery.ending(at: earliest.timestamp, count: 60) : BarQuery.ending(at: earliest.timestamp, durationTradingDays: 2),
-                    extendedHours: true
+                    extendedHours: true, schedule: sched
                 )
                 #expect(!olderBars.isEmpty, "Older page empty for \(spec.name) \(iv.rawValue)")
 
@@ -610,7 +612,7 @@ struct A202FullMatrixTests {
             #expect(liveBar.high >= price && liveBar.low <= price)
         }
 
-        // 3. Interval switching back and forth over MarketHub (1h -> 4h -> 15m -> 1h and 1M -> 1Q -> 1Y -> 1M) preserves exact candles!
+        // 3. Interval switching back and forth over MarketHub (30m -> 5m -> 15m -> 30m and 1M -> 1Q -> 1Y -> 1M) preserves exact candles!
         try await verifyIntervalSwitchingBackAndForth(nightRig)
     }
 
@@ -624,27 +626,27 @@ struct A202FullMatrixTests {
         defer { Task { @MainActor in await hub.stop() } }
 
         for spec in [Self.contracts[0], Self.contracts[2]] { // AAPL & VIX
-            let k1h = MarketBarSeriesKey(contract: spec.contract, interval: .hour1, extendedHours: true, isLive: true)
-            let k4h = MarketBarSeriesKey(contract: spec.contract, interval: .hour4, extendedHours: true, isLive: true)
+            let k30m = MarketBarSeriesKey(contract: spec.contract, interval: .minute30, extendedHours: true, isLive: true)
+            let k5m = MarketBarSeriesKey(contract: spec.contract, interval: .minute5, extendedHours: true, isLive: true)
             let k15m = MarketBarSeriesKey(contract: spec.contract, interval: .minute15, extendedHours: true, isLive: true)
 
-            hub.setNeeds([.bars(k1h, count: 40)], for: .tradeChart)
-            try await rig.until("\(spec.name) 1h ready") { hub.bars(k1h).isReady }
-            let first1h = try #require(hub.bars(k1h).value)
+            hub.setNeeds([.bars(k30m, count: 80)], for: .tradeChart)
+            try await rig.until("\(spec.name) 30m ready") { hub.bars(k30m).isReady }
+            let first30m = try #require(hub.bars(k30m).value)
 
-            hub.setNeeds([.bars(k4h, count: 20)], for: .tradeChart)
-            try await rig.until("\(spec.name) 4h ready") { hub.bars(k4h).isReady }
-            #expect(!(hub.bars(k4h).value ?? []).isEmpty)
+            hub.setNeeds([.bars(k5m, count: 200)], for: .tradeChart)
+            try await rig.until("\(spec.name) 5m ready") { hub.bars(k5m).isReady }
+            #expect(!(hub.bars(k5m).value ?? []).isEmpty)
 
             hub.setNeeds([.bars(k15m, count: 60)], for: .tradeChart)
             try await rig.until("\(spec.name) 15m ready") { hub.bars(k15m).isReady }
             #expect(!(hub.bars(k15m).value ?? []).isEmpty)
 
-            // Switch back to 1h — exact timestamps preserved with zero missing or duplicate bars!
-            hub.setNeeds([.bars(k1h, count: 40)], for: .tradeChart)
-            try await rig.until("\(spec.name) 1h back") { hub.bars(k1h).isReady }
-            let back1h = try #require(hub.bars(k1h).value)
-            #expect(back1h.map(\.timestamp) == first1h.map(\.timestamp), "Switching 1h -> 4h -> 15m -> 1h must keep exact bars for \(spec.name)")
+            // Switch back to 30m — exact timestamps preserved with zero missing or duplicate bars!
+            hub.setNeeds([.bars(k30m, count: 80)], for: .tradeChart)
+            try await rig.until("\(spec.name) 30m back") { hub.bars(k30m).isReady }
+            let back30m = try #require(hub.bars(k30m).value)
+            #expect(back30m.map(\.timestamp) == first30m.map(\.timestamp), "Switching 30m -> 5m -> 15m -> 30m must keep exact bars for \(spec.name)")
         }
     }
 }

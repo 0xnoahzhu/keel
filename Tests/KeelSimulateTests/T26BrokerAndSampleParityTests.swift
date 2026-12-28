@@ -309,7 +309,7 @@ struct T26BrokerAndSampleParityTests {
             }
         }
         for c in barContracts.prefix(24) {
-            _ = try await broker.bars(contract: c, interval: .hour1, query: .latest(count: 3), extendedHours: false, keepUpToDate: true)
+            _ = try await broker.bars(contract: c, interval: .minute30, query: .latest(count: 3), extendedHours: false, keepUpToDate: true)
         }
         #expect((await broker.gatewayInfo()).budget.liveBarStreamsUsed == 99)
 

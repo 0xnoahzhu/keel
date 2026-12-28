@@ -305,10 +305,16 @@ public enum BarInterval: String, Sendable, Hashable, Codable, CaseIterable {
     case quarter1 = "1Q"
     case year1 = "1Y"
 
-    /// IB has no bars of this length: Keel puts `count` bars of the size `part` together (`BarFolding`). No broker is asked for them.
+    /// Keel puts bars of this length together from `count` bars of the size `part` (`BarFolding`). No broker is asked for them: IB has none
+    /// of them, or, from an hour to eight, none that begin anew with a session (`SessionCandles`).
     public var composition: (part: BarInterval, count: Int)? {
         switch self {
         case .second45: return (.second15, 3)
+        case .hour1: return (.minute30, 2)
+        case .hour2: return (.minute30, 4)
+        case .hour3: return (.minute30, 6)
+        case .hour4: return (.minute30, 8)
+        case .hour8: return (.minute30, 16)
         case .quarter1: return (.month1, 3)
         case .year1: return (.month1, 12)
         default: return nil
