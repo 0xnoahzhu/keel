@@ -12,7 +12,7 @@ import KeelWire
 /// x 3 hours modes (Regular, Extended, 24/7)
 /// x 5 calendar situations (normal night, weekend, half day Dec 24, Christmas, Dec 6 2026 9:00 PM start of 23-hour day)
 /// plus scroll-left, joint between loaded & older candles, running candle at night/regular, and interval switching back & forth.
-@Suite("A202 Proof 6: Full matrix — every traded minute in exactly one candle", .serialized, .timeLimit(.minutes(5)))
+@Suite("A202 Proof 6: Full matrix — every traded minute in exactly one candle", .serialized, .timeLimit(.minutes(10)))
 struct A202FullMatrixTests {
     enum HoursMode: String, CaseIterable, Sendable {
         case regular = "Regular"

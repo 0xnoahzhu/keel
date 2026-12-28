@@ -91,9 +91,12 @@ struct CancelWithoutQuestionMockGatewayA171Tests {
             return point
         }
 
-        /// The order in the middle of the list, so that another one takes its place.
+        /// An order for which nothing is asked, above another one that takes its place. The list moves with the market, and the only stop of
+        /// the 600 NVDA stands above the others at times: about that one Keel asks, as it should.
         func nextOrder() throws -> String {
-            let own = drawn.filter { id in store.liveOpenOrders.first { $0.id == id }?.clientId == store.gatewayInfo?.clientId }
+            let own = drawn.filter { id in
+                store.liveOpenOrders.first { $0.id == id }.map { $0.clientId == store.gatewayInfo?.clientId && $0.orderType == "LMT" && $0.side == .buy } == true
+            }
             return try #require(own.first { $0 != drawn.last }, "\(drawn)")
         }
     }
@@ -175,7 +178,16 @@ struct CancelWithoutQuestionMockGatewayA171Tests {
     }
 
     private func expectsOne(_ number: Int, since before: [Int], _ id: String, _ words: String, _ app: App) async throws {
-        try await app.comes("\(words): the order is gone") { !app.drawn.contains(id) }
+        do { try await app.comes("\(words): the order is gone") { !app.drawn.contains(id) } } catch {
+            // Which half is missing: the request, or what became of its answer.
+            let order = app.store.liveOpenOrders.first { $0.id == id }
+            Issue.record("""
+            \(words): order \(number) is \(order.map { "\($0.side) \($0.contract.symbol) \($0.orderType), \($0.status)" } ?? "gone from the store"); requests \(await app.requests().dropFirst(before.count)); \
+            question \(app.store.overlays.confirmationAlert.map { "\($0)" } ?? "none"); resting \(app.store.isCancelAlertResting); \
+            connected \(app.store.connectionState.isConnected); notes \(app.store.toldNotices.suffix(3).map(\.title))
+            """)
+            throw error
+        }
         await app.lives(400)
         #expect(Array(await app.requests().dropFirst(before.count)) == [number], "\(words): the requests to cancel")
         #expect(app.store.overlays.confirmationAlert == nil, "\(words): no question")
