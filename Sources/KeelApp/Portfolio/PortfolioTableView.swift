@@ -3605,9 +3605,10 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         activeCanvasTableView.syncRowActionsOverlay()
     }
 
-    private var heightOfSelection: (tab: PortfolioTabId, row: Int, height: CGFloat)?
+    private var heightOfSelection: (tab: PortfolioTabId, row: Int, height: CGFloat, room: CGFloat)?
 
-    /// The selected row grows by its buttons, or beside the docked preview: one that was in sight stays there whole (A117).
+    /// The selected row grows by its buttons, or beside the docked preview, and the lines of the account above take room of the list when the
+    /// preview opens: a row that was in sight stays there whole (A117, A209).
     private func keepSelectionInSight() {
         let tab = portfolioViewModel.activeTab
         guard let table = activeScrollView.documentView as? NSTableView, table.selectedRow >= 0 else {
@@ -3615,9 +3616,12 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             return
         }
         let row = table.selectedRow, rect = table.rect(ofRow: row), seen = heightOfSelection
-        heightOfSelection = (tab, row, rect.height)
-        let changed = seen == nil || seen?.tab != tab || seen?.row != row || (seen?.height ?? 0) < rect.height
-        guard changed, table.visibleRect.intersects(rect) else { return }
+        let sight = table.visibleRect
+        heightOfSelection = (tab, row, rect.height, sight.height)
+        // Less room, and the row stood whole in the room of before: the one the person has scrolled halfway out stays as it is.
+        let lostRoom = seen.map { sight.height < $0.room && rect.minY >= sight.minY && rect.maxY <= sight.minY + $0.room } ?? false
+        let changed = seen == nil || seen?.tab != tab || seen?.row != row || (seen?.height ?? 0) < rect.height || lostRoom
+        guard changed, lostRoom || sight.intersects(rect) else { return }
         withProgrammaticScroll {
             table.scrollRowToVisible(row)
         }
