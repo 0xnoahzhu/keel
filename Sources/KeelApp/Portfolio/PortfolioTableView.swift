@@ -4229,8 +4229,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         rowActionsOverlay.acceptsFirstMouse(for: event)
     }
 
+    /// Free room below the last row.
+    var roomUnderRows: CGFloat { tabKind == .cancelled ? 36 : 10 }
+
     override public func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(NSSize(width: max(newSize.width, contentWidth), height: newSize.height))
+        // AppKit makes the table as high as its rows, whenever it reads them again. Without the room below them, a list that is scrolled to
+        // its end jumped by that much, and the buttons under the pointer were shut for 0.6 s (A166).
+        let rows = numberOfRows > 0 ? rect(ofRow: numberOfRows - 1).maxY + roomUnderRows : 0
+        super.setFrameSize(NSSize(width: max(newSize.width, contentWidth), height: max(newSize.height, rows)))
     }
 
     override public func accessibilityChildren() -> [Any]? {

@@ -1291,6 +1291,15 @@ struct UsingRowButtonSafetyA166Tests {
             #expect(scrolledToBottomY > 50, "Orders must overflow and wheel-scroll to the bottom (y=\(scrolledToBottomY))")
             #expect(!tv.isControlPressGuarded, "Plain wheel scroll must arm nothing")
 
+            // AppKit reads the rows again whenever it likes: the end of the list stays where it is, and the buttons stay open.
+            let heightAtEnd = ordersTV.frame.height
+            ordersTV.noteNumberOfRowsChanged()
+            ordersTV.tile()
+            await user.settle()
+            #expect(ordersTV.frame.height == heightAtEnd, "The room below the last row goes: \(heightAtEnd) to \(ordersTV.frame.height)")
+            #expect(ordersSV.contentView.bounds.minY == scrolledToBottomY, "The list jumps from \(scrolledToBottomY) to \(ordersSV.contentView.bounds.minY)")
+            #expect(!tv.isControlPressGuarded, "Rows that were read again without a change must arm nothing")
+
             // Rest pointer on the last visible working row's Cancel button spot.
             let workingBefore = tv.portfolioViewModel.ordersTab.workingRows
             let visRectNow = ordersTV.visibleRect
@@ -1333,8 +1342,10 @@ struct UsingRowButtonSafetyA166Tests {
             try await user.hover(over: .at(restingCancelPt.x + 2, restingCancelPt.y))
             let clipYBeforeLiveShrink = ordersSV.contentView.bounds.minY
             NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: ordersSV)
-            let dropId2 = tv.portfolioViewModel.ordersTab.workingRows[0].orderId
-            let expectedAfterDrop2 = Array(tv.portfolioViewModel.ordersTab.workingRows.dropFirst().map(\.orderId))
+            // The order under the pointer itself fills, and the one above it comes to stand there. (One further up would change nothing at the
+            // pointer: at the end of the list the rows below it stay in their place.)
+            let dropId2 = try #require(tv.portfolioViewModel.ordersTab.workingRows.last).orderId
+            let expectedAfterDrop2 = Array(tv.portfolioViewModel.ordersTab.workingRows.dropLast().map(\.orderId))
             let openAfter2 = user.store.liveOpenOrders.filter { $0.id != dropId2 }
             await user.broker.say([
                 .ordersSnapshot(accountId: account, open: openAfter2, completed: user.store.liveCompletedOrders)
@@ -1376,8 +1387,8 @@ struct UsingRowButtonSafetyA166Tests {
             try await user.click(.at(scrollerRect.midX, scrollerRect.maxY - 12))
             #expect(!tv.isControlPressGuarded, "Scroller click at bottom with unchanged rows must arm nothing")
             try await user.hover(over: .at(restingCancelPt.x, restingCancelPt.y))
-            let dropId3 = tv.portfolioViewModel.ordersTab.workingRows[0].orderId
-            let expectedAfterDrop3 = Array(tv.portfolioViewModel.ordersTab.workingRows.dropFirst().map(\.orderId))
+            let dropId3 = try #require(tv.portfolioViewModel.ordersTab.workingRows.last).orderId
+            let expectedAfterDrop3 = Array(tv.portfolioViewModel.ordersTab.workingRows.dropLast().map(\.orderId))
             await user.broker.say([
                 .ordersSnapshot(accountId: account, open: user.store.liveOpenOrders.filter { $0.id != dropId3 }, completed: user.store.liveCompletedOrders)
             ])
