@@ -75,6 +75,10 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     private var lacksEnd = false
     /// The last candle is the newest there can be.
     private var endsNow = true
+    /// There is no price of the stock now: the last candle is not the latest word on it (`A184`).
+    private var lacksPrice = false
+    /// The room that the axis keeps for the tag of a price, while there is none.
+    private var missingTagRoom: CGFloat = 0
     private var currentDecimals: Int = 2
     private var currentInterval: BarInterval = .minute5
     private(set) var hoveredBarIndex: Int?
@@ -296,7 +300,9 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         // 1. Bars, MA warm-up, and viewport from the single `ChartSeriesRequest` pipeline (`A186`).
         let isReplaying = store.replayEngine.isReplaying
         let moment = store.replayEngine.moment
-        let snapshot = store.orderChartSnapshot(of: stockContract, quote: stockQuote, plotWidth: chartPlotWidth)
+        // The close of the last candle is no price of now: it serves the scale and the lines alone (`A184`).
+        let price = stockQuote?.last.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let snapshot = store.orderChartSnapshot(of: stockContract, quote: price == nil ? nil : stockQuote, plotWidth: chartPlotWidth)
         let bars = snapshot.bars
         let seriesNote = snapshot.seriesNote
         lacksEnd = snapshot.lacksEnd
@@ -323,7 +329,10 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         }
 
         // 2. Build horizontal price lines (`Avg`, working orders, active price alerts, and draft lines)
-        let lastPrice = stockQuote?.last ?? bars.last?.close ?? 0
+        let lastPrice = price ?? bars.last?.close ?? 0
+        // While a past day is replayed, its last candle is its now.
+        let priceOfNow = isReplaying && lastPrice > 0 ? lastPrice : price
+        lacksPrice = priceOfNow == nil
         var taggedLines: [ChartTaggedLine] = []
         var includePrices: [Double] = []
 
@@ -481,11 +490,12 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             sessionLabels: sessionLabels,
             schedule: schedule,
             previousClose: stockQuote?.previousClose,
-            lastPrice: lastPrice > 0 ? lastPrice : nil,
+            lastPrice: priceOfNow,
             lastPriceIsUp: (stockQuote?.change ?? 0) >= 0,
             countdownText: isFrozen ? localizer.string("phrase.frozen") : nil,
             isFrozen: isFrozen,
-            isPastSeries: isReplaying,
+            // Without a price of now the candles have no tag and no line for one, as those of a past day.
+            isPastSeries: isReplaying || lacksPrice,
             showsVisibleExtremes: true,
             averages: averages,
             showsVolume: true,
@@ -504,12 +514,16 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         model.extendedHours = spec.barInterval.isIntraday
         model.fitPricesTitle = localizer.string("chart.fitPrices")
         model.fitPricesTooltip = localizer.string("chart.tip.fitPrices")
+        missingTagRoom = lacksPrice ? Self.roomOfTag(in: model) : 0
         chartCanvasView.model = model.withDates(inLocale: localizer.language.localeIdentifier, clock: localizer.clock)
 
         // 3. Configure chart header & OHLC readout
-        let shownPrice = stockQuote?.closeWithoutTrade ?? lastPrice
-        let lastStr = shownPrice > 0 ? KeelFormat.price(shownPrice, upTo: dp) : KeelFormat.emDash
-        let pctStr = localizer.closeInPlaceOfChange(stockQuote) ?? stockQuote?.changePercent.map { KeelFormat.percent($0, decimals: 2, signed: true) } ?? ""
+        // The close of the day before stands there with its name, as in the head of the window (`A116`).
+        let close = stockQuote?.closeWithoutTrade.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let shownPrice = close ?? priceOfNow
+        let lastStr = shownPrice.map { KeelFormat.price($0, upTo: dp) } ?? KeelFormat.emDash
+        let pctStr = shownPrice == nil ? "" : localizer.closeInPlaceOfChange(stockQuote)
+            ?? stockQuote?.changePercent.map { KeelFormat.percent($0, decimals: 2, signed: true) } ?? ""
         let pctTone: TradingTone = ((stockQuote?.change ?? 0) > 0) ? .up : (((stockQuote?.change ?? 0) < 0) ? .down : .neutral)
         chartHeaderView.configureSymbolLine(
             symbol: underlyingSymbol,
@@ -518,6 +532,9 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             percentTone: pctTone,
             localizer: localizer
         )
+        // The review of an exercise names the age of this price; the book, which does it for a stock, is not there (`A184`).
+        chartHeaderView.ageTexts = price == nil ? []
+            : store.openedReview()?.review.exerciseStockPriceAge(stands: isFrozen || stockQuote?.standstill != nil) ?? []
         refreshReadout()
 
         // 4. Configure lower half: Option Quote (single-leg options) vs SMART Order Book (stocks/ETFs/combos)
@@ -579,6 +596,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             isOption: isShowingOptionQuote,
             intervalTitle: intervalButton.title,
             clusterWidth: chartHeaderView.symbolClusterWidth,
+            missingTagRoom: missingTagRoom,
             size: bounds.size
         )
         let optionChanged = lastLayoutKey?.isOption != nextLayoutKey.isOption
@@ -594,9 +612,21 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let isOption: Bool
         let intervalTitle: String
         let clusterWidth: CGFloat
+        let missingTagRoom: CGFloat
         let size: CGSize
     }
     private var lastLayoutKey: LeftLayoutKey?
+
+    /// An axis without the tag of a price is narrower. The canvas gives that up at its right edge, so that no candle and no line moves
+    /// when the price goes or comes back (`A184`).
+    private static func roomOfTag(in model: ChartCanvasModel) -> CGFloat {
+        var tagged = model
+        tagged.isPastSeries = false
+        func axisWidth(_ model: ChartCanvasModel) -> CGFloat {
+            ChartResolvedLayout.build(model: model, style: .order, size: CGSize(width: columnWidth, height: chartBlockHeight)).priceAxisRect.width
+        }
+        return max(0, axisWidth(tagged) - axisWidth(model))
+    }
 
     /// Programmatically clicks a Bid or Ask row in the SMART Order Book (used by tests & VoiceOver actions).
     @discardableResult
@@ -680,7 +710,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             badge = localizer.string("trade.pinned")
         } else {
             idx = currentBars.count - 1
-            badge = !endsNow || chartCanvasView.model.isFrozen ? nil : localizer.string("trade.latest")
+            badge = !endsNow || lacksPrice || chartCanvasView.model.isFrozen ? nil : localizer.string("trade.latest")
         }
 
         let bar = currentBars[idx]
@@ -764,10 +794,11 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let btnX = min(max(8, contentW - btnSize.width - 8), 16 + chartHeaderView.symbolClusterWidth + 6)
         let btnFrame = CGRect(x: btnX, y: 19 - btnSize.height / 2, width: btnSize.width, height: btnSize.height)
         if intervalButton.frame != btnFrame { intervalButton.frame = btnFrame }
+        chartHeaderView.ageMinX = btnFrame.maxX - headerFrame.minX + 8
 
         let canvasY: CGFloat = 54
         let canvasH = max(0, chartBlockH - canvasY)
-        let canvasFrame = CGRect(x: 8, y: canvasY, width: max(0, contentW - 16), height: canvasH)
+        let canvasFrame = CGRect(x: 8, y: canvasY, width: max(0, contentW - 16 - missingTagRoom), height: canvasH)
         if chartCanvasView.frame != canvasFrame { chartCanvasView.frame = canvasFrame }
 
         let lowerRect = CGRect(
@@ -783,6 +814,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             isOption: isShowingOptionQuote,
             intervalTitle: intervalButton.title,
             clusterWidth: chartHeaderView.symbolClusterWidth,
+            missingTagRoom: missingTagRoom,
             size: bounds.size
         )
         if let store = lastStoreRef, store.orderChartBarCount(plotWidth: chartPlotWidth) != shownBarCount { showAgain() }
@@ -834,6 +866,9 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
     private var lastText: String = ""
     private var percentText: String = ""
     private var percentTone: TradingTone = .neutral
+    /// How old the price is, behind the button: the first text that has room.
+    var ageTexts: [String] = [] { didSet { if ageTexts != oldValue { needsDisplay = true } } }
+    var ageMinX: CGFloat = 0 { didSet { if ageMinX != oldValue { needsDisplay = true } } }
 
     private var timeText: String = ""
     /// The letter and the price of the open, the high, the low and the close.
@@ -921,6 +956,11 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
         placeTop(symbolText, font: symFont, color: theme.text)
         placeTop(lastText, font: pxFont, color: theme.text)
         placeTop(percentText, font: pctFont, color: pctColor)
+        let ageFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+        cursorX = ageMinX
+        if let age = ageTexts.first(where: { cursorX + KeelTypography.measureSingleLine($0, font: ageFont).width + 2 <= w }) {
+            placeTop(age, font: ageFont, color: theme.muted)
+        }
 
         // Row 2: `1:50 PM  O 184.94  H 185.06  L 184.30  C 184.35  −0.59 (−0.32%)  [Latest]`
         let roWordFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)

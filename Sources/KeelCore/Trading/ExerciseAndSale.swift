@@ -130,6 +130,19 @@ extension OrderReviewViewModel {
         return stockPriceForExercise(symbol)?.freshness.regime ?? .missing
     }
 
+    /// How old the price of the stock is that an exercise is judged by, for the chart that shows the same price beside it: the longer text
+    /// first, none for a price of now. `stands` says that the price is marked as frozen there (`A184`).
+    public func exerciseStockPriceAge(stands: Bool) -> [String] {
+        guard let symbol = exercise?.contract.symbol, let freshness = stockPriceForExercise(symbol)?.freshness else { return [] }
+        switch freshness {
+        case .live: return []
+        case .delayed: return [words("phrase.delayed")]
+        case .old(let moment):
+            return (moment.map { [words("phrase.asOf", environment.localizer.standingTime($0, now: environment.now))] } ?? [])
+                + (stands ? [words("phrase.frozen")] : [])
+        }
+    }
+
     /// Classifies whether a stock quote's price is live, delayed, or old from what Keel really knows without inventing a time (`A180`).
     static func freshness(
         of quote: Quote, schedule: SessionSchedule, now: Date, isFrozen: Bool
