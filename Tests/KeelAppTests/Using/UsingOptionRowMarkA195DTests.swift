@@ -312,6 +312,39 @@ struct UsingOptionRowMarkA195DTests {
         }
     }
 
+    /// A217: a bar that always shows takes a strip of the table, and the names are cut last.
+    @Test("1b: The same amounts with bars that always show, beside the docked preview at 960 and 1000: no name is cut", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func widestAmountsBesideWideBars(language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(width: 1440, height: 900, settings: KeelSettings(language: language)) { user in
+            user.marketMoves = false
+            let tv = table(user)
+            try await buyTSLASharesForSubtotal(user, price: 346.77)
+            let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
+            let msft = try #require(user.store.equityOrIndexContract(forSymbol: "MSFT"))
+            let tsla = try #require(user.store.equityOrIndexContract(forSymbol: "TSLA"))
+            for width in [960.0, 1_000] {
+                for (contract, price) in [(nvda, 184.35), (msft, 98.5), (tsla, 346.77)] { await user.broker.setPriceOverride(price, for: contract) }
+                await user.marketMovesOnce()
+                user.store.selectPortfolioTab(.positions)
+                await setLayout(user, width: width, height: 868, sidebar: false, docked: true)
+                user.store.setSelection(.position(id: "NVDA"))
+                await user.showsScrollBarsAlways()
+                for (contract, price) in [(nvda, 12_345.67), (msft, 123_456.78), (tsla, 12_345.67)] { await user.broker.setPriceOverride(price, for: contract) }
+                await user.marketMovesOnce()
+                user.controller.syncFromStore()
+                await user.settle()
+                assertNoCutOrOverlap(in: tv, tab: .positions, checkRightEdge: true, context: "\(language) \(width) wide bars")
+                if let place = ProcessInfo.processInfo.environment["KEEL_A217_PICTURES"] {
+                    let root = try #require(user.window.contentView)
+                    _ = try OffscreenRenderer.renderLightAndDark(
+                        view: root, size: root.bounds.size, scale: 2.0, to: URL(fileURLWithPath: place), name: "a217-positions-\(Int(width))-\(language.rawValue)"
+                    )
+                }
+            }
+            await user.broker.clearPriceOverrides()
+        }
+    }
+
     // MARK: - 2. Monotonic growth on price ticks: grows once, never shrinks back on oscillation, fits-in-place changes nothing
 
     @Test("2: Column widths grow immediately when a price exceeds them, never shrink back or tremble on pullback, reset only on structural change, and leave fitting ticks untouched")

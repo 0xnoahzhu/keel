@@ -375,6 +375,8 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         var unrWidthWithPercent: CGFloat = 0
         var unrWidthWithoutPercent: CGFloat = 0
         var dropPercent: Bool = false
+        /// Beside the docked preview `Last` gives way as well, where a name would be cut without its room (A217).
+        var dropLast: Bool = false
         var ordersDistanceWidth: CGFloat = 0
     }
     private var priceHighWater = PriceHighWaterState()
@@ -1518,6 +1520,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             chosenIndices = allHeaders.indices.filter {
                 coreIds.contains(allHeaders[$0].id) || (!isWhatIf && [.symbol, .quantity, .last, .unrealized].contains(allHeaders[$0].columnId))
             }
+            if !isWhatIf, priceHighWater.dropLast { chosenIndices.removeAll { allHeaders[$0].columnId == .last } }
             if !isWhatIf {
                 positionsDropPercent = true
                 let unrNeed = max(unrealizedRoom(allHeaders, dropPercent: true, fontSize: 11), priceHighWater.unrWidthWithoutPercent)
@@ -1543,7 +1546,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                             }
                         }
                         minQtyW = min(qtyW, minQtyW)
-                    case .last:
+                    case .last where !priceHighWater.dropLast:
                         let priceNeed = figureRooms.widths[h.id] ?? 0
                         lastW = max(lastW, headNeed, priceNeed, priceHighWater.columnWidths[h.id] ?? 0)
                     case .unrealized:
@@ -1552,6 +1555,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                         break
                     }
                 }
+                if priceHighWater.dropLast { lastW = 0 }
                 if symW + qtyW + lastW + unrW > tableW {
                     let excess = (symW + qtyW + lastW + unrW) - tableW
                     qtyW = max(minQtyW, qtyW - excess)
@@ -1896,6 +1900,21 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                     pTracks[k].x = posX
                     posX += pTracks[k].width
                 }
+            }
+        }
+
+        // What names a row is never cut: a column gives way first, also where only the four are left (A217). Of these `Last` goes, whose price
+        // the preview beside the table has too. It stays away until the table is laid out anew, so that no price brings it in and out.
+        if isUnder440Docked, !isWhatIf, vm.positionsTab.hasDefaultColumns, !priceHighWater.dropLast, let room = pTracks.first.map({ $0.width - 8 }) {
+            let isCut = vm.positionsTab.rows.enumerated().contains { idx, row in
+                guard row.kind == .position || row.kind == .groupSubtotal else { return false }
+                let form = positionsRowNameForms[idx] ?? positionsOptionNameForm
+                let name = row.symbolTitleForms.indices.contains(form) ? row.symbolTitleForms[form] : row.symbolTitle
+                return KeelTypography.measureSingleLine(name, font: PortfolioCanvasNSTableView.nameFont(of: row, isDocked: isDockedCompact)).width > room
+            }
+            if isCut {
+                priceHighWater.dropLast = true
+                return rebuildColumnTracks(isPriceTriggered: isPriceTriggered)
             }
         }
 

@@ -51,3 +51,5 @@ When horizontal space tightens (narrow window or docked preview), core columns s
 2. **% of net liq**
 3. **Value**
 4. **Diluted cost** (last optional column to give way)
+
+Beside the docked preview in the narrowest window only `Symbol`, `Position`, `Last` and `Unrl. P&L` are left. Where very wide amounts would still cut a name there, `Last` gives way as well: the preview shows the price (A217).
