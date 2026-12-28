@@ -72,6 +72,7 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **Command-Z in the order window** brings back the draft that Clear has just emptied, whole, with its side, contract and typed prices; it opens no review and sends nothing (`A210`).
 - **Seven places measured on the prototype** agree with it: the lines of the account, the rows of Positions, Settings and the bell, and the chosen tab in semibold. A drafted order is black in light and white in dark on every chart; the first word of its tag says the side (`A209`).
 - **Replay This Moment is a button with words**, a clock only on one line without room for them. With columns of one's own the four buttons of the chosen row stand on its second line and cover no figure, however far the table is scrolled (`A190`).
+- **Heads and sums of Positions go along when the table is scrolled sideways.** Until build 552 the figures moved and the heads stayed, so a figure could stand under the name of another column. No other list was affected (`docs/dev/reports/A190.md`).
 
 Being built: `A146` and `A175`.
 

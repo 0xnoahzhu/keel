@@ -2909,6 +2909,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             let x = clip.bounds.origin.x
             if abs(x - lastPositionsScrollX) > 0.25 {
                 lastPositionsScrollX = x
+                // Heads and sums are drawn beside the table, by how far it is scrolled: they go along, or the figures stand under wrong names.
+                stickyHeaderView.needsDisplay = true
+                stickyFooterView.needsDisplay = true
                 positionsTableView.syncRowActionsOverlay()
             }
         }
