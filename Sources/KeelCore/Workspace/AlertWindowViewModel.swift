@@ -1671,6 +1671,8 @@ public struct AlertPreviewSeries: Sendable, Hashable {
     public let pane: Pane?
     /// There is no price of now (`PriceOfNow`).
     public var lacksPrice = false
+    /// The price of the stock is an old one: frozen, or from before the connection was lost.
+    public var isFrozen = false
 }
 
 extension AlertWindowViewModel {
@@ -1725,6 +1727,7 @@ extension AlertWindowViewModel {
             }
         )
         series.lacksPrice = now.isMissing
+        series.isFrozen = liveQuote?.feedKind.isFrozen == true || !store.connectionState.isConnected && !store.replayEngine.isReplaying
         return series
     }
 

@@ -353,6 +353,46 @@ struct UsingNoPriceOnChartsA211Tests {
         }
     }
 
+    /// An old price does not rise or fall any more (A217): frozen at IBKR, or left over from before the connection was lost.
+    @Test("The tag of an old price has the grey of old prices, whether it was up or down, and gets its color back with the next price", arguments: Place.allCases)
+    func colorOfTheTagOfAnOldPrice(_ place: Place) async throws {
+        try await AppUser.opensKeel(settings: settings(), likeGateway: true) { user in
+            user.marketMoves = false
+            let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
+            try await expectsGreyOfOldPrices(of: try await opens(place, in: user).canvas, nvda, in: user, "\(place)")
+        }
+    }
+
+    @Test("The chart of the order window has the same grey for an old price")
+    func colorOfTheTagOfAnOldPriceWhileOrdering() async throws {
+        try await AppUser.opensKeel(settings: settings(), likeGateway: true) { user in
+            user.marketMoves = false
+            let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
+            _ = try await opens(.trade, in: user)
+            await user.press("b")
+            #expect(await user.nowSees(.kind(OrderLeftChartAndBookView.self)))
+            let left = try #require(user.sight.views(of: OrderLeftChartAndBookView.self).first as? OrderLeftChartAndBookView)
+            #expect(await user.waits { !left.chartCanvasView.model.bars.isEmpty })
+            try await expectsGreyOfOldPrices(of: left.chartCanvasView, nvda, in: user, "order window")
+        }
+    }
+
+    private func expectsGreyOfOldPrices(of canvas: ChartCanvasView, _ contract: Contract, in user: AppUser, _ name: String) async throws {
+        func quote(_ last: Double, _ kind: MarketDataFeedKind) -> Quote {
+            Quote(symbol: "NVDA", last: last, previousClose: Self.previousClose, feedKind: kind, lastTradeTimestamp: user.clock.now)
+        }
+        for (last, wanted) in [(180.0, ResolvedAxisPill.Style.lastUp), (170, .lastDown)] {
+            await say(quote(last, .frozen), of: contract, in: user)
+            #expect(look(canvas) == .lastFrozen, "\(name): \(last), frozen: \(String(describing: look(canvas)))")
+            await say(quote(last, .live), of: contract, in: user)
+            #expect(look(canvas) == wanted, "\(name): \(last), live again")
+        }
+        await user.broker.setConnectionUp(false)
+        #expect(await user.waits { !user.store.connectionState.isConnected })
+        await user.settle()
+        #expect(await user.waits { look(canvas) == .lastFrozen }, "\(name): without a connection: \(String(describing: look(canvas)))")
+    }
+
     // MARK: - 4. An Old Price
 
     @Test("An old price stays with its mark, and the chart names its time where nothing else does", arguments: Place.allCases, [AppLanguageChoice.english, .simplifiedChinese])

@@ -133,6 +133,7 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
             accessibilitySummary: summary
         )
         model.lacksPrice = series.lacksPrice
+        model.isFrozen = series.isFrozen
         model.lastPriceHasNoDirection = isRising == nil
         return model
     }
