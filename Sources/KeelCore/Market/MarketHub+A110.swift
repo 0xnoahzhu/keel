@@ -111,8 +111,7 @@ extension MarketHub {
 
     /// IBKR has refused a series for now only: too much asked at a time, or another session has the data.
     static func isRefusedForNow(_ error: BrokerError) -> Bool {
-        guard case .gatewayError(let code, let message) = error else { return false }
-        return isForNow(error) || code == 10_197 || (code == 162 && message.localizedCaseInsensitiveContains("different IP address"))
+        return isForNow(error) || isTakenElsewhere(error)
     }
 
     /// Asks for it again after growing pauses, as long as somebody looks at it.

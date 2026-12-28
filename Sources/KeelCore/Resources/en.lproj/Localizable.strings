@@ -5110,6 +5110,8 @@
 /* A110 */
 "chart.note.historySilentSince" = "IBKR’s history has not answered since %@. Candles until %@.";
 "market.historySilentSince" = "IBKR’s history has not answered since %@. Keel asks again.";
+"market.elsewhere" = "Paused: IBKR says this login is in use elsewhere.";
+"chart.tile.elsewhere" = "Paused: login in use, says IBKR.";
 "chart.note.endsWithoutConnection" = "%@ Candles until %@.";
 "chart.tile.until" = "Candles until %@.";
 "chart.tile.historyAway" = "No IBKR history since %@.";

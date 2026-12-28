@@ -363,6 +363,8 @@ extension Localizer {
             return string("market.askedAgain")
         case .gatewayError(MarketHub.quoteLimitErrorCode, _):
             return string("market.noFreeLine")
+        case _ where MarketHub.isTakenElsewhere(error):
+            return string("market.elsewhere")
         case .gatewayError(let code, let message):
             return format("market.refusedWithCode", "\(code)", message)
         default:

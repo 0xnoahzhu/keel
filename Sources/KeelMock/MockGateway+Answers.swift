@@ -434,6 +434,10 @@ extension MockGateway {
             return
         }
         if isHistoryMute { return }
+        if historyTaken?(instrument.symbol) == true {
+            refuse(id, reqId, 162, Self.historyTakenText)
+            return
+        }
         if isHistoryLost || venue == "EARLY" && !answersEarlyHistory {
             refuse(id, reqId, 162, "Historical Market Data Service error message:HMDS server disconnect occurred. Attempting reconnection...")
             return

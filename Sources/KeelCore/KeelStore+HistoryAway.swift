@@ -19,12 +19,14 @@ extension KeelStore {
 
     /// Why a chart without a single candle has none yet: no connection, the history is away, or they are on their way.
     public var waitingForCandlesText: String {
-        connectionState.isConnected ? (historyAwayNote ?? phraseBook.waitingHistory) : noConnectionText
+        guard connectionState.isConnected else { return noConnectionText }
+        return historyAwayNote ?? (market.isHistoryTaken ? localizer.string("market.elsewhere") : phraseBook.waitingHistory)
     }
 
     /// Why the candles end in the past: the rest is on its way, there is no connection, or the history of IBKR has not answered.
     func silentHistoryNote(lastBar: Bar?, of key: MarketBarSeriesKey?) -> String? {
         guard let lastBar else { return nil }
+        if let key, market.isTakenElsewhere(key) { return localizer.string("market.elsewhere") }
         let end = endOfCandles(lastBar, of: key)
         if let since = market.historySilentSince {
             return localizer.format("chart.note.historySilentSince", localizer.moment(since, now: clock.now), end)
@@ -51,6 +53,7 @@ extension KeelStore {
         switch series.status {
         case .ready:
             guard series.lacksEnd, let last = series.bars.last else { return nil }
+            if let key = series.key, market.isTakenElsewhere(key) { return localizer.string("chart.tile.elsewhere") }
             return away ?? localizer.format("chart.tile.until", endOfCandles(last, of: series.key))
         case .waiting where series.keelWaits == nil, .refused(MarketHub.silence):
             return away

@@ -140,6 +140,8 @@ internal struct PeekMarketData: Sendable {
     private var waitsUntilByKey: [MarketBarSeriesKey: Date] = [:]
     /// Since when the history of IBKR does not answer (`A110`).
     private(set) var historySilentSince: Date?
+    /// IBKR gives this login no history for now (`A218`).
+    private(set) var isHistoryTaken = false
     private var booksBySymbol: [String: MarketReading<OrderBookSnapshot>] = [:]
     private var tradesBySymbol: [String: MarketReading<[TradePrint]>] = [:]
     private var symbolsWaitingForTrades: Set<String> = []
@@ -161,6 +163,7 @@ internal struct PeekMarketData: Sendable {
         self.replayDate = replayDate
         today = SessionSchedule.usEquities.tradeDate(at: hub.clock.now)
         historySilentSince = hub.historySilentSince
+        isHistoryTaken = hub.isHistoryTaken
         /// A value that stopped moving when it was given back is waited for again.
         func current<Value: Sendable>(_ reading: MarketReading<Value>, of need: MarketNeed) -> MarketReading<Value> {
             guard let asOf = reading.asOf, let key = Self.movingKey(of: need), staleAsOf[key] == asOf else { return reading }
@@ -514,7 +517,8 @@ extension PeekBuildContext {
 
     var waitingForCandlesText: String {
         guard !isDisconnected else { return localizer.string(areServersAway ? "market.serversAway" : "market.notConnected") }
-        return market.historySilentSince.map { localizer.historyAway(since: $0, now: present.now) } ?? phraseBook.waitingHistory
+        return market.historySilentSince.map { localizer.historyAway(since: $0, now: present.now) } 
+            ?? (market.isHistoryTaken ? localizer.string("market.elsewhere") : phraseBook.waitingHistory)
     }
 
     /// Why there are no candles: that IBKR's history does not answer is no refusal.

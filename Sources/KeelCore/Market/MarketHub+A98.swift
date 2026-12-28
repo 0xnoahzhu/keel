@@ -108,6 +108,7 @@ extension MarketHub {
         let new = broken.filter { farm in !standstills.brokenFarms.contains { $0.name == farm.name } }
         let isTaken = info.usEquitiesPermission == .competingSessionPaused
         let isTakenNow = isTaken && !standstills.isDataTaken
+        let isGivenBack = !isTaken && standstills.isDataTaken
         guard standstills.brokenFarms != broken || standstills.isDataTaken != isTaken else { return }
         standstills.brokenFarms = broken
         standstills.isDataTaken = isTaken
@@ -117,6 +118,7 @@ extension MarketHub {
             return isTakenNow || new.contains { $0.sendsPrices(of: kind) }
         })
         renewReasonsInChains()
+        if isGivenBack { pricesAreNoLongerTaken() }
         notifyChanged()
     }
 

@@ -991,6 +991,7 @@ public actor IBBroker: KeelBroker {
         guard isPausedByCompetingSession != isPaused else { return }
         isPausedByCompetingSession = isPaused
         publishConnectionDetails()
+        if !isPaused { askForTakenBars() }
     }
 
     func publishConnectionDetails() {

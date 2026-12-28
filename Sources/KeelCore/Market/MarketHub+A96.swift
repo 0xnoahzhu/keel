@@ -59,7 +59,7 @@ extension MarketHub {
             waiting.timer?.cancel()
             return waiting.trials
         } ?? 0) + 1
-        guard connectionState.isConnected, Self.isForNow(Self.asBrokerError(error)) else { return }
+        guard connectionState.isConnected, Self.isRefusedForNow(Self.asBrokerError(error)) else { return }
         let pause = QuestionsAgain.pause(afterTrials: trials)
         log.write(.data, "asked-again-later", ["question": genKey, "trials": trials, "pause": pause])
         let clock = self.clock

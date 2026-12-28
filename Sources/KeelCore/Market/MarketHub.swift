@@ -137,6 +137,8 @@ public final class MarketHub {
     let candles: CandleStore?
     /// The history of IBKR does not answer at the moment, and what waits for it.
     var historySilence: HistorySilence?
+    /// The charts that wait because IBKR counts another session of the login (`A218`).
+    var takenHistory = TakenHistory()
     var historyFarm: BrokerFarmConnectivity?
     /// In-memory per-contract evidence observed from real broker answers for an index on the current trade date (never persisted).
     enum IndexExtendedHoursEvidence: Equatable, Sendable {
@@ -435,6 +437,7 @@ public final class MarketHub {
         cancelAllGraceTasks()
         cancelAllInFlightTasks()
         endHistorySilence()
+        forgetTakenHistory()
         forgetQuestions()
         endTurns()
         linePlan.places = [:]
@@ -1412,6 +1415,7 @@ public final class MarketHub {
 
     private func handleConnectionRestored() {
         endHistorySilence()
+        forgetTakenHistory()
         refusedBars = [:]
         seriesStore.clearAllOlderRefusals()
         keepProvenRegularHours()
@@ -2198,6 +2202,8 @@ public final class MarketHub {
                     // The outage has ended every running series, also one that somebody asked for while nothing answered. One that was asked
                     // for since then, in the moment before this news, runs already or is on its way.
                     || (key.isLive && (!existingLease.isLiveSubscribed || (forceAfterReconnect && !runsSinceTheOutage(key))))
+                    // Opened again while the login has no history: whoever does so does not wait for the end of a long pause.
+                    || (comesBack && isTakenElsewhere(key) && activeTaskByGenerationKey[genKey] == nil)
                     || needsMoreBars
                     || isWaitingForNothing
 
@@ -2298,6 +2304,7 @@ public final class MarketHub {
             && !isFetchingBars(key)
             && connectionState.isConnected
             && !waitsForHistory(key)
+            && !isTakenElsewhere(key)
     }
 
     func fetchBarSeries(key: MarketBarSeriesKey, count: Int, isTrial: Bool = false, after pause: TimeInterval = 0, isAgain: Bool = false) {
@@ -2330,6 +2337,7 @@ public final class MarketHub {
                 let answered = answer.lacksOlder ? answer.bars.count : max(count, line.count)
                 self.holdBars(key, answeredAt: answer.answeredAt, count: answered)
                 self.refusedBars[key] = nil
+                self.takenHistory.waiting.removeAll { $0.key == key }
                 // Whoever is told now finds whether more is on its way.
                 self.activeTaskByGenerationKey.removeValue(forKey: genKey)
                 self.askForMoreBars(key, than: answered)

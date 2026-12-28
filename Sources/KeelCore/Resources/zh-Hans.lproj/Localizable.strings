@@ -5110,6 +5110,8 @@
 /* A110 */
 "chart.note.historySilentSince" = "IBKR 的历史数据自%@ 起没有响应，K 线到%@为止。";
 "market.historySilentSince" = "IBKR 的历史数据自%@ 起没有响应，Keel 会再次询问。";
+"market.elsewhere" = "已暂停：IBKR 认为此登录正在别处使用。";
+"chart.tile.elsewhere" = "已暂停：IBKR 称登录在别处使用。";
 "chart.note.endsWithoutConnection" = "%@K 线到%@为止。";
 "chart.tile.until" = "K 线到%@为止。";
 "chart.tile.historyAway" = "%@ 起没有 IBKR 历史数据。";

@@ -248,6 +248,8 @@ public actor MockGateway {
     var lostCandles: DateInterval?
     /// Whether every question for history fails, as after 2105.
     var isHistoryLost = false
+    /// Whose history another session of the login has: 162 with its address (`A218`).
+    var historyTaken: (@Sendable (String) -> Bool)?
     /// Whether no question for history gets any answer, as after a 1102 that names the farm as missing (`A110`).
     var isHistoryMute = false
     /// Whether the lists of open orders do not come, and what has not traded today (`A116`).
@@ -815,6 +817,24 @@ public actor MockGateway {
         }
         flush()
     }
+
+    /// Another session of the login takes the history: every question for candles is refused and running series end, of all symbols or of these.
+    /// `nil` gives it back.
+    public func takeHistory(of symbols: Set<String>?, all: Bool = false) {
+        guard all || symbols != nil else { return historyTaken = nil }
+        historyTaken = { all || symbols?.contains($0) == true }
+        for id in sessions.keys.sorted() {
+            for (reqId, line) in (sessions[id]?.bars ?? [:]).sorted(by: { $0.key < $1.key }) {
+                guard let symbol = market.instrument(line.conId)?.symbol, historyTaken?(symbol) == true else { continue }
+                sessions[id]?.bars[reqId] = nil
+                refuse(id, reqId, 162, Self.historyTakenText)
+            }
+        }
+        flush()
+    }
+
+    static let historyTakenText =
+        "Historical Market Data Service error message:Trading TWS session is connected from a different IP address"
 
     /// Bytes that are no message: a frame whose length is impossible (507 in IB's list: bad message length).
     public func sendBrokenFrame() {

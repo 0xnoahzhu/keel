@@ -79,6 +79,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var contractsWithPrintHistory: Set<String> = []
     private var priceOverrides: [String: Double] = [:]
     private var contractsWithoutHistory: Set<String> = []
+    private var isHistoryTaken = false
 
     /// The account on show, and those a test has signed the Gateway in to before (`signIn`).
     private var book: SimulatedAccountBook
@@ -280,6 +281,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     /// From now on there is no history of this contract, as with one that IBKR has no candles of.
     public func refuseHistory(of contract: Contract) { contractsWithoutHistory.insert(contract.id) }
+
+    /// Every question for candles is refused, as IBKR does while it counts another session of the login (`A218`).
+    public func takeHistory(_ isTaken: Bool) { isHistoryTaken = isTaken }
 
     /// Sets or clears an explicit price override for deterministic scenario testing (automatically cleared by `resetToCanonicalMoment()`).
     public func setPriceOverride(_ price: Double?, for contract: Contract) {
@@ -658,6 +662,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
         guard interval.composition == nil else { throw BrokerError.noBars(of: interval) }
         guard !contractsWithoutHistory.contains(contract.id) else { throw BrokerError.noBars(of: interval) }
+        guard !isHistoryTaken else {
+            throw BrokerError.gatewayError(
+                code: 162,
+                message: "Historical Market Data Service error message:Trading TWS session is connected from a different IP address"
+            )
+        }
 
         let now = currentSimulationTimestamp(forTick: currentTick)
         let supportsLiveBars = !(contract.kind == .option && !interval.isIntraday)

@@ -387,6 +387,8 @@ public final class AlertWindowViewModel {
     private var openingContext: AlertSubjectContext
     private var history = AlertHistory()
     private var historyRefusal: BrokerError?
+    /// The candles are on their way, or IBKR gives the login none for now (`A218`): nothing is said yet about what they would show.
+    private var isWaitingForHistory: Bool { isLoadingHistory || historyRefusal.map(MarketHub.isTakenElsewhere) ?? false }
     /// The connection was down when the bars were asked for: they come once it is back.
     private var isHistoryOffline = false
     private var historyWaiters: [CheckedContinuation<Void, Never>] = []
@@ -562,7 +564,8 @@ public final class AlertWindowViewModel {
         }
         guard isLoadingHistory || isHistoryOffline, let keys = historyKeys, let symbol = subject.underlyingSymbol else { return }
         let answers = keys.all.map { store.market.bars($0) }
-        let isOffline = answers.contains { $0.error == .notConnected }
+        // Neither is the last word: without a connection, or while IBKR gives the login no history (`A218`).
+        let isOffline = answers.contains { $0.error.map { $0 == .notConnected || MarketHub.isTakenElsewhere($0) } ?? false }
         if isHistoryOffline {
             guard !isOffline else { return }
             isHistoryOffline = false
@@ -1412,7 +1415,7 @@ public final class AlertWindowViewModel {
                 ["count": count]
             )
         } else {
-            countText = isLoadingHistory && !isAccount ? "" : localizer.string("alertwin.preview.noCount")
+            countText = isWaitingForHistory && !isAccount ? "" : localizer.string("alertwin.preview.noCount")
         }
 
         var dateRange = ""
@@ -1460,7 +1463,7 @@ public final class AlertWindowViewModel {
     /// `"Would have sounded Dec 4 10:15 AM, … and 3 more"`, or why there is no count.
     private func soundedText(_ result: AlertPreviewResult, days: WorkspaceDayNames) -> String {
         guard result.hasCount else {
-            if isLoadingHistory && subject.category != .account { return "" }
+            if isWaitingForHistory && subject.category != .account { return "" }
             return offReason(kind, makeContext()) ?? texts.noCountReason(kind)
         }
         let moments = result.events.filter(\.soundsUnderSelectedRule).map { event in

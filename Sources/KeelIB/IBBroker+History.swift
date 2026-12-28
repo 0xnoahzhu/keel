@@ -32,6 +32,8 @@ extension IBBroker {
         var cutOffAt: Date?
         /// Then its last question found no trade at all: the next one asks again (`A110`).
         var foundNothingAt: Date?
+        /// IBKR ended it because it counts another session of the login (`A218`).
+        var isTakenElsewhere = false
         /// IBKR has said with this answer that the newest candles are missing (`2188`).
         var isLate = false
     }
@@ -355,7 +357,9 @@ extension IBBroker {
             barLines[key]?.isHeard = true
             barLines[key]?.cutOffAt = nil
             barLines[key]?.foundNothingAt = nil
+            barLines[key]?.isTakenElsewhere = false
             historyAnswered()
+            askForTakenBars()
             if !line.isComplete { finishBarHistory(key) }
         case .historicalDataUpdate(let update):
             barLines[key]?.isHeard = true
@@ -375,6 +379,7 @@ extension IBBroker {
                 return
             }
             barLines[key]?.isHeard = true
+            barLines[key]?.isTakenElsewhere = error.category == .competingLiveSession
             // No trade yet, right after a session has begun: there is nothing to show, but the question has ended with it (`A110`).
             let isEmpty = error.category == .historicalNoData
             barLines[key]?.foundNothingAt = isEmpty ? now : nil
@@ -458,6 +463,11 @@ extension IBBroker {
     /// The history farm is back: nobody has to wait any longer.
     func askForEndedBars() {
         for key in barLines.keys where barLines[key]?.waitsToAsk == true { Task { await self.askForEndedBars(key) } }
+    }
+
+    /// The login has its data again: another series was answered, or the prices came back. Nobody waits for the end of a long pause.
+    func askForTakenBars() {
+        for (key, line) in barLines where line.isTakenElsewhere && line.waitsToAsk { Task { await self.askForEndedBars(key) } }
     }
 
     func askForEndedBars(_ key: IBLiveBarStreamKey) async {

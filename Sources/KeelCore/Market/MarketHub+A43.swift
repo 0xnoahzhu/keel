@@ -276,6 +276,7 @@ extension MarketHub {
             throw error
         }
         if historySilence != nil { historyCameBack(asked: key) }
+        takenHistoryAnswered(asked: key)
         noteLateCandles(of: key.contract, answer.isDelayed)
         observeIndexExtendedHours(answer, key: key, query: query)
         return answer
@@ -510,6 +511,7 @@ extension MarketHub {
             && !seriesStore.hasReachedEarliestHistory(for: key)
             && seriesStore.olderRefusal(for: key) == nil
             && historySilence == nil
+            && takenHistory.noOlderBefore.map { clock.now >= $0 } ?? true
     }
 
     /// True when `error` is IBKR's `162` "no data" reply (meaning history has ended before the first trading day).
@@ -606,6 +608,7 @@ extension MarketHub {
             log.failed("ask", error)
             guard isCurrent() else { return }
             let brokerError = Self.asBrokerError(error)
+            if Self.isTakenElsewhere(brokerError) { olderBarsWereTaken() }
             if isExtendedIndex, !fallbackRemainder.isEmpty {
                 _ = seriesStore.mergeOlderBars(fallbackRemainder, for: key, asOf: clock.now)
                 if Self.isPermanentOlderBarRefusal(brokerError) {
@@ -673,6 +676,8 @@ extension MarketHub {
                 // The broker has lost it again, and nobody has said so here yet (`A110`).
                 if connectionState.isConnected { asksAgainLater(key, count: count) }
                 return
+            } else if Self.isTakenElsewhere(error) {
+                barsWereTaken(error, key: key, count: count)
             } else if key.contract.kind == .index, key.extendedHours,
                       !seriesStore.reading(for: key).isReady, !seriesStore.keptBars(for: key).isEmpty {
                 // Keep kept candles on show when an extended-hours index request is refused.
@@ -685,7 +690,7 @@ extension MarketHub {
                 historySilence?.waiting.removeAll { $0.key == key }
                 historyCameBack(asked: key)
             }
-            if connectionState.isConnected, Self.isRefusedForNow(error) { asksAgainLater(key, count: count) }
+            if connectionState.isConnected, Self.isRefusedForNow(error), !Self.isTakenElsewhere(error) { asksAgainLater(key, count: count) }
             return
         }
         seriesStore.storeSilence(Self.silence, for: key)
