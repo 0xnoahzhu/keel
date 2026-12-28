@@ -6037,19 +6037,15 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             if sx > 0 {
                 theme.background.setFill()
                 CGRect(x: sx, y: wholeRow.minY, width: symTrack.x + symTrack.width - 4, height: wholeRow.height).fill()
-                if r.isSelected || r.isMultiSelected {
-                    KeelDrawing.fillRoundedRect(
-                        CGRect(x: sx + 4, y: wholeRow.minY, width: symTrack.width, height: wholeRow.height),
-                        radius: 7,
-                        color: theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused
-                    )
-                }
-                if isHovered, !r.isSelected, !r.isMultiSelected, r.kind != .groupSubtotal {
-                    // The row under the pointer is grey from its first letter on, not only behind the name (A123).
+                let isChosen = r.isSelected || r.isMultiSelected
+                if isChosen || isHovered && r.kind != .groupSubtotal {
+                    // The row under the pointer is grey from its first letter on, not only behind the name (A123). Only the left end is
+                    // round: a round end on the right leaves gaps where the other columns go on (A190).
                     NSGraphicsContext.saveGraphicsState()
                     NSBezierPath(rect: CGRect(x: sx, y: wholeRow.minY, width: symTrack.x + symTrack.width - 4, height: wholeRow.height)).addClip()
                     KeelDrawing.fillRoundedRect(
-                        CGRect(x: sx + 4, y: wholeRow.minY, width: symTrack.width + 20, height: wholeRow.height), radius: 7, color: theme.hoverOverlay
+                        CGRect(x: sx + 4, y: wholeRow.minY, width: symTrack.width + 20, height: wholeRow.height), radius: 7,
+                        color: !isChosen ? theme.hoverOverlay : theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused
                     )
                     NSGraphicsContext.restoreGraphicsState()
                 }

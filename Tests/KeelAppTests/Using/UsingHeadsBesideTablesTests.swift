@@ -1,4 +1,5 @@
 import AppKit
+import KeelStorage
 import KeelTestSupport
 import Testing
 @testable import KeelApp
@@ -78,6 +79,36 @@ struct UsingHeadsBesideTablesTests {
             expectsNewHeads(user, tv, "after the other tabs") { clip.scroll(to: CGPoint(x: clip.bounds.minX == 300 ? 400 : 300, y: clip.bounds.minY)) }
             await user.settle()
             expectsHeadsOverColumns(tv, user.drawnTexts(in: tv.stickyHeaderView), "back on Positions")
+        }
+    }
+
+    @Test("Scrolled to the side, the ground of the chosen row has no gap where the Symbol column meets the others", arguments: [AppearanceThemeChoice.light, .dark])
+    func chosenRowIsWhole(_ appearance: AppearanceThemeChoice) async throws {
+        try await AppUser.opensKeel(width: 1440, settings: KeelSettings(theme: appearance)) { user in
+            user.marketMoves = false
+            let tv = table(user), canvas = tv.positionsTableView, clip = tv.positionsScrollView.contentView
+            for id in PortfolioColumnId.allCases { await user.store.setPortfolioColumnVisible(id, isVisible: true) }
+            await user.settle()
+            clip.scroll(to: CGPoint(x: 200, y: clip.bounds.minY))
+            await user.settle()
+            // A row without an order: no mark and no button stands near the place where the columns meet.
+            try await user.click(.row("QQQ", in: PortfolioTableView.self))
+            #expect(clip.bounds.minX == 200)
+            let index = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex { $0.isSelected })
+            #expect(tv.portfolioViewModel.positionsTab.rows[index].symbolTitle == "QQQ")
+            let edge = 200 + canvas.rect(ofColumn: 0).maxX
+            let strip = canvas.rect(ofRow: index).intersection(CGRect(x: edge - 20, y: 0, width: 40, height: .greatestFiniteMagnitude))
+            let rep = try #require(canvas.bitmapImageRepForCachingDisplay(in: strip))
+            canvas.cacheDisplay(in: strip, to: rep)
+            for y in [0, rep.pixelsHigh - 1] {
+                let ground = try #require(rep.colorAt(x: 0, y: y)?.usingColorSpace(.sRGB))
+                let others = (0..<rep.pixelsWide).filter { x in
+                    guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return true }
+                    return abs(color.redComponent - ground.redComponent) + abs(color.greenComponent - ground.greenComponent)
+                        + abs(color.blueComponent - ground.blueComponent) > 0.03
+                }
+                #expect(others.isEmpty, "line \(y): \(others.count) pixels of another color, the first at \(others.first ?? 0) of \(rep.pixelsWide)")
+            }
         }
     }
 
