@@ -142,7 +142,7 @@ extension KeelStore {
         draft.proposedPrices = []
         draft.isTouched = true
         cancelReview()
-        await openOrderTicket(draft: draft, reviews: false, focusesPrice: true)
+        await openOrderTicket(proposing: draft, focusesPrice: true)
     }
 
     /// Whether the order window of `contractId` opens with the keyboard in its price field instead of its quantity (`PRF-orders-13`), once.

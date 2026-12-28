@@ -3407,7 +3407,7 @@ extension KeelStore {
             isTouched: true,
             proposedPrices: Set([limitPrice == nil ? .limit : nil, stopPrice == nil ? .stop : nil].compactMap(\.self))
         ).onPriceSteps(rule: priceRule(of: resolvedContract))
-        return await openOrderTicket(draft: draft, reviews: false)
+        return await openOrderTicket(proposing: draft)
     }
 
     private func executeNotificationPrimaryAction(notificationId: String) async -> Bool {

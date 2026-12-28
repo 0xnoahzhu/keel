@@ -241,3 +241,4 @@ A208	fix(app): leave no blue ring after a click and give About two fixed lines	u
 A171	feat(app): let "Do not ask again today" count for plain cancels	ui
 A194	feat(app): draw every icon as in the prototype, from one place	ui
 A185	fix(app): let no draft of an order go without a word, and let Undo bring it back right away	ui
+A212	fix(app): open the order window on the side that was clicked, whatever draft is kept	ui

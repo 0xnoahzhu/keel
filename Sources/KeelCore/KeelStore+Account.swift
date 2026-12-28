@@ -267,7 +267,7 @@ extension KeelStore {
     /// for its answer is none of these: it stays the open question of its account.
     func keepOrders(for next: AccountNumber) -> [String: OrderDraft] {
         var written = parkedOrderDraftsByKey
-        if let draft = activeOrderDraft, isActiveOrderDraftTouched, trading.review?.review.arming.isSending != true, !isUnanswered(draft) {
+        if let draft = draftThatStays, trading.review?.review.arming.isSending != true {
             written[draft.contract.id] = draft
         }
         if let shownAccount { accountDesk.keptOrders[shownAccount] = written.isEmpty ? nil : written }

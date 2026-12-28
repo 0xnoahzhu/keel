@@ -385,7 +385,7 @@ extension KeelStore {
         notifyT16StateChanged()
     }
 
-    /// Clicks a bid or ask level in the `Book` ladder, setting the limit price in `OrderDraft` without ever transmitting an order (`detail.js` `lv.pick`).
+    /// Clicks a bid or ask level in the `Book` ladder, setting the side and the limit price in `OrderDraft` without ever transmitting an order (`detail.js` `lv.pick`).
     @discardableResult
     public func clickOrderBookLevel(
         side: TradeOrderBookRowViewModel.Side,
@@ -416,7 +416,7 @@ extension KeelStore {
         if !isOpen, activeOrderDraft != nil {
             closeOrderWindowParkingDraft()
         }
-        // An open or a kept draft stays the order it is: the click fills its price, which does not follow the market from then on.
+        // An open or a kept draft goes on with the side and the price that were clicked; that price does not follow the market from then on.
         if let existing = isOpen ? activeOrderDraft : parkedOrderDraftsByKey[contract.id] {
             let quote = quote(for: contract)
             var switched = existing.switchingMenuType(to: .limit, quote: quote).draft
@@ -424,7 +424,12 @@ extension KeelStore {
             switched.rememberedLimitPrice = snapped
             switched.proposedPrices.remove(.limit)
             switched.isTouched = true
-            if isOpen { replaceT16ActiveOrderDraft(switched) } else { activateT16OrderDraft(switched, removeParkedKey: contract.id) }
+            switched = turned(switched, to: orderSide)
+            if isOpen {
+                replaceT16ActiveOrderDraft(switched)
+            } else {
+                activateT16OrderDraft(switched, removeParkedKey: contract.id, kept: existing)
+            }
         } else {
             let draft = OrderDraft(
                 contract: contract,
@@ -439,7 +444,7 @@ extension KeelStore {
                 isTouched: true,
                 rememberedLimitPrice: snapped
             )
-            activateT16OrderDraft(draft, removeParkedKey: contract.id)
+            activateT16OrderDraft(draft, removeParkedKey: contract.id, isProposal: true)
         }
 
         tradeDetailState.flashedBookLevelKey = "\(side.rawValue)\(snapped)"

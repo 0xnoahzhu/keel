@@ -2704,6 +2704,12 @@ Both go together: alone, one half of the app would speak of another time than th
 
 ### A185 No Draft Goes Without a Word (`ui`, after `A194`)
 
-- **A click in the order book** opens the kept draft with the clicked price, as it does with an open one. A clicked price no longer follows the market.
+- **A click in the order book** opens the kept draft with the clicked price, as it does with an open one (and with the clicked side: `A212`). A clicked price no longer follows the market.
 - **Whatever replaces a touched draft records it** (`recordDiscard`), and Undo waits for that record. Undo and Redo leave a newer draft of the same contract alone.
 - **Never offered again:** a draft whose order was sent and has no answer.
+
+### A212 The Order Window Opens as Clicked (`ui`, after `A185`)
+
+- **What was clicked decides side, symbol and contract,** never a kept draft; `turned(_:to:)` is the only code that turns one. `reports/A212.md` lists every way that opens the window.
+- **A window that closes as it was opened changes nothing** (`draftThatStays`): what Keel filled in is no draft, and a kept draft stays as it was.
+- **A trigger that is reached already** is said in the order window for Market if Touched too.

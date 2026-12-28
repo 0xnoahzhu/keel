@@ -272,7 +272,10 @@ struct KeelStoreAndReplayTests {
         #expect(store.activeOrderDraft != nil)
         #expect(store.overlays.sheet?.id == "orderWindow")
 
-        // Rung 7: Order Window sheet closes and parks the touched NVDA draft.
+        // Rung 7: Order Window sheet closes and parks the NVDA draft, in which something was changed (`A212`).
+        var changed = try #require(store.activeOrderDraft)
+        changed.quantity = 210
+        store.updateOrderDraft(changed)
         #expect(await store.handleEscape() == .closedSheet(id: "orderWindow"))
         #expect(store.activeOrderDraft == nil)
         #expect(!store.parkedOrderDraftsByKey.isEmpty)

@@ -5,8 +5,18 @@ import KeelStorage
 // How the order window, the review, the command palette and the option chain reach the store. Orders go out through the
 // store's gated broker functions and nowhere else.
 
+/// What the order window was opened with, while that is no order the person wrote: one that Keel filled in, or a kept draft with the side
+/// or the price of what was clicked.
+struct OpenedOrder: Sendable {
+    let shown: OrderDraft
+    /// The kept draft it goes on with, as it was kept.
+    var kept: OrderDraft?
+}
+
 /// What the trading views need beside the account and the quotes.
 public struct TradingWorkspace: Sendable {
+    /// `nil` once the window stands on a draft of the person, or its order was sent.
+    var openedOrder: OpenedOrder?
     /// The price fields of the open order window whose text cannot be read: the chart of Trade behind it draws no line for them.
     var unreadDraftFields: Set<OrderTicketField> = []
     /// What IBKR says about a contract, by `Contract.id`: price steps, order types, hours.
@@ -425,12 +435,9 @@ extension KeelStore {
         let act = LoggedAct(log, "open-order-ticket", ["contract": contract, "side": side]); defer { act.end() }
         guard passesGate(for: contract), let environment = orderTicketEnvironment(for: contract) else { return act.no("passesGate(for: contract), let environment = orderTicketEnvironment(for: contract)") }
         let open = activeOrderDraft.flatMap { $0.contract.id == contract.id ? $0 : nil }
-        var ticket = OrderTicketViewModel(
-            draft: open ?? parkedOrderDraftsByKey[contract.id] ?? OrderTicketViewModel.freshDraft(side: side, environment: environment),
-            environment: environment
-        )
-        if ticket.draft.side != side { ticket.chooseSide(side) }
-        showOrderWindow(ticket.draft, isUnderReview: false)
+        let kept = open == nil ? parkedOrderDraftsByKey[contract.id] : nil
+        let draft = turned(open ?? kept ?? OrderTicketViewModel.freshDraft(side: side, environment: environment), to: side)
+        showOrderWindow(draft, isUnderReview: false, opened: kept.map { OpenedOrder(shown: draft, kept: $0) })
         await loadFacts(for: contract)
         return true
     }
@@ -443,8 +450,13 @@ extension KeelStore {
         await openOrderTicket(draft: draft, reviews: reviews, focusesPrice: false)
     }
 
+    /// The same with an order that Keel filled in: closed as it was opened, the window leaves no draft.
     @discardableResult
-    func openOrderTicket(draft: OrderDraft, reviews: Bool, focusesPrice: Bool) async -> Bool {
+    func openOrderTicket(proposing draft: OrderDraft, focusesPrice: Bool = false) async -> Bool {
+        await openOrderTicket(draft: draft, reviews: false, focusesPrice: focusesPrice, isProposal: true)
+    }
+
+    private func openOrderTicket(draft: OrderDraft, reviews: Bool, focusesPrice: Bool, isProposal: Bool = false) async -> Bool {
         let act = LoggedAct(log, "open-order-ticket", ["reviews": reviews]); defer { act.end() }
         guard passesGate(for: draft.contract) else {
             trading.contractFocusingPriceInTicket = nil
@@ -452,7 +464,7 @@ extension KeelStore {
         }
         let id = draft.contract.id
         let replaced = activeOrderDraft?.contract.id == id ? activeOrderDraft : parkedOrderDraftsByKey[id]
-        showOrderWindow(draft, isUnderReview: false, focusesPrice: focusesPrice)
+        showOrderWindow(draft, isUnderReview: false, focusesPrice: focusesPrice, opened: isProposal ? OpenedOrder(shown: draft) : nil)
         if let replaced, replaced != draft { await recordDiscard(of: replaced, redo: draft) }
         await loadFacts(for: draft.contract)
         // The user may have gone on, or left, while IBKR answered.
@@ -535,12 +547,7 @@ extension KeelStore {
     public func closeOrderWindow() async {
         let act = LoggedAct(log, "close-order-window"); defer { act.end() }
         guard !isReviewBeingSent else { act.no("isReviewBeingSent"); return }
-        let keptName: String?
-        if let draft = activeOrderDraft, isActiveOrderDraftTouched, !isUnanswered(draft) {
-            keptName = tradingPhrases.contractLabel(draft.contract)
-        } else {
-            keptName = nil
-        }
+        let keptName = draftThatStays.map { tradingPhrases.contractLabel($0.contract) }
         closeOrderWindowParkingDraft()
         if let keptName {
             await postTradingNote(
@@ -802,6 +809,8 @@ extension KeelStore {
                 do {
                     switch submission {
                     case .place(let request):
+                        // Whoever sent an order meant it: refused, it stays as a draft.
+                        self.trading.openedOrder = nil
                         let replaced = self.liveOpenOrders.filter { request.cancelsWorkingOrderIds.contains($0.id) }
                         toReplace = replaced
                         for order in replaced { self.trading.stopsOfFailedClose[order.id] = nil }

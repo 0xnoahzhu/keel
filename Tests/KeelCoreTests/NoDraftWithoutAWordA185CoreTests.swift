@@ -108,19 +108,20 @@ struct NoDraftWithoutAWordA185CoreTests {
         }
     }
 
-    @Test("A click in the order book puts its price into the kept draft, as into the open one, and leaves the rest of the order", arguments: Kind.allCases)
+    @Test("A click in the order book on the side of the kept draft puts its price into it, as into the open one, and leaves the rest of the order; the other side turns it", arguments: Kind.allCases)
     func bookKeepsTheOrder(kind: Kind) async throws {
         try await withStore { store, _, _ in
             let nvda = try stock("NVDA", store)
             let draft = kind.draft(nvda, written(nvda))
+            let isBuying = draft.side == .buy
             await open(draft, in: store)
-            #expect(store.clickOrderBookLevel(side: .bid, price: 181.37, symbol: "NVDA"))
+            #expect(store.clickOrderBookLevel(side: isBuying ? .ask : .bid, price: 181.37, symbol: "NVDA"))
             let filled = try #require(store.activeOrderDraft)
             await store.discardOrderDraft(contractId: nvda.id)
 
             await keep(draft, in: store)
             let steps = store.undoSnapshot.undoEntries.count, note = store.undoSnapshot.note(for: KeelStore.draftNotes)
-            #expect(store.clickOrderBookLevel(side: .bid, price: 181.37, symbol: "NVDA"))
+            #expect(store.clickOrderBookLevel(side: isBuying ? .ask : .bid, price: 181.37, symbol: "NVDA"))
             #expect(store.activeOrderDraft == filled)
             #expect(store.parkedOrderDraftsByKey.isEmpty)
             #expect(store.overlays.sheet?.id == KeelStore.orderWindowSheetId)
@@ -134,8 +135,10 @@ struct NoDraftWithoutAWordA185CoreTests {
 
             for _ in 0..<50 { await Task.yield() }
             #expect(store.undoSnapshot.undoEntries.count == steps && store.undoSnapshot.note(for: KeelStore.draftNotes) == note)
-            #expect(store.clickOrderBookLevel(side: .ask, price: 181.40, symbol: "NVDA"))
-            #expect(store.activeOrderDraft?.limitPrice == 181.40 && store.activeOrderDraft?.side == draft.side)
+            // The other side of the book: the side that was clicked (A212).
+            #expect(store.clickOrderBookLevel(side: isBuying ? .bid : .ask, price: 181.40, symbol: "NVDA"))
+            #expect(store.activeOrderDraft?.limitPrice == 181.40 && store.activeOrderDraft?.side == (isBuying ? .sell : .buy))
+            #expect(store.activeOrderDraft?.quantity == draft.quantity && store.activeOrderDraft?.tif == expected.tif)
         }
     }
 
@@ -146,7 +149,7 @@ struct NoDraftWithoutAWordA185CoreTests {
             try await write("\(try #require(store.livePositions.first { $0.contract.id == msft.id }).quantity + 25)", .quantity, msft, in: store)
             #expect(store.parkedOrderDraftsByKey[msft.id]?.follows(.limit) == true)
             if isOpen { #expect(store.resumeParkedDraft(key: msft.id)) }
-            #expect(store.clickOrderBookLevel(side: .bid, price: 390.12, symbol: "MSFT"))
+            #expect(store.clickOrderBookLevel(side: .ask, price: 390.12, symbol: "MSFT"))
             #expect(store.activeOrderDraft?.quantity == 25 && store.activeOrderDraft?.side == .buy)
             await broker.say([.quoteUpdated(
                 contractId: msft.id, quote: Quote(symbol: "MSFT", last: 401, bid: 400.9, ask: 401.1, previousClose: 399, lastTradeTimestamp: clock.now)

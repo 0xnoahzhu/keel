@@ -523,7 +523,7 @@ public enum TicketCalculator: Sendable {
                 context: ReviewWarningContext(priceIncrementRule: rule, now: context.isWorkingOrder ? nil : now)
             )
             // What is wrong with the time has to be ticked in the review, and is said here already.
-            for rw in reviewTypeWarnings where (!rw.mustTick || rw.id == "W11") && rw.id.hasPrefix("W") && rw.id != "W10" {
+            for rw in reviewTypeWarnings where (!rw.mustTick || rw.id == "W4" || rw.id == "W11") && rw.id.hasPrefix("W") && rw.id != "W10" {
                 if !diagnostics.contains(where: { $0.text == rw.text }) {
                     diagnostics.append(TicketDiagnostic(level: .warning, text: rw.text))
                 }

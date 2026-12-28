@@ -65,7 +65,7 @@ struct UsingNoDraftWithoutAWordA185Tests {
         #expect(await user.nowMisses(.kind(OrderFormView.self)))
     }
 
-    @Test("A click on a rung goes on with the kept draft: only the price is another one, and ⌘Z has nothing to say about it", arguments: languages)
+    @Test("A click on a rung goes on with the kept draft at its price, an ask as Buy and a bid as Sell; closed as it was opened, the draft stays as it was", arguments: languages)
     func clickInTheBook(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
             user.marketMoves = false
@@ -80,19 +80,26 @@ struct UsingNoDraftWithoutAWordA185Tests {
 
             let book = user.controller.tradePageViewController.detailViewController.bookAndTapeView.bookPane
             book.layoutSubtreeIfNeeded()
-            let rung = try #require(book.rowPlacements.first { $0.row.side == .bid && $0.row.isInteractive })
-            let place = book.convert(CGPoint(x: rung.frame.midX, y: rung.frame.midY), to: nil)
-            try await user.click(.at(place.x, user.window.frame.height - place.y))
-            #expect(await user.nowSees(.kind(OrderFormView.self)))
-            #expect(user.draft?.limitPrice == rung.row.price)
-            #expect(user.draft?.side == .buy && user.draft?.quantity == 250 && user.draft?.tif == .gtc && user.draft?.hasBracket == true)
-            #expect(user.draft?.bracketStopPrice == 160 && user.draft?.bracketTargetPrice == 210 && user.draft?.tradingHours == draft.tradingHours)
-            #expect(try field(say("ticket.size.quantity", user), user).stringValue == "250")
-            #expect(user.store.draftNote(forContractId: draft.contract.id) == nil)
-            try await closeWindow(user)
+            for (rungSide, side) in [(TradeOrderBookRowViewModel.Side.ask, OrderSide.buy), (.bid, .sell), (.ask, .buy)] {
+                let rung = try #require(book.rowPlacements.first { $0.row.side == rungSide && $0.row.isInteractive })
+                let place = book.convert(CGPoint(x: rung.frame.midX, y: rung.frame.midY), to: nil)
+                try await user.click(.at(place.x, user.window.frame.height - place.y))
+                #expect(await user.nowSees(.kind(OrderFormView.self)))
+                #expect(user.draft?.side == side && user.draft?.limitPrice == rung.row.price, "\(rungSide)")
+                #expect(user.draft?.quantity == 250 && user.draft?.tif == .gtc && user.draft?.tradingHours == draft.tradingHours)
+                #expect(user.draft?.hasBracket == true && user.draft?.bracketStopPrice == 160 && user.draft?.bracketTargetPrice == 210)
+                #expect(try field(say("ticket.size.quantity", user), user).stringValue == "250")
+                // Stop and target of a buy are marked in a sell, and Review waits for them.
+                let drawn = user.drawnTexts(in: user.controller.orderWindowSheetController.view).map(\.text)
+                #expect(user.controller.orderWindowSheetController.isReviewButtonEnabled == (side == .buy), "\(rungSide)")
+                #expect(drawn.contains(say("ticket.fact.stopWrongSide", user)) == (side == .sell), "\(rungSide)")
+                #expect(drawn.contains(say("ticket.fact.targetWrongSide", user)) == (side == .sell), "\(rungSide)")
+                #expect(user.store.draftNote(forContractId: draft.contract.id) == nil)
+                try await closeWindow(user)
+                #expect(user.store.parkedOrderDraftsByKey[draft.contract.id] == draft, "\(rungSide)")
+            }
 
-            let filled = user.store.parkedOrderDraftsByKey[draft.contract.id]
-            #expect(filled?.quantity == 250 && filled?.limitPrice == rung.row.price)
+            let filled = draft
             #expect(undoTitle(user) == title)
             await user.press("z", .command)
             #expect(user.store.parkedOrderDraftsByKey[draft.contract.id] == filled)

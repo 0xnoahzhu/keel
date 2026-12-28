@@ -2443,7 +2443,7 @@ public final class KeelStore {
 
     /// Number of unsent order drafts (parked plus open touched draft) that closing Keel would lose (`A192`).
     public var unsentOrderDraftCount: Int {
-        parkedOrderDraftsByKey.count + ((activeOrderDraft != nil && isActiveOrderDraftTouched) ? 1 : 0)
+        parkedOrderDraftsByKey.count + (draftThatStays == nil ? 0 : 1)
     }
 
     /// True while an order ticket or review sheet is actively open (`A192`: bell update notices wait until it closes).
@@ -2871,21 +2871,10 @@ public final class KeelStore {
                     closeOrderWindowParkingDraft()
                 }
                 parkedOrderDraftsByKey.removeValue(forKey: contract.id)
-                if kept.side != side {
-                    if let environment {
-                        var ticket = OrderTicketViewModel(draft: kept, environment: environment)
-                        ticket.chooseSide(side)
-                        activeOrderDraft = ticket.draft
-                    } else {
-                        var turned = kept
-                        turned.side = side
-                        turned.isClosingPosition = false
-                        activeOrderDraft = turned
-                    }
-                } else {
-                    activeOrderDraft = kept
-                }
-                isActiveOrderDraftTouched = activeOrderDraft?.isTouched ?? true
+                let shown = turned(kept, to: side)
+                activeOrderDraft = shown
+                isActiveOrderDraftTouched = shown.isTouched
+                trading.openedOrder = openDraft == nil ? OpenedOrder(shown: shown, kept: kept) : nil
             } else {
                 // The defaults of Settings and of the order type (hours, size mode, stop and target) come from the ticket (T18).
                 guard let environment else { return act.no() }
@@ -2902,6 +2891,7 @@ public final class KeelStore {
                 draft.isTouched = false
                 activeOrderDraft = draft
                 isActiveOrderDraftTouched = false
+                trading.openedOrder = nil
             }
 
         case .replaceWithOrder:
@@ -2919,6 +2909,7 @@ public final class KeelStore {
             draft.proposedPrices = Set(ProposedPrice.allCases)
             activeOrderDraft = draft
             isActiveOrderDraftTouched = true
+            trading.openedOrder = OpenedOrder(shown: draft)
             if let replaced = keptDraft, replaced.isTouched, replaced != draft {
                 Task { @MainActor [weak self] in await self?.recordDiscard(of: replaced, redo: draft) }
             }
@@ -2932,8 +2923,31 @@ public final class KeelStore {
         return true
     }
 
+    /// The draft that is kept when the order window closes now: the order as the person wrote it. A window that closes as it was opened
+    /// leaves everything as it stood before: what Keel filled in is no draft, and a kept draft is the one it was.
+    var draftThatStays: OrderDraft? {
+        guard let draft = activeOrderDraft, isActiveOrderDraftTouched, !isUnanswered(draft) else { return nil }
+        guard let opened = trading.openedOrder, opened.shown.isSameOrder(as: draft) else { return draft }
+        return opened.kept
+    }
+
+    /// A kept draft with the side of what was clicked: a button, a key or a rung of the book decides it, never the draft. Prices that make
+    /// no sense for the new side are marked in the window and hold the review back.
+    func turned(_ draft: OrderDraft, to side: OrderSide) -> OrderDraft {
+        guard draft.side != side else { return draft }
+        guard let environment = orderTicketEnvironment(for: draft.contract) else {
+            var turned = draft
+            turned.side = side
+            turned.isClosingPosition = false
+            return turned
+        }
+        var ticket = OrderTicketViewModel(draft: draft, environment: environment)
+        ticket.chooseSide(side)
+        return ticket.draft
+    }
+
     private func parkAndClearOrderWindowState() {
-        if let draft = activeOrderDraft, isActiveOrderDraftTouched, !isUnanswered(draft) {
+        if let draft = draftThatStays {
             parkedOrderDraftsByKey[draft.contract.id] = draft
         } else if let draft = activeOrderDraft {
             orderThreads.draftDiscarded(contractId: draft.contract.id)
@@ -2941,6 +2955,7 @@ public final class KeelStore {
         // What the window said about its draft goes with it.
         trading.draftNoteOwner = nil
         trading.contractFocusingPriceInTicket = nil
+        trading.openedOrder = nil
         activeOrderDraft = nil
         isActiveOrderDraftTouched = false
         isOrderReviewOpen = false
@@ -3288,9 +3303,11 @@ public final class KeelStore {
     /// Facts IBKR sent for the trading views, the open review, and what the palette remembers.
     public internal(set) var trading = TradingWorkspace()
 
-    /// Shows the order window on `draft`, or its review. The draft of another contract is parked first.
-    func showOrderWindow(_ draft: OrderDraft, isUnderReview: Bool, focusesPrice: Bool = false) {
+    /// Shows the order window on `draft`, or its review. The draft of another contract is parked first. `opened`: what the window was
+    /// opened with when that is not yet an order the person wrote.
+    func showOrderWindow(_ draft: OrderDraft, isUnderReview: Bool, focusesPrice: Bool = false, opened: OpenedOrder? = nil) {
         if let open = activeOrderDraft, open.contract.id != draft.contract.id { closeOrderWindowParkingDraft() }
+        trading.openedOrder = opened
         registerContract(draft.contract)
         parkedOrderDraftsByKey[draft.contract.id] = nil
         activeOrderDraft = draft
@@ -5279,14 +5296,17 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    internal func activateT16OrderDraft(_ draft: OrderDraft, removeParkedKey: String?) {
+    /// `isProposal`: Keel filled the order in. `kept`: the draft of the person that it goes on with, as it was kept.
+    internal func activateT16OrderDraft(_ draft: OrderDraft, removeParkedKey: String?, isProposal: Bool = false, kept: OrderDraft? = nil) {
         if let key = removeParkedKey {
             parkedOrderDraftsByKey.removeValue(forKey: key)
         }
         // The window shows a review whose order is on its way: the draft is kept for later.
         guard !isReviewBeingSent else { return parkOrderDraftDirectly(draft) }
-        activeOrderDraft = onPriceSteps(draft)
+        let shown = onPriceSteps(draft)
+        activeOrderDraft = shown
         isActiveOrderDraftTouched = true
+        trading.openedOrder = isProposal || kept != nil ? OpenedOrder(shown: shown, kept: kept) : nil
         trading.contractFocusingPriceInTicket = nil
         isOrderReviewOpen = false
         overlays.sheet = SheetOverlay(id: "orderWindow")
@@ -5819,7 +5839,7 @@ public final class KeelStore {
             guard let again = StrategyAgain(order) else { return act.no("a leg the builder does not take") }
             return act.said(await openStrategy(again))
         }
-        return act.said(await openOrderTicket(draft: onPriceSteps(OrderDraft(correcting: order)), reviews: false))
+        return act.said(await openOrderTicket(proposing: onPriceSteps(OrderDraft(correcting: order))))
     }
 
     /// `Fix and Send Again…` on a stop that never went live: a stop 2% beyond the market, for as many shares as the rejected
@@ -5856,6 +5876,7 @@ public final class KeelStore {
         parkedOrderDraftsByKey.removeValue(forKey: id)
         activeOrderDraft = stepped
         isActiveOrderDraftTouched = true
+        trading.openedOrder = OpenedOrder(shown: stepped)
         trading.contractFocusingPriceInTicket = nil
         openSheet("orderWindow")
         if let replaced, replaced != stepped {

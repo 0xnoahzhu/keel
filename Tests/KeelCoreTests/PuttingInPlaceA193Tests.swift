@@ -199,6 +199,11 @@ struct PuttingInPlaceA193Tests {
         let installer = ScriptedInstaller { $0.can = false }
         try await opens(installer) { store, _, _ in
             _ = store.openOrderTicket(symbol: "NVDA", side: .buy, menuOrderType: .limit, quantity: 7)
+            // What Keel filled in is no loss; what the person changes in it is (`A212`).
+            #expect(store.unsentOrderDraftCount == 0)
+            var changed = try #require(store.activeOrderDraft)
+            changed.quantity = 8
+            store.updateOrderDraft(changed)
             #expect(store.unsentOrderDraftCount == 1 && page(store).lostOrdersWarning == nil)
             store.releaseUpdate.pressPrimaryAction()
             #expect((store.effects.urlOpener as? SilentURLOpener)?.openedURLs.map(\.absoluteString) == ["https://github.com/0xnoahzhu/keel/releases/tag/v0.0.2"])

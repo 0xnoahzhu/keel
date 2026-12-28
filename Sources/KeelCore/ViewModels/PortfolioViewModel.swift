@@ -4572,18 +4572,8 @@ extension KeelStore {
         switch draftHandling {
         case .keepDraft, .keepDraftOrSuggest:
             if let kept = keptDraft {
-                var restored = kept
-                if restored.side != side {
-                    if let environment = orderTicketEnvironment(for: contract) {
-                        var ticket = OrderTicketViewModel(draft: restored, environment: environment)
-                        ticket.chooseSide(side)
-                        restored = ticket.draft
-                    } else {
-                        restored.side = side
-                        restored.isClosingPosition = false
-                    }
-                }
-                showOrderWindow(restored, isUnderReview: false)
+                let shown = turned(kept, to: side)
+                showOrderWindow(shown, isUnderReview: false, opened: openDraft == nil ? OpenedOrder(shown: shown, kept: kept) : nil)
                 Task { [weak self] in await self?.loadFacts(for: contract) }
                 return true
             }
@@ -4628,7 +4618,7 @@ extension KeelStore {
                 proposedPrices: [.limit, .stop]
             ).onPriceSteps(rule: priceRule(of: contract))
         }
-        showOrderWindow(draft, isUnderReview: false)
+        showOrderWindow(draft, isUnderReview: false, opened: isExplicitOrder ? OpenedOrder(shown: draft) : nil)
         if isExplicitOrder, let replaced = keptDraft, replaced.isTouched, replaced != draft {
             Task { @MainActor [weak self] in await self?.recordDiscard(of: replaced, redo: draft) }
         }

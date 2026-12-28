@@ -59,7 +59,7 @@ extension KeelStore {
         guard let environment = orderTicketEnvironment(for: position.contract) else { return act.no("the account is not known yet") }
         let whole = abs(position.quantity.wholeShares)
         guard whole > 0 else { return act.no("less than one share is held") }
-        return await openOrderTicket(draft: OrderDraft(
+        return await openOrderTicket(proposing: OrderDraft(
             contract: position.contract,
             side: position.quantity > 0 ? .sell : .buy,
             orderType: "STP",
@@ -68,7 +68,7 @@ extension KeelStore {
             stopPrice: ProtectiveStop.proposedPrice(for: position, quote: environment.quote, rule: environment.priceIncrementRule),
             tif: .gtc,
             isTouched: true
-        ), reviews: false)
+        ))
     }
 
     /// The option that `B` and `S`, as keys and in the menu Trade, are about: the one of the selected row of Portfolio, as the buttons of the

@@ -194,7 +194,8 @@ struct AddStopKeepsTheWayBackA181CoreTests {
             // Close the order window, then Undo and Redo while closed.
             await store.closeOrderWindow()
             #expect(store.activeOrderDraft == nil)
-            #expect(store.parkedOrderDraftsByKey[amzn.id] == stop1)
+            // Nothing was changed in the stop that Keel filled in: it is no draft (`A212`). Undo and Redo go on as before.
+            #expect(store.parkedOrderDraftsByKey[amzn.id] == nil)
             #expect(await store.performUndo())
             expectAllFieldsEqual(store.parkedOrderDraftsByKey[amzn.id], parkedShares, context: "parked shares undo (closed)")
             #expect(await store.performRedo())
@@ -431,7 +432,10 @@ struct AddStopKeepsTheWayBackA181CoreTests {
             #expect(store.undoSnapshot.note(for: KeelStore.draftNotes) == nil)
 
             // 3. Parked draft EQUAL to the new stop -> Caller 2 leaves no note and no undo step.
+            let stop = try #require(store.activeOrderDraft)
             store.closeOrderWindowParkingDraft()
+            #expect(store.parkedOrderDraftsByKey[amzn.id] == nil)
+            store.parkOrderDraft(stop, key: amzn.id)
             #expect(store.parkedOrderDraftsByKey[amzn.id]?.stopPrice == 212.00)
             let undoBefore3 = store.undoSnapshot.undoEntries.count
             #expect(await store.executePeekCommand(.notificationPrimary(notificationId: "rej-amzn-eq")))
