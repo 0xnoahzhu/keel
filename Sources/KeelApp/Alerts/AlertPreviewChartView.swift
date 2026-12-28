@@ -93,7 +93,7 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
             zones.append(ChartShadedZone(id: "alert-range", lowPrice: low, highPrice: high, tone: .alertRange))
         }
         let roles: [ChartSubPaneLineRole] = [.primary, .secondary, .tertiary]
-        return ChartCanvasModel(
+        var model = ChartCanvasModel(
             bars: series.bars,
             interval: .hour1,
             decimals: series.decimals,
@@ -132,6 +132,8 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
             includePrices: series.pricesInView,
             accessibilitySummary: summary
         )
+        model.lacksPrice = series.lacksPrice
+        return model
     }
 
     override func layout() {

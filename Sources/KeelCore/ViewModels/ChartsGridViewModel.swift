@@ -485,6 +485,12 @@ public struct ChartsGridTileViewModel: Sendable, Hashable, Codable, Identifiable
     public var viewedPart: ChartPart? = nil
     /// Default candle count for double-clicking the time axis (`A186`).
     public var automaticBarCount: Double = 0.0
+    /// The price of now that no quote names: the close of the running candles (`A211`).
+    public var runningPrice: Double? = nil
+    /// There is no price of now (`PriceOfNow`).
+    public var lacksPrice = false
+    /// `As of …` for an old price.
+    public var asOfText: String? = nil
 }
 
 /// Search candidate row in the `+ Add symbol` popover (`grid.js` `addVals`).
@@ -2141,7 +2147,7 @@ extension KeelStore {
             removeTip = ""
         }
 
-        return ChartsGridTileViewModel(
+        var tile = ChartsGridTileViewModel(
             hostId: hostId,
             tileIndex: tileIndex,
             symbol: symbol,
@@ -2192,6 +2198,11 @@ extension KeelStore {
             viewedPart: resolvedViewedPart,
             automaticBarCount: automaticBarCount
         )
+        let priceNow = priceOfNow(of: contract, quote: quote, key: series.key)
+        if case .running(let price) = priceNow { tile.runningPrice = price }
+        tile.lacksPrice = priceNow.isMissing
+        tile.asOfText = asOfOldPrice(quote)
+        return tile
     }
 
     private func resolveActiveCrosshairSyncMoment() -> SyncedCrosshairMoment? {
@@ -2539,7 +2550,7 @@ extension KeelStore {
         let quote = chartQuote(forSymbol: tile.symbol)
         var context = ChartTileContext(
             previousClose: quote?.previousClose,
-            lastPrice: quote?.last,
+            lastPrice: quote?.last ?? tile.runningPrice,
             schedule: schedule,
             sessionTag: session == .regular ? nil : phraseBook.sessionName(session),
             lines: tile.renderMode == .detailedCandles ? chartTilePriceLines(symbol: tile.symbol) : []

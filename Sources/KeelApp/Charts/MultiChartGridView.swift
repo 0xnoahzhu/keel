@@ -644,10 +644,11 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             }
             if previous?.context.sessionTag != content.context.sessionTag
                 || prevTile?.haltedTooltip != tile.haltedTooltip
+                || prevTile?.asOfText != tile.asOfText
                 || (isCompact && prevTile?.readout != tile.readout) {
                 headTrailingStripView.needsDisplay = true
             }
-            if showsReadoutRow && (prevTile?.readout != tile.readout || prevTile?.endsNow != tile.endsNow || prevTile?.messageText != tile.messageText) {
+            if showsReadoutRow && (prevTile?.readout != tile.readout || prevTile?.lacksPrice != tile.lacksPrice || prevTile?.asOfText != tile.asOfText || prevTile?.endsNow != tile.endsNow || prevTile?.messageText != tile.messageText) {
                 readoutStripView.needsDisplay = true
             }
         } else {
@@ -761,11 +762,12 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             },
             crosshair: hoveredBar == nil ? linkedBar.map { .linkedBar(barIndex: $0) } : nil,
             visibleRange: tile.bars.isEmpty ? nil : range,
-            cornerNote: tile.bars.isEmpty ? nil : tile.messageText,
+            cornerNote: tile.bars.isEmpty ? nil : tile.messageText ?? (asOfFitsInMarks ? nil : tile.asOfText),
             emptyState: tile.messageText.map { ChartEmptyStateSpec(message: $0) },
             accessibilitySummary: "\(tile.symbol) \(resolvedIntervalButtonLabel)"
         )
         model.barsBefore = tile.barsBefore
+        model.lacksPrice = tile.lacksPrice && !content.isReplaying
         model.part = tile.viewedPart
         model.automaticCount = tile.automaticBarCount
         model.extendedHours = content.extendedHours
@@ -864,9 +866,12 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
                 )
             }
             (symbolFont, priceFont, changeFont) = fonts(13)
+            // One dash says that there is no price; a second one for its change says nothing more (`A211`).
+            let change = tile.lastText == KeelFormat.emDash && tile.changePercentText == KeelFormat.emDash ? "" : tile.changePercentText
+            showsChange = !change.isEmpty
             for size in [13, 12, 11] as [CGFloat] {
                 (symbolFont, priceFont, changeFont) = fonts(size)
-                width = Self.width([(tile.symbol, symbolFont), (tile.lastText, priceFont), (tile.changePercentText, changeFont)])
+                width = Self.width([(tile.symbol, symbolFont), (tile.lastText, priceFont)] + (showsChange ? [(change, changeFont)] : []))
                 if width <= room { return }
             }
             showsChange = false
@@ -1158,6 +1163,24 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
 
     /// `Delayed`, `Index` and `Frozen`, below the head of a small tile and in the head of a tile with candles.
     private var markTexts: [(String, KeelTagTone, String)] {
+        let texts = markTextsWithoutTime
+        guard let asOf = tile.asOfText, asOfFitsInMarks else { return texts }
+        return texts + [(asOf, .neutral, tile.frozenTooltip)]
+    }
+
+    /// Whether the time of an old price stands whole behind the other marks; where it does not, it stands in the corner of the candles.
+    private var asOfFitsInMarks: Bool {
+        guard let asOf = tile.asOfText else { return false }
+        let gap: CGFloat = showsCandles ? 6 : 4
+        let marksWidth = (markTextsWithoutTime.map(\.0) + [asOf]).reduce(CGFloat(0)) {
+            $0 + KeelTagView.measuredSize(for: KeelTagModel(text: $1, tone: .neutral)).width + gap
+        }
+        guard showsCandles else { return 8 + marksWidth + 4 <= tileRect.width }
+        let head = HeadTexts(tile: tile, isOverCandles: true, room: .greatestFiniteMagnitude)
+        return 8 + head.width + intervalWidth + gap + marksWidth + 26 <= tileRect.width
+    }
+
+    private var markTextsWithoutTime: [(String, KeelTagTone, String)] {
         var texts: [(String, KeelTagTone, String)] = []
         if let halted = tile.haltedTooltip { texts.append((localizer.string("trade.halted"), .danger, halted)) }
         if showsCandles {
@@ -1346,7 +1369,9 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             }
         }
         // While the newest candles are missing, the last one there is not the latest (`A82`).
-        if hoveredBar == nil, pinnedBar != nil || (tile.messageText == nil && tile.endsNow && !tile.isFrozen) {
+        // Nor is it without a price of now, and beside an old one (`A211`).
+        let isLatest = tile.messageText == nil && tile.endsNow && !tile.isFrozen && !tile.lacksPrice && tile.asOfText == nil
+        if hoveredBar == nil, pinnedBar != nil || isLatest {
             let tag = pinnedBar == nil
                 ? KeelTagModel(text: localizer.string("trade.latest"), tone: .neutral)
                 : KeelTagModel(text: localizer.string("trade.pinned"), tone: .info)

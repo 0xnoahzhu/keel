@@ -1762,6 +1762,10 @@ extension KeelStore {
                     }
                     return nil
                 }()
+                let stock = rule.subject.underlyingSymbol.map(PeekBuildContext.normalized).flatMap { equityOrIndexContract(forSymbol: $0) }
+                let priceNow = priceOfNow(
+                    of: stock, quote: alertCtx.quote, key: stock.map { alertPreviewChartSeries(of: $0, intervalId: resolvedIntervalId).key }
+                )
                 payload = PeekAlertKind.buildAlert(
                     rule: rule,
                     context: context,
@@ -1769,7 +1773,9 @@ extension KeelStore {
                     alertRemark: remark,
                     alertContext: alertCtx,
                     chartIntervalId: resolvedIntervalId,
-                    fastMoveChangePercent: fastMovePct
+                    fastMoveChangePercent: fastMovePct,
+                    priceOfNow: priceNow,
+                    asOfText: asOfOldPrice(alertCtx.quote)
                 )
             } else {
                 payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: fallbackSym ?? navigation.activeSymbol, context: context)
@@ -2189,7 +2195,7 @@ extension KeelStore {
     ) -> AlertSubjectContext {
         let sym = rule.subject.underlyingSymbol.map(PeekBuildContext.normalized)
         let stockContract = sym.flatMap { equityOrIndexContract(forSymbol: $0) }
-        let quote = sym.flatMap { marketData.quote($0).value } ?? stockContract.flatMap { liveQuote(for: $0) }
+        let quote = (sym.flatMap { marketData.quote($0).value } ?? stockContract.flatMap { liveQuote(for: $0) })?.withoutUnusablePrice
         var optionQuote: Quote?
         var position = rule.subject.position
         if case .option(let optContract, let held) = rule.subject {

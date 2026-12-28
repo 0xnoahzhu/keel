@@ -287,6 +287,7 @@ extension KeelStore {
     }
 
     func alertClockTicked() async {
+        if isStarted, market.firstPriceWaitsEnded() { bumpVersion() }
         guard isStarted, connectionState.isConnected else { return }
         let now = clock.now
         let day = SessionSchedule.usEquities.tradeDate(at: now)

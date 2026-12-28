@@ -393,6 +393,7 @@ public final class AlertWindowViewModel {
     private var observerId: UUID?
     private var isClosed = false
     private var newsProviderNames: [String] = []
+    private let openedAt: Date
     private var datasets: [AlertHoursChoice: AlertPreviewDataset] = [:]
     /// Suggested numbers of each kind at the opening prices.
     private var suggestions: [AlertKindId: AlertParameterValues] = [:]
@@ -419,6 +420,7 @@ public final class AlertWindowViewModel {
     public init?(request: AlertWindowRequest, store: KeelStore, catalog: AlertKindCatalog = .shared) {
         self.store = store
         self.catalog = catalog
+        openedAt = store.clock.now
         let configuration = store.settings.alertConfiguration
 
         if case .edit(let ruleId) = request {
@@ -695,6 +697,15 @@ public final class AlertWindowViewModel {
     public var lastPriceText: String? {
         // An option that has not traded today has a midpoint, and it is what these alerts look at.
         (shownQuote?.last ?? (isOption ? shownQuote?.midpoint : shownQuote?.previousClose)).map { subject.priceText($0) }
+            ?? (!isOption && priceNow.isMissing ? KeelFormat.emDash : nil)
+    }
+
+    /// `As of …` behind an old price (`A211`).
+    public var priceAgeText: String? { store.asOfOldPrice(shownQuote) }
+
+    private var priceNow: PriceOfNow {
+        guard let contract = subject.underlyingSymbol.flatMap({ store.equityOrIndexContract(forSymbol: $0) }) else { return .awaited }
+        return store.priceOfNow(of: contract, quote: liveQuote, shownSince: openedAt)
     }
 
     public var changeText: String? {
@@ -723,7 +734,9 @@ public final class AlertWindowViewModel {
         return subject.contract.flatMap { store.liveQuote(for: $0) }
     }
 
-    private var liveQuote: Quote? {
+    private var liveQuote: Quote? { quoteAsSent?.withoutUnusablePrice }
+
+    private var quoteAsSent: Quote? {
         subject.underlyingSymbol.flatMap { store.equityOrIndexContract(forSymbol: $0) }.flatMap { store.liveQuote(for: $0) }
     }
 
@@ -1076,7 +1089,8 @@ public final class AlertWindowViewModel {
     }
 
     private var alreadyTrueText: String? {
-        guard invalidText == nil else { return nil }
+        // Of a last price that is none nothing is true already: a price of zero is no fall of a hundred percent (`A211`).
+        guard invalidText == nil, quoteAsSent?.last == nil || quoteAsSent?.usableLast != nil else { return nil }
         let context = makeContext()
         return store.alreadyTrueText(
             subject: subject, condition: catalog.makeDefaultCondition(for: kind, overrides: parameters(for: kind), context: context), hours: hours,
@@ -1648,6 +1662,8 @@ public struct AlertPreviewSeries: Sendable, Hashable {
     public let overlay: [Double?]
     public let marks: [Mark]
     public let pane: Pane?
+    /// There is no price of now (`PriceOfNow`).
+    public var lacksPrice = false
 }
 
 extension AlertWindowViewModel {
@@ -1661,7 +1677,8 @@ extension AlertWindowViewModel {
         let level = catalog.chartLevelPrice(for: kind, parameters: parameters, context: openingContext)
         let range = catalog.chartRangeZone(for: kind, parameters: parameters, context: openingContext)
             .flatMap { Self.partWithinReach(of: $0, bars: bars) }
-        return AlertPreviewSeries(
+        let now = priceNow
+        var series = AlertPreviewSeries(
             bars: bars,
             decimals: shownDecimals(of: bars),
             schedule: data.schedule,
@@ -1673,7 +1690,7 @@ extension AlertWindowViewModel {
             rangeLow: range?.low,
             rangeHigh: range?.high,
             pricesInView: Self.pricesWorthShowing([level, range?.low, range?.high], bars: bars),
-            lastPrice: makeContext().quote?.last,
+            lastPrice: now.value,
             overlay: result.overlayLine,
             // Several events can share a bar: one that sounds is drawn last, so that no quiet one hides it.
             marks: (result.events.filter { !$0.soundsUnderSelectedRule } + result.events.filter(\.soundsUnderSelectedRule)).map { event in
@@ -1700,6 +1717,8 @@ extension AlertWindowViewModel {
                 )
             }
         )
+        series.lacksPrice = now.isMissing
+        return series
     }
 
     /// A range far from the market would flatten the candles like a far level.

@@ -31,6 +31,8 @@ final class AlertSentenceRowView: AlertsSurfaceView {
     private var pooledFields: [AlertNumberTokenView] = []
     private var pickers: [AlertFieldKey: KeelPullDownButton] = [:]
     let nowLabel: AlertsTextView
+    /// The height that the line about the market last had: without a price of now it is empty and keeps its room, so nothing below moves (`A211`).
+    private var nowRoom: CGFloat = 0
     private var words: [(text: String, frame: CGRect)] = []
 
     private static var wordFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .semibold) }
@@ -51,6 +53,7 @@ final class AlertSentenceRowView: AlertsSurfaceView {
         if id != sentenceId {
             forgetFields()
             sentenceId = id
+            nowRoom = 0
         }
         nowLabel.ink = invalidText == nil ? .muted : .danger
         let nowText = invalidText ?? nowText
@@ -247,6 +250,9 @@ final class AlertSentenceRowView: AlertsSurfaceView {
         if nowHeight > 0 {
             placeView(nowLabel, CGRect(x: left, y: bottom + Self.nowGap, width: right - left, height: nowHeight))
             bottom += Self.nowGap + nowHeight
+            nowRoom = nowHeight
+        } else if nowRoom > 0 {
+            bottom += Self.nowGap + nowRoom
         }
         return bottom + Self.padding.bottom
     }

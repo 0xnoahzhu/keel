@@ -78,7 +78,7 @@ public struct OptionGreeks: Sendable, Hashable, Codable {
 /// Live, delayed, or frozen quote snapshot for a US stock, ETF, option, or index.
 public struct Quote: Sendable, Hashable, Codable {
     public let symbol: String
-    public let last: Double?
+    public private(set) var last: Double?
     public let lastSize: Int?
     public let bid: Double?
     public let ask: Double?
@@ -185,6 +185,17 @@ public struct Quote: Sendable, Hashable, Codable {
         self.lastTradeTimestamp = lastTradeTimestamp
         self.optionVolumeToday = optionVolumeToday
         self.optionVolumeAverage = optionVolumeAverage
+    }
+
+    /// The last price, when it is one: finite and above zero. IBKR sends `0` and `-1` where there is none.
+    public var usableLast: Double? { last.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } }
+
+    /// The same quote; a last price that is none is missing in it, and with it the change (`A211`).
+    public var withoutUnusablePrice: Quote {
+        guard last != nil, usableLast == nil else { return self }
+        var copy = self
+        copy.last = nil
+        return copy
     }
 
     /// The same quote, its high and low of the day and of 52 weeks reaching at least as far as `range`.

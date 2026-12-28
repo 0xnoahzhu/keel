@@ -778,6 +778,8 @@ public struct TradeQuoteHeaderViewModel: Sendable, Hashable, Codable {
     /// Trading is halted: the word beside the price, and what it means (`A102`).
     public var haltedText: String?
     public var haltedTooltip: String?
+    /// Whether the head says of when its price is: then the chart below does not say it again (`A211`).
+    public var namesTimeOfPrice = false
 }
 
 /// Range chip on Group 1 of the Trade chart toolbar (`5D 1M 3M YTD 1Y 5Y Max`, `A157`).
@@ -1129,6 +1131,14 @@ public struct TradeChartViewModel: Sendable, Hashable, Codable {
     public internal(set) var historyNote: String?
     /// Why the volume profile that is switched on is missing.
     public internal(set) var volumeProfileNote: String?
+    /// The price of now that no quote names: the close of the running candles (`A211`).
+    public internal(set) var runningPrice: Double?
+    /// There is no price of now (`PriceOfNow`).
+    public internal(set) var lacksPrice = false
+    /// What the tag of the price would say under it: the axis keeps the room for it while there is no price.
+    public internal(set) var countdownRoomText: String?
+    /// Where the prices stand while no quote says it, for the steps of the scale; it is never shown.
+    public internal(set) var levelWithoutQuote: Double?
 
     /// Computes the Trade chart container height for `viewportHeight`, expanding into the lower half when `Hide Details` (`⇧⌘Y`) is active (`Q-Peek.src.html` line 522).
     public static func recommendedChartHeight(
@@ -2469,6 +2479,8 @@ extension KeelStore {
         let dp = chartPriceDecimals(forSymbol: symbol)
         let quote = chartQuote(forSymbol: symbol)
         let lastPrice = quote?.last ?? 0.0
+        let levelWithoutQuote = quote?.last == nil ? priceLevelWithoutQuote(of: contract) : nil
+        let nearPrice = quote?.last ?? levelWithoutQuote ?? 0.0
 
         let rawLineDescriptors = buildRawLineDescriptors(symbol: symbol, quote: quote, decimals: dp)
         // Prices the user is working on are always on the scale; the others when they are near enough.
@@ -2480,7 +2492,7 @@ extension KeelStore {
             let price = drag?.initialPrice ?? item.price
             if item.kind == .draft || (item.kind == .order && abs(price - item.basePrice) > 1e-6) {
                 workedOnPrices.append(price)
-            } else if item.isFixedQuoteMark || (lastPrice > 0.0 && abs(price - lastPrice) / lastPrice < 0.035) {
+            } else if item.isFixedQuoteMark || (nearPrice > 0.0 && abs(price - nearPrice) / nearPrice < 0.035) {
                 otherPrices.append(price)
             }
         }
@@ -2493,6 +2505,7 @@ extension KeelStore {
             pricesIfNear: otherPrices
         )
 
+        let priceNow = priceOfNow(of: contract, quote: quote, key: computed.series.key)
         let quoteHeader = buildQuoteHeader(symbol: symbol, quote: quote, contract: contract, decimals: dp, boxWidth: box.width)
         let toolbar = buildToolbar(instanceId: instanceId, instance: inst, spec: computed.spec, contract: contract)
 
@@ -2540,7 +2553,10 @@ extension KeelStore {
             readoutSource = .latest
             // While the newest candles are missing, the last one there is not the latest (`A82`).
             // Beside a price that stands still it is not said either (A117).
-            readoutTag = !computed.series.endsNow || shownPriceStanding != nil ? nil : localizer.string("trade.latest")
+            // Without a price of now it is not either, and an old price says of when it is where nothing else does (`A211`).
+            readoutTag = !computed.series.endsNow || priceNow.isMissing ? nil
+                : quoteHeader.namesTimeOfPrice ? (shownPriceStanding != nil ? nil : localizer.string("trade.latest"))
+                : asOfOldPrice(quote) ?? (shownPriceStanding != nil ? nil : localizer.string("trade.latest"))
         }
 
         let readoutVM = chartReadout(
@@ -2575,24 +2591,21 @@ extension KeelStore {
 
         // Last price axis tag + countdown / Frozen
         let isFrozen = (quote?.feedKind.isFrozen == true) || (!connectionState.isConnected && !replayEngine.isReplaying)
+        func statusText() -> String? {
+            if replayEngine.isReplaying { return nil }
+            if isFrozen { return localizer.string("common.frozen") }
+            if let halted = quoteHeader.haltedText { return halted }
+            let left = ChartGeometry.countdown(
+                of: computed.bars, interval: computed.spec.barInterval, extendedHours: effectiveChartExtendedHours(for: contract),
+                at: clock.now, schedule: computed.schedule
+            )
+            return left.isEmpty ? nil : left
+        }
         let lastPriceTagVM: TradeChartLastPriceTagViewModel?
         if lastPrice > 0.0, !computed.bars.isEmpty {
             let ly = computed.frame.y(forPrice: lastPrice)
             if ly >= 0.0 && ly <= computed.frame.plot.height {
-                let countdownText: String?
-                if replayEngine.isReplaying {
-                    countdownText = nil
-                } else if isFrozen {
-                    countdownText = localizer.string("common.frozen")
-                } else if quoteHeader.haltedText != nil {
-                    countdownText = quoteHeader.haltedText
-                } else {
-                    let cd = ChartGeometry.countdown(
-                        of: computed.bars, interval: computed.spec.barInterval, extendedHours: effectiveChartExtendedHours(for: contract),
-                        at: clock.now, schedule: computed.schedule
-                    )
-                    countdownText = cd.isEmpty ? nil : cd
-                }
+                let countdownText = statusText()
                 let changeVal = quote?.change ?? 0.0
                 let lTone: SemanticValueTone = isFrozen ? .neutral : .forChange(changeVal, ofSymbol: symbol)
                 let tip: String
@@ -2785,6 +2798,10 @@ extension KeelStore {
             emptyState: emptyState,
             gallery: gallery
         )
+        if case .running(let price) = priceNow { model.runningPrice = price }
+        model.lacksPrice = priceNow.isMissing
+        model.countdownRoomText = priceNow.isMissing && !computed.bars.isEmpty ? statusText() : nil
+        model.levelWithoutQuote = levelWithoutQuote
         model.scalePrices = computed.scalePrices
         model.part = computed.part
         model.closeBefore = computed.series.closeBefore
@@ -2942,8 +2959,10 @@ extension KeelStore {
         // 2026-12-24); below it four, also when IB gives a step of a cent (`TRADE-4`).
         let contract = chartContract(forSymbol: symbol)
         guard contract?.kind != .index else { return 2 }
-        // Candles without a quote: the steps of the contract say whether there can be parts of a cent.
-        guard let price = chartQuote(forSymbol: symbol).flatMap({ $0.last ?? $0.previousClose }) else { return contract?.priceDecimals ?? 2 }
+        // Without a quote the candles say it; without either the steps of the contract say whether there can be parts of a cent.
+        guard let price = chartQuote(forSymbol: symbol).flatMap({ $0.last ?? $0.previousClose }) ?? priceLevelWithoutQuote(of: contract) else {
+            return contract?.priceDecimals ?? 2
+        }
         return KeelFormat.priceDecimals(price)
     }
 
@@ -2961,9 +2980,9 @@ extension KeelStore {
 
     /// The quote a chart shows: the store's, or the hub's for a symbol the store does not follow.
     public func chartQuote(forSymbol symbol: String) -> Quote? {
-        guard let contract = chartContract(forSymbol: symbol) else { return equityOrIndexQuote(forSymbol: symbol) }
-        if let quote = quote(for: contract) { return quote }
-        return replayEngine.isReplaying ? nil : market.quote(contract).value
+        guard let contract = chartContract(forSymbol: symbol) else { return equityOrIndexQuote(forSymbol: symbol)?.withoutUnusablePrice }
+        if let quote = quote(for: contract) { return quote.withoutUnusablePrice }
+        return replayEngine.isReplaying ? nil : market.quote(contract).value?.withoutUnusablePrice
     }
 
     private func buildQuoteHeader(
@@ -3183,6 +3202,8 @@ extension KeelStore {
                 )
                 : nil
         )
+        header.namesTimeOfPrice = (!lastTimeText.isEmpty && activeSession != .closed)
+            || (isFrozen && quote?.hasPrice == true && (why == nil || why == .standsStill) && (lostAt ?? quote?.standstill?.since) != nil)
         header.haltedText = isHalted ? localizer.string("trade.halted") : nil
         header.haltedTooltip = isHalted ? localizer.haltedHelp(symbol) : nil
         return header

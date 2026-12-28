@@ -186,6 +186,10 @@ public final class MarketHub {
     var heldBars: [MarketBarSeriesKey: HeldBars] = [:]
     var calmAt: Date?
     var calmTask: Task<Void, Never>?
+    /// Since when the first price of each needed quote is awaited; the distant past once the line has named one, or time is up (`A211`).
+    var firstPricesWantedAt: [String: Date] = [:]
+    /// There was a connection since the hub began: without one now, no first price is on its way.
+    var wasConnected = false
     /// Tells every five seconds how long Keel still waits, while it does (`A100`).
     var waitTask: Task<Void, Never>?
     var replayOfToday: Date?
@@ -357,6 +361,7 @@ public final class MarketHub {
             markDirectEvents = feed.mark
         }
         connectionState = await broker.connectionState()
+        if connectionState.isConnected { wasConnected = true }
         isStarted = true
 
         if let stream {
@@ -435,6 +440,7 @@ public final class MarketHub {
         linePlan.places = [:]
 
         quoteSlotsByContractId.removeAll()
+        firstPricesWantedAt.removeAll()
         bookSlotsByContractId.removeAll()
         tradesSlotsByContractId.removeAll()
         tradesWaits.values.forEach { $0.cancel() }
@@ -482,6 +488,7 @@ public final class MarketHub {
         case .connectionChanged(let newState):
             let wasConnected = connectionState.isConnected
             connectionState = newState
+            if newState.isConnected { self.wasConnected = true }
             if wasConnected && !newState.isConnected {
                 handleConnectionLost()
                 notifyChanged()
@@ -525,6 +532,9 @@ public final class MarketHub {
                 return
             }
             quotesByContractId[contractId] = .ready(mergedQuote, asOf: now)
+            if mergedQuote.usableLast != nil, firstPricesWantedAt[contractId].map({ $0 > .distantPast }) == true {
+                firstPricesWantedAt[contractId] = .distantPast
+            }
             if quotesByContractId.count > nextQuotesPruneAt { pruneCachedReadings() }
             if let g = mergedQuote.greeks {
                 greeksByContractId[contractId] = .ready(g, asOf: now)
@@ -674,7 +684,7 @@ public final class MarketHub {
 
     // MARK: - Lines the broker has lost or found again
 
-    private func isWithoutLine(_ line: MarketLineKind, _ contractId: String) -> Bool {
+    func isWithoutLine(_ line: MarketLineKind, _ contractId: String) -> Bool {
         contractIdsWithoutLine[line]?.contains(contractId) == true
     }
 
@@ -798,6 +808,7 @@ public final class MarketHub {
         for need in needs {
             registerContractFromNeed(need)
         }
+        noteFirstPricesWanted(needs.subtracting(previous))
 
         guard isStarted else { return }
         askingSurface = surface.rawValue
@@ -1638,6 +1649,7 @@ public final class MarketHub {
 
     private func giveBackLine(of cid: String) {
         guard let expiring = quoteSlotsByContractId.removeValue(forKey: cid) else { return }
+        firstPricesWantedAt[cid] = nil
         quoteWasReleased?(cid)
         quoteRefusals[cid] = nil
         greeksOfBefore.insert(cid)

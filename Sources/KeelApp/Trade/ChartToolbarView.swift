@@ -46,6 +46,12 @@ public struct TradeQuoteHeaderDisplayModel: Sendable, Hashable {
     public var haltedText: String?
     public var haltedTooltip: String?
 
+    /// The change as the head writes it: a dash while only the change is missing, nothing where there is no price either (`A211`).
+    var shownChangeText: String {
+        if changeText != KeelFormat.emDash { return "\(changeText) \(changePercentText)" }
+        return lastText == KeelFormat.emDash ? "" : KeelFormat.emDash
+    }
+
     public init(
         symbol: String,
         name: String,
@@ -675,7 +681,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             let changeFont = KeelTypography.figures(ofSize: 15, weight: .regular)
             let numberFont = KeelTypography.figures(ofSize: 13, weight: .regular)
             let arrowW = vm.directionArrow.isEmpty ? 0 : KeelTypography.measureSingleLine(vm.directionArrow, font: arrFont).width + 4
-            let fullChange = vm.changeText == KeelFormat.emDash ? KeelFormat.emDash : "\(vm.changeText) \(vm.changePercentText)"
+            let fullChange = vm.shownChangeText
             let changeW = KeelTypography.measureSingleLine(HeadFigures.widest(fullChange), font: changeFont).width
             let quoteW = KeelTypography.measureSingleLine(HeadFigures.widest(quoteText), font: numberFont).width
             needed += arrowW + changeW + 12 + quoteW + 12
@@ -880,7 +886,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             ? width(HeadFigures.widest(vm.extendedCloseComparisonLine ?? ""), textFont) + 12
             : 0
         let bidAskFullRoom: CGFloat = needsQuote ? (quoteLabelRoom + quoteRoom + sizesRoom) : 0
-        let fullChangeText = vm.changeText == KeelFormat.emDash ? KeelFormat.emDash : "\(vm.changeText) \(vm.changePercentText)"
+        let fullChangeText = vm.shownChangeText
         let sessionRoom: CGFloat = vm.sessionTag.flatMap { $0.isEmpty ? nil : $0 }.map {
             KeelTagView.measuredSize(for: KeelTagModel(text: $0, tone: .info, isCompact: false)).width + 6
         } ?? 0
@@ -922,11 +928,10 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         case .negative: chgColor = theme.fall
         case .neutral, .warning, .critical: chgColor = theme.text
         }
-        // Without a change there is one dash, at the height of the one in place of the price.
         let hasChange = vm.changeText != KeelFormat.emDash
         let arrowRoom = vm.directionArrow.isEmpty ? 0 : width(vm.directionArrow, arrFont) + 4
         // Beside the docked preview or in a narrow window where Bid x Ask needs room, the change steps down or yields so Bid x Ask stays whole.
-        let changeWords = hasChange ? ["\(vm.changeText) \(vm.changePercentText)", vm.changePercentText] : [KeelFormat.emDash]
+        let changeWords = hasChange ? ["\(vm.changeText) \(vm.changePercentText)", vm.changePercentText] : [vm.shownChangeText]
         let reservedAfterChange = (stateRoom == 0 ? 0 : stateRoom + 6) + indexRoom + (needsQuote ? quoteRoom + 12 : 0)
         let deltaStr = changeWords.first { x + arrowRoom + width($0, changeFont) <= maxContentX - reservedAfterChange }
             ?? (!needsQuote && indexRoom == 0 ? changeWords.first { x + arrowRoom + width($0, changeFont) <= maxContentX - (stateRoom == 0 ? 0 : stateRoom + 6) } : nil)

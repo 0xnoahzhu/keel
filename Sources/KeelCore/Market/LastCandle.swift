@@ -65,7 +65,7 @@ extension KeelStore {
     public func followingPrice(
         _ bars: [Bar], quote: Quote?, interval: BarInterval, extendedHours: Bool, of contract: Contract
     ) -> (bars: [Bar], isBehind: Bool, isLatest: Bool) {
-        guard let last = bars.last, let price = quote?.last, price.isFinite else { return (bars, false, true) }
+        guard let last = bars.last, let price = quote?.usableLast else { return (bars, false, true) }
         let state = LastCandle(
             last: last, interval: interval, extendedHours: extendedHours, trade: quote?.lastTradeTimestamp, now: clock.now,
             schedule: chartSchedule(for: contract), bars: bars

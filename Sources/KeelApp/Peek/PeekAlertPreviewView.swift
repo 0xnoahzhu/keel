@@ -63,6 +63,9 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
     private var headerSymbolRect: CGRect = .zero
     private var headerLastRect: CGRect = .zero
     private var headerChangeRect: CGRect = .zero
+    /// `As of …` behind the button of the interval, where it has room.
+    private var asOfRect: CGRect = .zero
+    private static let asOfFont = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
     private var accountLabelRect: CGRect = .zero
     private var accountValueRect: CGRect = .zero
     private var accountSublineRect: CGRect = .zero
@@ -125,6 +128,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
                 if !headerSymbolRect.isEmpty { rects.append(headerSymbolRect) }
                 if !headerLastRect.isEmpty { rects.append(headerLastRect) }
                 if !headerChangeRect.isEmpty { rects.append(headerChangeRect) }
+                if !asOfRect.isEmpty { rects.append(asOfRect) }
                 if !intervalButtonRect.isEmpty { rects.append(intervalButtonRect) }
                 if !chartRect.isEmpty { rects.append(chartRect) }
             }
@@ -217,6 +221,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
                 || previousVM?.headerChangePercentText != nextVM.headerChangePercentText
                 || previousVM?.headerChangeTone != nextVM.headerChangeTone
                 || previousVM?.isHeaderPriceStanding != nextVM.isHeaderPriceStanding
+                || previousVM?.asOfText != nextVM.asOfText
                 || previousVM?.accountValueText != nextVM.accountValueText
                 || previousVM?.accountSubline != nextVM.accountSubline
             if headerChanged {
@@ -254,9 +259,10 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
             ?? (try? Contract.stock(underlyingSymbol))
         guard let stockContract else { return }
 
-        let stockQuote = store.replayEngine.isReplaying
+        let stockQuote = (store.replayEngine.isReplaying
             ? store.quote(for: stockContract)
-            : (store.market.quote(stockContract).value ?? store.quote(for: stockContract))
+            : (store.market.quote(stockContract).value ?? store.quote(for: stockContract)))?.withoutUnusablePrice
+        let priceNow = store.priceOfNow(of: stockContract, quote: stockQuote, intervalOfAlertPreview: vm.intervalId)
         let dp = vm.chartDecimals
         let isReplaying = store.replayEngine.isReplaying
 
@@ -317,7 +323,8 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
             return price <= high + reach && price >= low - reach
         }
 
-        let lastPrice = stockQuote?.last ?? bars.last?.close ?? 0
+        // Without a price of now the last candle still says where the prices stand; it is not shown as one (`A211`).
+        let lastPrice = priceNow.value ?? bars.last?.close ?? 0
         var taggedLines: [ChartTaggedLine] = []
         var includePrices: [Double] = []
         var shadedZones: [ChartShadedZone] = []
@@ -519,7 +526,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
             sessionLabels: sessionLabels,
             schedule: schedule,
             previousClose: stockQuote?.previousClose,
-            lastPrice: lastPrice > 0 ? lastPrice : nil,
+            lastPrice: lastPrice > 0 && !priceNow.isMissing ? lastPrice : nil,
             lastPriceIsUp: (stockQuote?.change ?? 0) >= 0,
             countdownText: isFrozen ? loc.string("phrase.frozen") : nil,
             isFrozen: isFrozen,
@@ -536,6 +543,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
             cornerNote: seriesNote,
             accessibilitySummary: ([underlyingSymbol] + spokenLines).filter { !$0.isEmpty }.spokenList()
         )
+        model.lacksPrice = priceNow.isMissing
         model.today = store.chartToday(schedule)
         model.extendedHours = spec.barInterval.isIntraday
         chartCanvasView.model = model.withDates(inLocale: loc.language.localeIdentifier, clock: loc.clock)
@@ -642,6 +650,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
         headerSymbolRect = .zero
         headerLastRect = .zero
         headerChangeRect = .zero
+        asOfRect = .zero
         intervalButtonRect = .zero
         chartRect = .zero
         accountLabelRect = .zero
@@ -721,6 +730,13 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
             let btnX = min(insetX + contentW - btnSize.width, x + 8.0)
             let btnY = Self.headerRow1Y + (Self.headerRow1Height - btnSize.height) * 0.5
             intervalButtonRect = CGRect(x: btnX, y: btnY, width: btnSize.width, height: btnSize.height)
+            if let asOf = vm.asOfText {
+                let width = ceil(KeelTypography.measureSingleLine(asOf, font: Self.asOfFont).width) + 1.0
+                let asOfX = intervalButtonRect.maxX + 8.0
+                if asOfX + width <= insetX + contentW {
+                    asOfRect = CGRect(x: asOfX, y: Self.headerRow1Y, width: width, height: Self.headerRow1Height)
+                }
+            }
 
             // Chart box
             let chartH = vm.chartIndicator.hasSubPane ? Self.chartHeightWithSubPane : Self.chartHeightStandard
@@ -879,7 +895,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
             let lineRect = headerSymbolRect.union(headerLastRect).union(headerChangeRect.isEmpty ? headerLastRect : headerChangeRect)
             parts.append(.text(
                 vm.headerSymbolText,
-                PeekSpokenPart.joined(vm.headerLastText, vm.headerChangePercentText),
+                PeekSpokenPart.joined(vm.headerLastText, vm.headerChangePercentText, vm.asOfText ?? ""),
                 rect: lineRect
             ))
             if !readoutDisplayText.isEmpty {
@@ -999,6 +1015,9 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
                 font: chgFont,
                 color: chgColor
             )
+        }
+        if let asOf = vm.asOfText, !asOfRect.isEmpty {
+            KeelTypography.drawSingleLine(asOf, in: asOfRect, font: Self.asOfFont, color: theme.muted)
         }
     }
 

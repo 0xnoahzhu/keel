@@ -320,6 +320,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     let nameLabel: AlertsTextView
     let lastLabel: AlertsTextView
     let changeLabel: AlertsTextView
+    private let ageLabel: AlertsTextView
     let previewColumn: AlertPreviewColumnView
     let form: AlertFormView
     let footerLabel: AlertsTextView
@@ -342,6 +343,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         nameLabel = AlertsTextView(size: 13, lineHeight: 16, ink: .muted, theme: theme)
         lastLabel = AlertsTextView(size: 15, lineHeight: 20, weight: .semibold, usesFiguresFont: true, theme: theme)
         changeLabel = AlertsTextView(size: 13, lineHeight: 16, usesFiguresFont: true, theme: theme)
+        ageLabel = AlertsTextView(size: 13, lineHeight: 16, ink: .muted, theme: theme)
         previewColumn = AlertPreviewColumnView(theme: theme)
         form = AlertFormView(theme: theme)
         footerLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .muted, theme: theme)
@@ -356,7 +358,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         formScroll.verticalScrollElasticity = .none
         formScroll.documentView = form
 
-        [closeButton, titleLabel, subjectButton, nameLabel, lastLabel, changeLabel, previewColumn, formScroll,
+        [closeButton, titleLabel, subjectButton, nameLabel, lastLabel, changeLabel, ageLabel, previewColumn, formScroll,
          refusalLabel, footerLabel, cancelButton, saveButton].forEach(addSubview)
 
         closeButton.onClose = { [weak self] in self?.onCancel?() }
@@ -399,6 +401,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         nameLabel.toolTip = model.subjectDetail
         lastLabel.text = model.lastPriceText ?? ""
         changeLabel.text = model.changeText ?? ""
+        ageLabel.text = model.priceAgeText ?? ""
         changeLabel.ink = model.changeTone == .neutral ? .muted : model.changeTone == .positive ? .rise : .fall
         footerLabel.text = model.footer
         cancelButton.title = model.cancelTitle
@@ -425,11 +428,11 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     }
 
     private func showParts(hasNewParts: Bool) {
-        [subjectButton, nameLabel, lastLabel, changeLabel, previewColumn, formScroll, footerLabel, saveButton].forEach {
+        [subjectButton, nameLabel, lastLabel, changeLabel, ageLabel, previewColumn, formScroll, footerLabel, saveButton].forEach {
             $0.isHidden = isRefusal
         }
         refusalLabel.isHidden = !isRefusal
-        let words = [titleLabel, nameLabel, lastLabel, changeLabel, footerLabel].map(\.text)
+        let words = [titleLabel, nameLabel, lastLabel, changeLabel, ageLabel, footerLabel].map(\.text)
         layoutIfChanged([isRefusal, words, subjectButton.title, cancelButton.title, saveButton.title])
         if hasNewParts {
             needsLayout = true
@@ -472,6 +475,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         x = place(subjectButton, x: x, midY: middle) + 10
 
         let quoteWidth = lastLabel.text.isEmpty ? 0 : 12 + lastLabel.fittingWidth + (changeLabel.text.isEmpty ? 0 : 8 + changeLabel.fittingWidth)
+            + (ageLabel.text.isEmpty ? 0 : 8 + ageLabel.fittingWidth)
         let room = bounds.width - Self.margin - x - (quoteWidth == 0 ? 0 : quoteWidth + 10)
         let showNameWidth = room >= nameLabel.fittingWidth ? nameLabel.fittingWidth : max(0, room)
         x = place(nameLabel, x: x, midY: middle, width: showNameWidth)
@@ -479,7 +483,8 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         guard quoteWidth > 0 else { return }
         x = place(lastLabel, x: x + 22, midY: middle) + 8
         // Both numbers stand on one line of writing.
-        place(changeLabel, x: x, midY: middle + 1)
+        x = place(changeLabel, x: x, midY: middle + 1)
+        if !ageLabel.text.isEmpty { place(ageLabel, x: changeLabel.text.isEmpty ? x : x + 8, midY: middle + 1) }
     }
 
     /// Leading edge of the price, where its hairline runs.

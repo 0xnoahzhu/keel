@@ -172,6 +172,15 @@ public final class SeriesStore {
     /// When the last candle of a series came, or moved.
     func cameAt(for key: MarketBarSeriesKey) -> Date? { seriesByKey[key]?.cameAt }
 
+    /// The close of the newest candle there is of a contract, however old it is.
+    func newestClose(ofContract contractId: String) -> Double? {
+        seriesByKey.values
+            .filter { $0.contractId == contractId && $0.key.tradeDate == nil }
+            .compactMap { $0.reading.value?.last ?? $0.kept.last }
+            .filter { $0.close.isFinite && $0.close > 0 }
+            .max { $0.timestamp < $1.timestamp }?.close
+    }
+
     func answeredAt(for key: MarketBarSeriesKey) -> Date? { seriesByKey[key]?.answeredAt }
 
     /// Every series of a contract but `key`: they are asked for again, or forgotten.

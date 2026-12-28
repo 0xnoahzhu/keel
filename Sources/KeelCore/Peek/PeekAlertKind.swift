@@ -62,6 +62,8 @@ public struct PeekAlertPreviewViewModel: Sendable, Hashable, Codable {
     public let alertGroupTitle: String
     public let alertFacts: [PeekFactRowViewModel]
     public let provenanceLine: String
+    /// `As of …` when the price on the chart is an old one (`A211`).
+    public var asOfText: String?
 }
 
 // MARK: - Kind 12 (`A164`): Alert Preview Builder
@@ -105,7 +107,9 @@ internal enum PeekAlertKind {
         alertRemark: String?,
         alertContext: AlertSubjectContext,
         chartIntervalId: String,
-        fastMoveChangePercent: Double? = nil
+        fastMoveChangePercent: Double? = nil,
+        priceOfNow: PriceOfNow = .awaited,
+        asOfText: String? = nil
     ) -> PeekKindPayload {
         let loc = context.localizer
         let engine = EngineText(localizer: loc, now: context.clock.timestamp)
@@ -122,7 +126,7 @@ internal enum PeekAlertKind {
         let isIndex = !isAccount && !isOption && (underlyingInst?.kind == .index || rule.subject.contract?.kind == .index)
 
         // Quotes: option uses its own quote for header & facts; underlying quote drives the chart and underlying levels.
-        let underlyingQuote: Quote? = underlyingSymbol.map { context.quote(forSymbol: $0) }
+        let underlyingQuote: Quote? = underlyingSymbol.map { context.quote(forSymbol: $0).withoutUnusablePrice }
         let optionContract: Contract? = if case .option(let contract, _) = rule.subject { contract } else { nil }
         let optionQuote: Quote? = optionContract.flatMap { context.market.optionQuote($0).value } ?? alertContext.optionQuote
 
@@ -265,6 +269,9 @@ internal enum PeekAlertKind {
             alertContext: alertContext,
             fastMoveChangePercent: fastMoveChangePercent,
             underlyingQuote: underlyingQuote,
+            // The close of yesterday is no price of now: nothing is so far away from it (`A211`).
+            underlyingPrice: priceOfNow.value ?? (priceOfNow.isMissing ? nil : underlyingQuote?.last ?? underlyingQuote?.previousClose),
+            runningPrice: priceOfNow.value,
             optionQuote: optionQuote,
             underlyingDecimals: chartDecimals,
             optionDecimals: displayDecimals,
@@ -335,7 +342,7 @@ internal enum PeekAlertKind {
             openTooltip = loc.string("peek.alert.openPortfolioTip")
         }
 
-        let alertPreview = PeekAlertPreviewViewModel(
+        var alertPreview = PeekAlertPreviewViewModel(
             ruleId: rule.id,
             isAccountAlert: isAccount,
             isOptionAlert: isOption,
@@ -365,6 +372,7 @@ internal enum PeekAlertKind {
             alertFacts: alertFacts,
             provenanceLine: provenanceLine
         )
+        alertPreview.asOfText = asOfText
 
         let bodyHeight = PeekPanelMetrics.referenceHeightWithFoot
             - PeekPanelMetrics.titleBarHeight
@@ -599,6 +607,8 @@ internal enum PeekAlertKind {
         alertContext: AlertSubjectContext,
         fastMoveChangePercent: Double?,
         underlyingQuote: Quote?,
+        underlyingPrice: Double?,
+        runningPrice: Double?,
         optionQuote: Quote?,
         underlyingDecimals: Int,
         optionDecimals: Int,
@@ -636,13 +646,13 @@ internal enum PeekAlertKind {
             let refPrice: Double? = {
                 switch rule.condition.kind {
                 case .bidRisesAbove:
-                    return underlyingQuote?.bid ?? underlyingQuote?.last
+                    return validPositive(underlyingQuote?.bid) ?? underlyingQuote?.last
                 case .askFallsBelow:
-                    return underlyingQuote?.ask ?? underlyingQuote?.last
+                    return validPositive(underlyingQuote?.ask) ?? underlyingQuote?.last
                 case .optionPriceAbove, .optionPriceBelow:
                     return optionQuote?.midpoint ?? optionQuote?.last ?? optionQuote?.markPrice
                 default:
-                    return underlyingQuote?.last ?? underlyingQuote?.previousClose
+                    return underlyingPrice
                 }
             }()
             let distanceText: String = {
@@ -664,7 +674,7 @@ internal enum PeekAlertKind {
                 KeelFormat.emDash
             }
             let distText: String = {
-                guard let zone, let last = validPositive(underlyingQuote?.last) else { return KeelFormat.emDash }
+                guard let zone, let last = validPositive(underlyingQuote?.last ?? runningPrice) else { return KeelFormat.emDash }
                 if last > zone.high {
                     let pct = abs((zone.high / last - 1.0) * 100.0)
                     return loc.slotted("peek.alert.away", ["p": KeelFormat.decimal(pct, decimals: 1) + "%"])
@@ -703,7 +713,7 @@ internal enum PeekAlertKind {
         if !isAccount {
             let lastValue: Double? = watchesOption
                 ? (optionQuote?.last ?? optionQuote?.midpoint ?? optionQuote?.markPrice)
-                : (underlyingQuote?.last ?? underlyingQuote?.previousClose)
+                : underlyingPrice
             let lastDecimals = watchesOption ? optionDecimals : underlyingDecimals
             let lastText = validPositive(lastValue).map { KeelFormat.price($0, upTo: lastDecimals) } ?? KeelFormat.emDash
             rows.append(textFact(id: "ag-last", label: loc.string("shell.col.last"), value: lastText))

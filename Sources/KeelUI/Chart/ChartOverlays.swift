@@ -751,6 +751,7 @@ internal enum ChartOverlays {
         let effectiveLastPrice = model.lastPrice ?? (model.bars.last?.close)
         if !layout.isCompactSparkTile,
            !model.isPastSeries,
+           !model.lacksPrice,
            frame.visibleCount > 0,
            let lastPx = effectiveLastPrice,
            lastPx.isFinite {
@@ -1049,7 +1050,7 @@ internal enum ChartOverlays {
         var railInputs: [PeekRailLevel] = []
         let effectiveLast = model.lastPrice ?? model.bars.last?.close
         let hasExplicitLast = model.lines.contains(where: { $0.tone == .lastPrice })
-        if !hasExplicitLast, model.seriesMode != .custom, let lastPx = effectiveLast, lastPx.isFinite {
+        if !hasExplicitLast, !model.lacksPrice, model.seriesMode != .custom, let lastPx = effectiveLast, lastPx.isFinite {
             railInputs.append(
                 PeekRailLevel(
                     id: "stage-auto-last",
@@ -1688,7 +1689,7 @@ internal enum ChartOverlays {
         }
 
         // 3. Live `"now"` dot + soft halo at last bar
-        let hasNow = (model.seriesMode != .custom) && (frame.visibleCount > 0) && !model.isPastSeries
+        let hasNow = (model.seriesMode != .custom) && (frame.visibleCount > 0) && !model.isPastSeries && !model.lacksPrice
         let nowX = ChartMath.cg(frame.lastMark.x)
         let nowY = ChartMath.cg(frame.lastMark.y)
 

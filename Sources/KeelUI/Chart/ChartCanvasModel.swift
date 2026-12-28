@@ -581,6 +581,8 @@ public struct ChartCanvasModel: Sendable, Hashable, Codable {
     public var barsBefore: [Bar] = []
     /// Whether this series carries extended-hours candles (`nil` infers from `bars` and `showsSessionBands`, `A156`).
     public var extendedHours: Bool? = nil
+    /// There is no price of now: no tag, no line and no dot of one stand beside the candles, and nothing else moves (`A211`).
+    public var lacksPrice = false
 
     public init(
         bars: [Bar] = [],

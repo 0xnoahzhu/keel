@@ -921,7 +921,7 @@ public final class TradePageViewController: NSViewController {
             ? (max(0, vm.frame.fromIndex)...min(vm.bars.count - 1, max(0, vm.frame.toIndex)))
             : nil
 
-        let lastPx = vm.lastPriceTag?.price ?? quote?.last
+        let lastPx = vm.lastPriceTag?.price ?? quote?.last ?? vm.runningPrice
 
         let emptySpec = vm.emptyState.map {
             ChartEmptyStateSpec(message: $0.message, actionTitle: $0.actionTitle)
@@ -931,7 +931,7 @@ public final class TradePageViewController: NSViewController {
             bars: vm.bars,
             interval: spec.barInterval,
             decimals: store.chartDecimals(forSymbol: vm.symbol),
-            priceStep: store.chartPriceStep(forSymbol: vm.symbol, at: quote?.last),
+            priceStep: store.chartPriceStep(forSymbol: vm.symbol, at: quote?.last ?? vm.levelWithoutQuote),
             seriesMode: store.tradeChartState.chartMode == .line ? .line : .candles,
             candleFillStyle: vm.toolbar.isHollowRisingCandles ? .hollow : .filled,
             showsSessionBands: vm.toolbar.isExtendedHoursEnabled,
@@ -941,7 +941,7 @@ public final class TradePageViewController: NSViewController {
             previousClose: quote?.previousClose,
             lastPrice: lastPx,
             lastPriceIsUp: SemanticValueTone.forChange(quote?.change ?? 0, ofSymbol: vm.symbol) == .positive,
-            countdownText: vm.lastPriceTag?.countdownOrStatusText,
+            countdownText: vm.lastPriceTag?.countdownOrStatusText ?? vm.countdownRoomText,
             isFrozen: vm.quoteHeader.isFrozen,
             averages: mas,
             showsVolume: store.showsChartVolume(forSymbol: vm.symbol),
@@ -960,6 +960,7 @@ public final class TradePageViewController: NSViewController {
             accessibilitySummary: "\(vm.symbol) \(vm.toolbar.activeIntervalShortLabel)"
         )
         model.lastPriceTooltip = vm.lastPriceTag?.tooltip
+        model.lacksPrice = vm.lacksPrice
         model.barsBefore = vm.barsBefore
         model.extendedHours = vm.toolbar.isExtendedHoursEnabled
         model.part = vm.part
