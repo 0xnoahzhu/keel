@@ -29,7 +29,7 @@ private final class MenuBarOpenTracker: NSObject, NSMenuDelegate {
 }
 
 /// Answers `Undo` and `Redo`: the text that is being edited first, then Keel's own list of changes. NSWindow would answer
-/// both itself and offer only what was typed (`A21`).
+/// both itself and offer only what was typed (`A21`). In the order window Clear comes after the typing, and nothing else (`A210`).
 @MainActor
 final class UndoCommandTarget: NSObject, NSMenuItemValidation {
     private weak var store: KeelStore?
@@ -45,8 +45,30 @@ final class UndoCommandTarget: NSObject, NSMenuItemValidation {
         return text
     }
 
-    @objc func undo(_ sender: Any?) {
+    private func hasTyping(_ id: CommandId, in text: NSTextView) -> Bool {
+        (id == .undo ? text.undoManager?.canUndo : text.undoManager?.canRedo) ?? false
+    }
+
+    /// Whether the command is about Clear: the keyboard is in a field of the order window that has no typing for it, or in no field.
+    private func reachesClear(_ id: CommandId) -> Bool {
+        guard let store, store.reachesClear(id) else { return false }
         if let text = editedText {
+            return !hasTyping(id, in: text) && sequence(first: text as NSView, next: \.superview).contains { $0 is OrderFormView }
+        }
+        let responder = firstResponder()
+        return ((responder as? NSView)?.window ?? responder as? NSWindow) is KeyRoutingWindow
+    }
+
+    /// The typing in the field belongs to the draft that goes.
+    private func performInOrderWindow(_ id: CommandId) {
+        editedText?.forgetTyping()
+        store?.keyAnswers.answer { [weak store] in await store?.performInOrderWindow(id) }
+    }
+
+    @objc func undo(_ sender: Any?) {
+        if reachesClear(.undo) {
+            performInOrderWindow(.undo)
+        } else if let text = editedText {
             text.undoManager?.undo()
             store?.log.write(.do, "undo-typing", ["result": "done"])
         } else {
@@ -55,7 +77,9 @@ final class UndoCommandTarget: NSObject, NSMenuItemValidation {
     }
 
     @objc func redo(_ sender: Any?) {
-        if let text = editedText {
+        if reachesClear(.redo) {
+            performInOrderWindow(.redo)
+        } else if let text = editedText {
             text.undoManager?.redo()
             store?.log.write(.do, "redo-typing", ["result": "done"])
         } else {
@@ -67,9 +91,13 @@ final class UndoCommandTarget: NSObject, NSMenuItemValidation {
         guard let store else { return false }
         let id: CommandId = menuItem.action == CommandId.redo.standardAction ? .redo : .undo
         guard let own = CommandRouter.find(id, in: store.menus()) else { return false }
+        if reachesClear(id) {
+            menuItem.title = own.title
+            return true
+        }
         if let text = editedText {
             menuItem.title = store.localizer.string(id == .undo ? "menu.item.undo" : "menu.item.redo")
-            return (id == .undo ? text.undoManager?.canUndo : text.undoManager?.canRedo) ?? false
+            return hasTyping(id, in: text)
         }
         menuItem.title = own.title
         return own.isEnabled

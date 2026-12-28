@@ -474,6 +474,8 @@ public final class KeelStore {
             if activeOrderDraft?.contract.id != trading.contractFocusingPriceInTicket {
                 trading.contractFocusingPriceInTicket = nil
             }
+            // The next draft in the window is another one.
+            if activeOrderDraft == nil { trading.clears = [:] }
         }
     }
     public private(set) var isActiveOrderDraftTouched: Bool = false
@@ -1532,7 +1534,7 @@ public final class KeelStore {
     // MARK: - Menus, Shortcuts, & Escape Routing (`CommandRouter`)
 
     /// A new order is being written: no review, no question and no change of a working order.
-    private var isOrderFormOpen: Bool {
+    var isOrderFormOpen: Bool {
         overlays.sheet?.id == Self.orderWindowSheetId && overlays.confirmationAlert == nil && !isOrderReviewOpen
             && orderInChange == nil && activeOrderDraft != nil
     }

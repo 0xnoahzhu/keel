@@ -842,8 +842,10 @@ public final class OrderWindowSheetController: NSViewController {
         // Footer buttons & keyboard routing
         overlayRootView.onClear = { [weak self] in
             guard let self, self.activeTicket?.isModifying == false else { return }
-            Task { @MainActor in
+            // A key that comes at once, such as ⌘Z, waits until Clear stands on the list for Undo.
+            self.store.keyAnswers.answer {
                 await self.store.clearOrderDraft()
+                (self.overlayRootView.window?.firstResponder as? NSTextView)?.forgetTyping()
                 self.activeTicket = self.store.orderTicket()
                 self.reloadFromStore()
             }

@@ -448,6 +448,14 @@ final class KeelFieldEditor: NSTextView {
     }
 }
 
+extension NSTextView {
+    /// Undo and Redo have no typing any more: the text of the field belongs to something else now.
+    public func forgetTyping() {
+        breakUndoCoalescing()
+        undoManager?.removeAllActions()
+    }
+}
+
 // MARK: - Saying So
 
 extension NSView {

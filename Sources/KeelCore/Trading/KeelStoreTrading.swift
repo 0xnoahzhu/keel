@@ -13,12 +13,22 @@ struct OpenedOrder: Sendable {
     var kept: OrderDraft?
 }
 
+/// A Clear that Undo can take back: the draft as it was, and the one that stood in the window when it came back.
+@MainActor
+final class ClearedDraft {
+    let old: OrderDraft
+    var newer: OrderDraft?
+    init(_ old: OrderDraft) { self.old = old }
+}
+
 /// What the trading views need beside the account and the quotes.
 public struct TradingWorkspace: Sendable {
     /// `nil` once the window stands on a draft of the person, or its order was sent.
     var openedOrder: OpenedOrder?
     /// The price fields of the open order window whose text cannot be read: the chart of Trade behind it draws no line for them.
     var unreadDraftFields: Set<OrderTicketField> = []
+    /// Every Clear of the draft in the order window, by its entry on the list for Undo (`A210`).
+    var clears: [Int: ClearedDraft] = [:]
     /// What IBKR says about a contract, by `Contract.id`: price steps, order types, hours.
     public internal(set) var facts: [String: ContractMetadata] = [:]
     /// The trade date each of them was asked for: hours and order types are asked for again on the next one.
@@ -321,9 +331,11 @@ extension KeelStore {
     }
 
     /// The open draft with the prices that Keel proposed at the market of this moment.
-    func openDraftAtTheMarket() -> OrderDraft? {
-        guard let draft = activeOrderDraft, !draft.isTouched || !draft.proposedPrices.isEmpty,
-              let environment = orderTicketEnvironment(for: draft.contract) else { return activeOrderDraft }
+    func openDraftAtTheMarket() -> OrderDraft? { activeOrderDraft.map(atTheMarket) }
+
+    private func atTheMarket(_ draft: OrderDraft) -> OrderDraft {
+        guard !draft.isTouched || !draft.proposedPrices.isEmpty,
+              let environment = orderTicketEnvironment(for: draft.contract) else { return draft }
         return OrderTicketViewModel.following(draft, in: environment)
     }
 
@@ -570,7 +582,7 @@ extension KeelStore {
         tradingDidChange()
     }
 
-    /// Clear in the order window. Undo brings the old draft back.
+    /// Clear in the order window. Undo brings the old draft back, Redo the one that stood there instead.
     public func clearOrderDraft() async {
         let act = LoggedAct(log, "clear-order-draft"); defer { act.end() }
         guard var ticket = orderTicket(), !ticket.isModifying else { act.no("var ticket = orderTicket(), !ticket.isModifying"); return }
@@ -580,13 +592,50 @@ extension KeelStore {
         changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let text = localizer.format("ticket.draft.cleared", tradingPhrases.contractLabel(old.contract))
         trading.draftNoteOwner = (text, old.contract.id)
-        await undoStack.record(
+        let clear = ClearedDraft(old)
+        let entry = await undoStack.record(
             label: localizer.string("ticket.draft.undoClear"),
             area: Self.draftNotes,
             noteText: text,
-            undo: { [weak self] in await self?.restoreOrderDraft(old) }
+            undo: { [weak self] in await self?.takeBack(clear) },
+            redo: { [weak self] in await self?.repeats(clear) }
         )
+        if activeOrderDraft?.contract.id == old.contract.id { trading.clears[entry.id] = clear }
         await refreshTradingNotes()
+    }
+
+    private func takeBack(_ clear: ClearedDraft) {
+        clear.newer = activeOrderDraft?.contract.id == clear.old.contract.id ? activeOrderDraft : nil
+        restoreOrderDraft(clear.old)
+    }
+
+    private func repeats(_ clear: ClearedDraft) {
+        // With the window closed a draft that nobody has touched is not kept.
+        if let newer = clear.newer, newer.isTouched || activeOrderDraft?.contract.id == newer.contract.id {
+            restoreOrderDraft(newer, replacing: clear.old)
+        } else {
+            dropOrderDraft(clear.old)
+        }
+    }
+
+    /// Whether Undo or Redo in the order window has a Clear of its own draft to take back or to repeat: the newest change of all, with
+    /// nothing written into the old draft since. Any other change stands behind the window and stays (`A210`).
+    public func reachesClear(_ command: CommandId) -> Bool {
+        guard !isLocked, isOrderFormOpen, let draft = activeOrderDraft else { return false }
+        switch command {
+        case .undo: return undoSnapshot.topUndo.flatMap { trading.clears[$0.id] }.map { draft.contract.id == $0.old.contract.id } == true
+        case .redo: return undoSnapshot.topRedo.flatMap { trading.clears[$0.id] }.map { draft.isSameOrder(as: $0.old) } == true
+        default: return false
+        }
+    }
+
+    /// Undo or Redo in the order window. What is on its way comes first: afterwards the newest change can be another one.
+    public func performInOrderWindow(_ command: CommandId) async {
+        let act = LoggedAct(log, "perform-in-order-window", ["command": command.rawValue]); defer { act.end() }
+        _ = await changesOnTheWay.beginAfterAll()
+        changesOnTheWay.end()
+        guard reachesClear(command) else { act.no("reachesClear(command)"); return }
+        if command == .undo { await performUndo(entryId: undoSnapshot.topUndo?.id) } else { await performRedo() }
     }
 
     /// Keeps a draft that a figure in a row of Portfolio made. It takes the place of the open or the kept draft of its contract, which
@@ -643,7 +692,7 @@ extension KeelStore {
 
     private func restoreOrderDraft(_ draft: OrderDraft, replacing expected: OrderDraft? = nil) {
         if activeOrderDraft?.contract.id == draft.contract.id {
-            setOrderDraft(draft, isReviewOpen: false)
+            setOrderDraft(atTheMarket(draft), isReviewOpen: false)
         } else if parkedOrderDraftsByKey[draft.contract.id].map({ expected.map($0.isSameOrder(as:)) == true }) ?? true {
             parkOrderDraft(draft, key: draft.contract.id)
         }
