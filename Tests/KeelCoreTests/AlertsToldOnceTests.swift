@@ -326,6 +326,9 @@ struct AlertsToldOnceTests {
             f.clock.advance(by: .seconds(5))
             await f.settle()
         }
+        // The alert counts as looked up a moment before its entry is written.
+        for _ in 0..<300 where try f.told().missed == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        await f.settle()
         #expect(try f.told() == (0, 1))
         await f.close()
     }
