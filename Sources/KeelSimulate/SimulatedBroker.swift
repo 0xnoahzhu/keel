@@ -1120,6 +1120,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     /// The lists of IBKR hold the orders that ended today only: the day is over (A106).
     public func forgetCompletedOrders() { completedOrderRecords = [] }
 
+    /// An order ends while Keel is not connected, and no message says so. IBKR's list of finished orders has it, or not even that one.
+    public func goesUnseen(_ id: String, isListed: Bool) {
+        guard let place = workingEntries.firstIndex(where: { $0.order.id == id }) else { return }
+        let order = SimulatedOrderMatcher.copyOrder(workingEntries.remove(at: place).order, status: .cancelled, whyHeld: .some(nil))
+        guard isListed else { return }
+        completedOrderRecords.insert(CompletedOrder(order: order, completedAt: clock.now, outcome: .cancelled), at: 0)
+    }
+
     /// The sample day with an order of TWS, two orders that cannot be cancelled, a notice about an order and a margin warning.
     public func meetTrouble() {
         guard let qqq = CanonicalMarket.contract(for: "QQQ") else { return }

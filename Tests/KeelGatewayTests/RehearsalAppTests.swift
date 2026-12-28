@@ -239,8 +239,12 @@ struct RehearsalAppTests {
     }
 
     /// The proof by hand of 24 December: a stock with a stop, `Close Position…`, and a cancel that IBKR confirms after more than five seconds.
-    @Test("A109: the cancel of the stop is confirmed after the closing order was given up: sheet, page and bell say that the position has no stop, and Review Again goes on")
-    func lateCancelOfTheStop() async throws {
+    enum Meanwhile: CaseIterable { case nothing, listsOfTenSeconds, anotherOrder }
+
+    /// Until A216 the news of any other order made Keel say `It is still working.` and forget that this stop belonged to a closing order: its
+    /// end was then an entry that had been read already, and nothing said that the position had no stop.
+    @Test("A109, A216: the cancel of the stop is confirmed after the closing order was given up: sheet, page and bell say that the position has no stop, and Review Again goes on", arguments: Meanwhile.allCases)
+    func lateCancelOfTheStop(_ meanwhile: Meanwhile) async throws {
         try await opens(orders: true) { _, store, gateway in
             await comes("may send") { store.tradeGate.isAllowed }
             await comes("the shares") { store.effectivePositions.contains { $0.contract.id == "stock:MSFT" } }
@@ -270,10 +274,23 @@ struct RehearsalAppTests {
             await comes("given up") { session.review.preview.refusalText?.contains("did not confirm in time") == true }
             await sending.value
             let known = try #require(store.liveOpenOrders.first { $0.id == stop.id }?.permId)
+            @MainActor func saysItWorks() -> Bool { store.notificationEntries.contains { $0.item.order?.news == .cancelRefused && $0.item.symbol == "MSFT" } }
+            switch meanwhile {
+            case .nothing: break
+            case .listsOfTenSeconds:
+                try await Task.sleep(for: .seconds(10))
+                #expect(!saysItWorks(), "Keel reads the lists every 2.5 seconds: that alone is no news.")
+            case .anotherOrder:
+                _ = try await store.placeOrder(BrokerOrderRequest(
+                    accountId: msft.accountId, contract: try .stock("AAPL"), side: .buy, orderType: "LMT", quantity: 2, limitPrice: 100
+                ))
+                await comes("it still works") { saysItWorks() }
+            }
             await gateway.cancelFromOutside(permId: Int64(known))
             await comes("the end is told in the sheet") { session.review.preview.refusalText?.contains("MSFT has no stop") == true }
             #expect(session.outcome == nil && session.review.preview.askAgainTitle == "Review Again")
-            await comes("at the bell") { store.notificationEntries.contains { $0.id.hasPrefix("ord-end-\(stop.id)-") && $0.item.title == "MSFT has no stop" } }
+            await comes("at the bell") { store.notificationEntries.contains { $0.id.hasPrefix("ord-end-\(stop.id)-") && $0.item.title == "MSFT has no stop" && $0.item.isUnread && $0.activeNeedsAction } }
+            #expect(store.notificationEntries.count { $0.item.title == "MSFT has no stop" } == 1)
             await comes("on the page") { store.undoSnapshot.note(for: KeelStore.orderNotes)?.kind == .warning }
             session.askPreviewAgain()
             await comes("a new preview") { session.review.arming.previewPhase == .ready }

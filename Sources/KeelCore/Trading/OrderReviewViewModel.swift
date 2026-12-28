@@ -1119,10 +1119,15 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// An order that this closing order was to take the place of is gone now, after the closing order was given up. `text` says so in place of
     /// "did not confirm in time"; with the last of them the closing order can be reviewed anew. `false` for another review.
     mutating func replacedOrderEnded(_ id: String, text: String, isLast: Bool) -> Bool {
-        guard kind == .close, hasFailedAsSent, !arming.isSending, !isAnswerUnknown, cancelledAtReview.contains(where: { $0.id == id }) else { return false }
+        guard waitsForEnd(of: id) else { return false }
         refuse(OrderPreviewRefusal(code: nil, text: text))
         canReviewAgain = isLast
         return true
+    }
+
+    /// The closing order was given up, and the end of this order decides how it goes on.
+    func waitsForEnd(of id: String) -> Bool {
+        kind == .close && hasFailedAsSent && !arming.isSending && !isAnswerUnknown && cancelledAtReview.contains { $0.id == id }
     }
 
     /// IBKR never got it. The order is the user's again, to change or to review once more.

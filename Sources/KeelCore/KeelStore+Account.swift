@@ -228,6 +228,7 @@ extension KeelStore {
         let alerts = (await log.attempt("read the alerts") { try await keptAlerts(of: next) }) ?? []
         await undoStack.clearAll()
         let failedClose = trading.failedClose
+        let closings = trading.closingsOnTheDisk.filter { $0.value.account == former }.keys
         leaveAccount(for: next, with: alerts)
         // Once more, for a note that was on its way there.
         await undoStack.clearAll()
@@ -238,6 +239,8 @@ extension KeelStore {
             }
         }
         if let former, let failedClose { await tell(failedClose, in: former) }
+        // Back there, only what became of their stops is new.
+        if let former { for id in closings.sorted() { await noteQuestionWasTold(id, of: former) } }
         await tellOfLeftExercises(exercises)
         for order in openCancels {
             await tellOfLostAnswer(
@@ -364,6 +367,8 @@ extension TradingWorkspace {
         cancelAlertRestsOn = nil
         failedClose = nil
         stopsOfFailedClose = [:]
+        closingsLookedFor.subtract(closingsOnTheDisk.keys)
+        closingsOnTheDisk = [:]
         goneOfFailedClose = []
         contractToClose = nil
         sentStrategy = nil

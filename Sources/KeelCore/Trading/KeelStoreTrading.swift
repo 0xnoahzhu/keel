@@ -855,6 +855,8 @@ extension KeelStore {
                     self.endQuitQuestionIfAnswered()
                 }
                 var toReplace: [Order] = []
+                // What an earlier try has left to follow is this one's from here on, and goes on being followed when it does not leave.
+                var followed: [String: StopOfAFailedClose] = [:]
                 do {
                     switch submission {
                     case .place(let request):
@@ -862,7 +864,7 @@ extension KeelStore {
                         self.trading.openedOrder = nil
                         let replaced = self.liveOpenOrders.filter { request.cancelsWorkingOrderIds.contains($0.id) }
                         toReplace = replaced
-                        for order in replaced { self.trading.stopsOfFailedClose[order.id] = nil }
+                        for order in replaced { followed[order.id] = self.trading.stopsOfFailedClose.removeValue(forKey: order.id) }
                         let order = try await self.placeOrder(request, draft: draft, told: review.reviewedDraft)
                         if account == self.shownAccount {
                             self.trading.sentOrderId = order.id
@@ -900,6 +902,9 @@ extension KeelStore {
                     let failed = FailedClose(order: review.reviewedDraft, error: error)
                     session?.failedClose = failed
                     if account == self.shownAccount { self.trading.failedClose = failed } else { await self.tell(failed, in: account) }
+                    throw error
+                } catch {
+                    if account == self.shownAccount { await self.followAgain(followed) }
                     throw error
                 }
             }

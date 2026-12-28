@@ -307,7 +307,12 @@ struct OrdersSecondHalfStoreTests {
             let next = try await days.start()
             let ticking = Task { while !Task.isCancelled { days.clock.advance(seconds: 1); try? await Task.sleep(for: .milliseconds(5)) } }
             defer { ticking.cancel() }
-            try await comes("the disk has nothing any more") { try await days.kept().isEmpty }
+            if stopIsGone {
+                try await comes("the disk has nothing any more") { try await days.kept().isEmpty }
+            } else {
+                // IBKR can still cancel it: the entry stays as long as the stop works (A216).
+                try await comes("the entry is marked as told") { try await days.kept().first?.wasToldAsLost == true }
+            }
             guard case .anotherMac(let title, _, let isProblem, _)? = next.connectionBanner else {
                 Issue.record("\(String(describing: next.connectionBanner))")
                 return

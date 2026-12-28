@@ -59,6 +59,11 @@ extension KeelStore {
         if case .closeStopped(_, nil, let cancelled)? = error as? BrokerError {
             let open = Set(replaced.map(\.id)).subtracting(cancelled.map(\.id))
             if !open.isEmpty {
+                // An earlier try at the same orders has nothing more to tell than this one.
+                for (former, closing) in trading.closingsOnTheDisk where closing.account == slip.account && closing.replaced.isSubset(of: open) {
+                    trading.closingsOnTheDisk[former] = nil
+                    await forgetQuestion(former, of: closing.account)
+                }
                 trading.closingsOnTheDisk[id] = ClosingOnTheDisk(account: slip.account, replaced: open)
                 return
             }
@@ -132,20 +137,40 @@ extension KeelStore {
         let working = replaced.filter { kept in liveOpenOrders.contains { isIt($0, kept) && $0.status.isWorking } }
         let gone = replaced.filter { kept in !working.contains { $0.id == kept.id } }
         // A cancel that was on its way, and the finished orders, can come some moments after the open ones.
-        if !hasLeft, !hasWaited, !working.isEmpty || gone.contains(where: { kept in !ended.contains { isIt($0, kept) } }) { return false }
-        let isHeld = livePositions.contains {
-            $0.contract.holdingKey == order.contract.holdingKey && (order.side == .sell ? $0.quantity > 0 : $0.quantity < 0)
-        }
+        let wasTold = closing.wasToldAsLost == true
+        if !hasLeft, !hasWaited, !working.isEmpty && !wasTold || gone.contains(where: { kept in !ended.contains { isIt($0, kept) } }) { return false }
+        let isHeld = isHeld(order.contract, exit: order.side)
         log.write(.order, "closing-not-sent", [
             "symbol": order.contract.symbol, "gone": gone.count, "working": working.count, "isHeld": isHeld, "hasLeft": hasLeft
         ])
-        if !hasLeft, isHeld {
+        if !hasLeft, isHeld, wasTold {
+            // The run before has said that it was not sent and that its orders still work. New is only a stop that went meanwhile.
+            // One that ran until its own time was over did what it was to do; one that filled has told of itself.
+            func end(of stop: Order) -> CompletedOrder? { liveCompletedOrders.first { isIt($0.order, stop) } }
+            let stop = gone.first {
+                $0.side == order.side && $0.isProtectiveStopOrder && end(of: $0)?.outcome != .expired && end(of: $0)?.outcome != .filled
+            }
+            if isWithoutStop, let stop {
+                let words = end(of: stop) == nil ? Self.endedUnseen : ""
+                let ended = CompletedOrder(order: stop, completedAt: clock.now, outcome: .cancelled, statusText: words)
+                trading.stopsOfFailedClose[stop.id] = StopOfAFailedClose(order: stop, wasSaidToWork: true, end: (ended, "ord-end-\(closing.id)", clock.now))
+                _ = await tellEndAfterFailedClose(ended, id: "ord-end-\(closing.id)")
+            }
+        } else if !hasLeft, isHeld {
             let isUnprotected = isWithoutStop && gone.contains { $0.side == order.side && $0.isProtectiveStopOrder }
             trading.found.append(FoundOrder(unsent: order, gone: gone, fate: isUnprotected ? .notSentNoStop : .notSent))
             await tellOfSentOrder(
                 .notArrived, order, id: "sent-\(closing.id)", detail: working.isEmpty ? "closing.fact.notSent" : "closing.fact.notSentStillWork",
                 in: closing.account, needsAction: true, replaced: gone
             )
+        }
+        let left = hasLeft || !isHeld ? [] : liveOpenOrders.filter { open in working.contains { isIt(open, $0) } }
+        guard left.isEmpty else {
+            // They were to be cancelled, and IBKR can still do it: they are followed as in the run before (A216).
+            for order in left { trading.stopsOfFailedClose[order.id] = StopOfAFailedClose(order: order, wasSaidToWork: true) }
+            trading.closingsOnTheDisk[closing.id] = ClosingOnTheDisk(account: closing.account, replaced: Set(left.map(\.id)))
+            if !wasTold { await noteQuestionWasTold(closing.id, of: closing.account) }
+            return true
         }
         await forgetQuestion(closing.id, of: closing.account)
         return true

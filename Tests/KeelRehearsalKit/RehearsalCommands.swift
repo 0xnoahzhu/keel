@@ -20,6 +20,8 @@ package enum RehearsalCommands {
         refuse CODE TEXT                    the next order or preview is refused
         lose | tell                         the next order arrives and its answer is lost (a list that is asked for has it); it is told now
         refusecancel CODE TEXT              the next cancel is refused: 135, 161, 10147 or 10148; 202 says it is gone and leaves it at work
+        losecancel                          the next cancel is heard, and nothing answers it: the order stays at work
+        gone NUMBER                         the order with this permanent number (see `orders`) is cancelled, as by somebody at TWS
         compete on | off                    10197
         halt SYMBOL [off]                   trading stops, and goes on
         openorders off | on                 who asks for the open orders hears nothing; the list comes late
@@ -96,6 +98,12 @@ package enum RehearsalCommands {
         case "refusecancel":
             guard let code = rest.first.flatMap({ Int($0) }), !text.isEmpty else { throw Misunderstood() }
             await gateway.refuseNextCancel(code: code, text: text)
+        case "losecancel": await gateway.interruptNext("CancelOrderRequest", .silence)
+        case "gone":
+            guard let number = rest.first.flatMap({ Int64($0) }), await gateway.book.working.contains(where: { $0.permId == number }) else {
+                return "no such working order"
+            }
+            await gateway.cancelFromOutside(permId: number)
         case "compete": await gateway.compete(try isOn(rest))
         case "halt":
             guard let symbol = rest.first?.uppercased() else { throw Misunderstood() }

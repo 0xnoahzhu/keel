@@ -4031,6 +4031,7 @@ public final class KeelStore {
             alertWatch.havePositionsCome = true
             positionsCame()
             await followStopsGone()
+            await followStopsThatMayGo()
             if !trading.watchedEntries.isEmpty { await followPartsOfAnotherSize() }
             for pos in positions {
                 registerContract(pos.contract)

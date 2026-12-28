@@ -92,6 +92,8 @@ extension KeelStore {
         // Asked once more: only the last question about an order is answered.
         trading.answers.questions.removeAll { $0.orders.allSatisfy { ids.contains($0.id) } }
         trading.answers.questions.append(OrderAnswers.Question(number: trading.answers.lastNumber, orders: orders, isAll: isAll))
+        // Asked for by hand once more: that it goes is what the user wants.
+        for id in ids where trading.stopsOfFailedClose[id]?.isOfClosing == false { trading.stopsOfFailedClose[id] = nil }
         return trading.answers.lastNumber
     }
 
@@ -171,8 +173,13 @@ extension KeelStore {
     }
 
     private func notifyStillWorking(_ order: Order, reason: String?, neverArrived: Bool = false) async {
-        // It works on: a later end is one of its own, and not what a failed close took away (A114).
-        trading.stopsOfFailedClose[order.id] = nil
+        // It works on, as far as anybody knows. IBKR can confirm the cancel later all the same, and whoever has read this counts on the
+        // stop: it is followed until it is clear what became of it (A216).
+        if trading.stopsOfFailedClose[order.id] == nil, order.isProtectiveStopOrder {
+            trading.stopsOfFailedClose[order.id] = StopOfAFailedClose(order: order, isOfClosing: false)
+        }
+        trading.stopsOfFailedClose[order.id]?.wasSaidToWork = true
+        for (id, closing) in trading.closingsOnTheDisk where closing.replaced.contains(order.id) { await noteQuestionWasTold(id, of: closing.account) }
         let english = Localizer.english
         await notify(
             .cancelRefused, order, tellsOrder: false,
@@ -183,6 +190,10 @@ extension KeelStore {
 
     /// Called after every message about orders or the connection: settles what is settled, and keeps the note true.
     func followOrderAnswers(after event: BrokerEvent) async {
+        if !trading.stopsOfFailedClose.isEmpty {
+            await followStopsThatMayGo()
+            await forgetSettledClosings()
+        }
         switch event {
         case .connectionChanged, .orderUpdated, .orderRejected, .orderCancelled, .orderCancelRefused:
             await followCancels(listsAreNew: false)
