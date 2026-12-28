@@ -580,9 +580,9 @@ public final class TradePageViewController: NSViewController {
         }
 
         chartCanvasView.onLinePendingDrop = { [weak self] lineId in
-            guard let self, lineId.hasPrefix("o:") else { return }
-            let orderId = String(lineId.dropFirst(2))
-            self.store.discardPendingOrderModification(orderId: orderId)
+            guard let store = self?.store, lineId.hasPrefix("o:") else { return }
+            // A key that comes at once, such as ⌘Z, waits until it stands on the list for Undo.
+            store.keyAnswers.answer { await store.discardChange(ofOrder: String(lineId.dropFirst(2))) }
         }
 
         chartCanvasView.onRightClick = { [weak self] ctxEvent in

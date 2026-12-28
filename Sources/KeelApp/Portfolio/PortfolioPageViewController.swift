@@ -468,7 +468,9 @@ public final class PortfolioPageViewController: NSViewController {
             _ = self?.store.openModifyOrderReview(orderId: oid)
         }
         tableView.onDropPendingOrderModification = { [weak self] oid in
-            self?.store.dropPendingOrderModification(orderId: oid)
+            guard let store = self?.store else { return }
+            // A key that comes at once, such as ⌘Z, waits until it stands on the list for Undo.
+            store.keyAnswers.answer { await store.discardChange(ofOrder: oid) }
         }
         tableView.onResumeDraft = { [weak self] key in
             _ = self?.store.resumeParkedDraft(key: key)

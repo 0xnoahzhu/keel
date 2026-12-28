@@ -1240,6 +1240,13 @@ extension OrderTicketViewModel {
         return draft
     }
 
+    /// The change of a working order was dropped or came back: its fields hold that change and nothing else.
+    public mutating func write(_ change: BrokerOrderPatch?) {
+        guard isModifying else { return }
+        _ = clear()
+        if let change { take(change) }
+    }
+
     /// Takes a change that was written elsewhere, so that `patch` is that change again.
     mutating func take(_ patch: BrokerOrderPatch) {
         guard isModifying else { return }

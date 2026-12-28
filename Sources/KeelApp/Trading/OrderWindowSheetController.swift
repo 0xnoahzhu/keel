@@ -535,6 +535,9 @@ public final class OrderWindowSheetController: NSViewController {
         )
     }
 
+    /// The dropped and returned changes that the window has seen.
+    private var changeTurns = 0
+
     private func syncActiveTicketFromStore() {
         if let modOrder = store.orderInChange,
            let env = store.orderTicketEnvironment(for: modOrder.contract) {
@@ -544,10 +547,14 @@ public final class OrderWindowSheetController: NSViewController {
             } else if var existing = activeTicket, existing.modifiedOrder?.id == modOrder.id {
                 existing.receive(env, isUnderReview: store.isOrderReviewOpen)
                 existing.renew(modified: modOrder)
+                if changeTurns != store.trading.changeTurns {
+                    existing.write(store.portfolioState.pendingModificationsByOrderId[modOrder.id]?.patch)
+                }
                 activeTicket = existing
             } else {
                 activeTicket = store.changeTicket(for: modOrder)
             }
+            changeTurns = store.trading.changeTurns
             return
         }
 
@@ -836,7 +843,12 @@ public final class OrderWindowSheetController: NSViewController {
         }
 
         leftColumnView.onDropChange = { [weak self] in
-            self?.mutateTicket { _ = $0.clear() }
+            guard let self, let id = self.activeTicket?.modifiedOrder?.id else { return }
+            self.store.keyAnswers.answer {
+                await self.store.discardChange(ofOrder: id)
+                (self.overlayRootView.window?.firstResponder as? NSTextView)?.forgetTyping()
+                self.reloadFromStore()
+            }
         }
 
         // Footer buttons & keyboard routing

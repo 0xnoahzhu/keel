@@ -3953,6 +3953,7 @@
 
 /* G06: the order window says the whole order */
 "ticket.change.none" = "无";
+"ticket.change.notBack" = "未恢复：订单此后已有变动。";
 "ticket.impact.stopLimit" = "止损 %@，限价 %@。可能无法成交。";
 "review.bracket.unfilledBelow" = "触发后只会以 %@ 或更高的价格卖出。价格若直接跌破，订单可能一直无法成交。";
 "review.bracket.unfilledAbove" = "触发后只会以 %@ 或更低的价格买入。价格若直接升破，订单可能一直无法成交。";

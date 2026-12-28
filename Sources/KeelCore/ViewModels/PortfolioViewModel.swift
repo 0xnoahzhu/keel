@@ -1558,6 +1558,7 @@ extension KeelStore {
         return true
     }
 
+    /// The change is in force, was sent or has no order any more. What the person drops goes through `discardChange(ofOrder:)`.
     public func dropPendingOrderModification(orderId: String) {
         portfolioState.pendingModificationsByOrderId.removeValue(forKey: orderId)
         notifyT16StateChanged()

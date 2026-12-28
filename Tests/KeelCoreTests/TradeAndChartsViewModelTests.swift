@@ -273,7 +273,7 @@ struct TradeAndChartsViewModelTests {
                 #expect(store.portfolioState.pendingModificationsByOrderId[nvdaOrder.id] != nil)
                 let brokerAfterDrag = try #require(await store.broker.openOrders().first(where: { $0.id == nvdaOrder.id }))
                 #expect((brokerAfterDrag.limitPrice ?? brokerAfterDrag.auxPrice) == brokerPriceBefore)
-                store.discardPendingOrderModification(orderId: nvdaOrder.id)
+                await store.discardChange(ofOrder: nvdaOrder.id)
             }
         }
 

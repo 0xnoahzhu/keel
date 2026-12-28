@@ -21,6 +21,16 @@ final class ClearedDraft {
     init(_ old: OrderDraft) { self.old = old }
 }
 
+/// A change of a working order that Undo can bring back (A217): the order as it was then, and the change that stood on it when the old one
+/// came back.
+@MainActor
+final class DroppedChange {
+    let order: Order
+    let old: PortfolioPendingOrderModification
+    var newer: PortfolioPendingOrderModification?
+    init(_ old: PortfolioPendingOrderModification, of order: Order) { (self.old, self.order) = (old, order) }
+}
+
 /// What the trading views need beside the account and the quotes.
 public struct TradingWorkspace: Sendable {
     /// `nil` once the window stands on a draft of the person, or its order was sent.
@@ -29,6 +39,10 @@ public struct TradingWorkspace: Sendable {
     var unreadDraftFields: Set<OrderTicketField> = []
     /// Every Clear of the draft in the order window, by its entry on the list for Undo (`A210`).
     var clears: [Int: ClearedDraft] = [:]
+    /// Every dropped change of a working order, by its entry on the list for Undo (A217).
+    var drops: [Int: DroppedChange] = [:]
+    /// Goes up whenever a change is dropped or comes back: the open window of its order writes its fields anew.
+    public internal(set) var changeTurns = 0
     /// What IBKR says about a contract, by `Contract.id`: price steps, order types, hours.
     public internal(set) var facts: [String: ContractMetadata] = [:]
     /// The trade date each of them was asked for: hours and order types are asked for again on the next one.
@@ -579,9 +593,78 @@ extension KeelStore {
         guard !isReviewBeingSent else { act.no("isReviewBeingSent"); return }
         guard let id = idOfOrderInChange else { act.no("idOfOrderInChange"); return }
         // The person gave it up and sees the order as it was: nothing says so (A124).
-        portfolioState.pendingModificationsByOrderId[id] = nil
+        let dropped = takeChangeOff(id)
         closeOrderWindowParkingDraft()
         tradingDidChange()
+        if let dropped { await recordDrop(dropped) }
+    }
+
+    /// × beside a changed price, on a chart or in a row: the order goes on as it is. Undo brings the change back, Redo drops it again. None of
+    /// it is sent.
+    public func discardChange(ofOrder id: String) async {
+        let act = LoggedAct(log, "discard-change", ["orderId": id]); defer { act.end() }
+        guard !(isReviewBeingSent && idOfOrderInChange == id) else { act.no("isReviewBeingSent"); return }
+        guard portfolioState.pendingModificationsByOrderId[id] != nil else { act.no("there is no change"); return }
+        let dropped = takeChangeOff(id)
+        tradingDidChange()
+        if let dropped { await recordDrop(dropped) }
+    }
+
+    private func takeChangeOff(_ id: String) -> DroppedChange? {
+        guard let old = portfolioState.pendingModificationsByOrderId.removeValue(forKey: id) else { return nil }
+        trading.changeTurns += 1
+        return liveOpenOrders.first { $0.id == id }.map { DroppedChange(old, of: $0) }
+    }
+
+    private func recordDrop(_ drop: DroppedChange) async {
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
+        let entry = await undoStack.record(
+            label: localizer.string("ticket.action.discardChange"),
+            undo: { [weak self] in await self?.takeBack(drop) },
+            redo: { [weak self] in await self?.repeats(drop) }
+        )
+        await refreshTradingNotes()
+        let known = Set((undoSnapshot.undoEntries + undoSnapshot.redoEntries).map(\.id))
+        trading.drops = trading.drops.filter { known.contains($0.key) }
+        trading.drops[entry.id] = drop
+    }
+
+    private func takeBack(_ drop: DroppedChange) async {
+        let id = drop.order.id
+        guard await isAsItWas(drop.order) else { return }
+        drop.newer = portfolioState.pendingModificationsByOrderId[id]
+        setChange(drop.old, of: id)
+    }
+
+    /// A change that was written since then stays.
+    private func repeats(_ drop: DroppedChange) async {
+        let id = drop.order.id
+        guard portfolioState.pendingModificationsByOrderId[id]?.patch == drop.old.patch else { return }
+        setChange(drop.newer, of: id)
+    }
+
+    private func setChange(_ change: PortfolioPendingOrderModification?, of id: String) {
+        portfolioState.pendingModificationsByOrderId[id] = change
+        trading.changeTurns += 1
+        tradingDidChange()
+    }
+
+    /// Whether the order still works on the terms the change was written for; otherwise a note says why the change does not come back.
+    private func isAsItWas(_ old: Order) async -> Bool {
+        let now = liveOpenOrders.first { $0.id == old.id && $0.status.isWorking }
+        if let now, now.status != .pendingCancel, now.status != .preCancelled, Self.terms(of: now) == Self.terms(of: old) { return true }
+        let text = localizer.string(now == nil ? "review.stale.order" : "ticket.change.notBack")
+        let isInWindow = idOfOrderInChange == old.id
+        if isInWindow { trading.draftNoteOwner = (text, old.contract.id) }
+        await postTradingNote(text, in: isInWindow ? Self.draftNotes : Self.orderNotes, kind: .warning)
+        return false
+    }
+
+    /// What was asked for. The stop of a trailing order and the limit behind it run with the market.
+    private static func terms(of order: Order) -> OrderDraft {
+        var draft = OrderTicketViewModel.draft(for: order)
+        if draft.trailing != nil { (draft.stopPrice, draft.limitPrice, draft.triggerPrice, draft.initialStop) = (nil, nil, nil, nil) }
+        return draft
     }
 
     /// Clear in the order window. Undo brings the old draft back, Redo the one that stood there instead.
@@ -620,13 +703,27 @@ extension KeelStore {
         }
     }
 
-    /// Whether Undo or Redo in the order window has a Clear of its own draft to take back or to repeat: the newest change of all, with
-    /// nothing written into the old draft since. Any other change stands behind the window and stays (`A210`).
+    /// Whether Undo or Redo in the order window has a Clear of its own draft to take back or to repeat, or the dropped change of its own
+    /// order: the newest change of all, with nothing written into the old draft since. Any other change stands behind the window and stays
+    /// (`A210`, `A217`).
     public func reachesClear(_ command: CommandId) -> Bool {
-        guard !isLocked, isOrderFormOpen, let draft = activeOrderDraft else { return false }
+        guard !isLocked else { return false }
+        if let id = idOfOrderInChange { return reachesDrop(command, ofOrder: id) }
+        guard isOrderFormOpen, let draft = activeOrderDraft else { return false }
         switch command {
         case .undo: return undoSnapshot.topUndo.flatMap { trading.clears[$0.id] }.map { draft.contract.id == $0.old.contract.id } == true
         case .redo: return undoSnapshot.topRedo.flatMap { trading.clears[$0.id] }.map { draft.isSameOrder(as: $0.old) } == true
+        default: return false
+        }
+    }
+
+    private func reachesDrop(_ command: CommandId, ofOrder id: String) -> Bool {
+        guard overlays.sheet?.id == Self.orderWindowSheetId, overlays.confirmationAlert == nil, !isOrderReviewOpen else { return false }
+        switch command {
+        case .undo: return undoSnapshot.topUndo.flatMap { trading.drops[$0.id] }?.order.id == id
+        case .redo:
+            guard let drop = undoSnapshot.topRedo.flatMap({ trading.drops[$0.id] }), drop.order.id == id else { return false }
+            return portfolioState.pendingModificationsByOrderId[id]?.patch == drop.old.patch
         default: return false
         }
     }

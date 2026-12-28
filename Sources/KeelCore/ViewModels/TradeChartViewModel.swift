@@ -1791,16 +1791,6 @@ extension KeelStore {
         }
     }
 
-    /// Discards a staged chart/cell order modification before Review confirmation (`chart.js` `labelVals.drop`).
-    public func discardPendingOrderModification(orderId: String) {
-        let act = LoggedAct(log, "discard-pending-order-modification", ["orderId": orderId]); defer { act.end() }
-        guard portfolioState.pendingModificationsByOrderId.removeValue(forKey: orderId) != nil else {
-            act.no("portfolioState.pendingModificationsByOrderId.removeValue(forKey: orderId) != nil")
-            return
-        }
-        notifyT16StateChanged()
-    }
-
     // MARK: - Alert Level Move & `0.05`-Snapped Instant Chart Alert (`⌘Z` / `⇧⌘Z` Undo in `.alerts`)
 
     /// Moves an existing price-level `AlertRule` to `rawNewPrice`, persisting to `DiskStore` and recording `"Move Alert"` on `UndoStack`.

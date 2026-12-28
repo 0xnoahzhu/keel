@@ -3953,6 +3953,7 @@
 
 /* G06: the order window says the whole order */
 "ticket.change.none" = "None";
+"ticket.change.notBack" = "Not brought back: the order has changed since.";
 "ticket.impact.stopLimit" = "Stop %@, limit %@. May not fill.";
 "review.bracket.unfilledBelow" = "Once reached, the stop sells at %@ or higher only. If the price falls through it, the order may stay unfilled.";
 "review.bracket.unfilledAbove" = "Once reached, the stop buys at %@ or lower only. If the price rises through it, the order may stay unfilled.";

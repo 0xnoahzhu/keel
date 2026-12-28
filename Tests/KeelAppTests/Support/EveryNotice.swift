@@ -326,6 +326,7 @@ final class EveryNotice {
         await note("draft changed", drafts, w.string("review.stale.draft"), .info)
         await note("price typed", .orders, "Type a price, or bid, ask, last or a percentage such as +1%.")
         await note("order ended", orders, w.string("review.stale.order"))
+        await note("change not back", orders, w.string("ticket.change.notBack"))
         await note("position changed", orders, w.format("review.stale.position", option))
         await note("less than one share", .orders, w.format("review.fact.lessThanOneShare", "0.4567", Self.stock))
         await note("closing.note.goesOn", orders, w.format("closing.note.goesOn", parts(try Self.drafts()[2]).0), .info)
