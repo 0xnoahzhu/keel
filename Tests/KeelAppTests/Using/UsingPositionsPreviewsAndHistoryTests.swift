@@ -108,7 +108,7 @@ struct UsingPositionsPreviewsAndHistoryTests {
         }
     }
 
-    @Test("In a selected fill of Orders the time stays, and the symbol beside it replays the moment", arguments: Look.all)
+    @Test("In a selected fill of Orders the time stays, and the button beside it says that it replays the moment (A190)", arguments: Look.all)
     func timeOfAFill(look: Look) async throws {
         try await AppUser.opensKeel(settings: look.settings) { user in
             user.store.selectPortfolioTab(.orders)
@@ -118,7 +118,9 @@ struct UsingPositionsPreviewsAndHistoryTests {
             await user.settle()
             let page = try Self.view(PortfolioTableView.self, user)
             let texts = try Self.drawn(by: page.ordersTableView), name = user.store.localizer.string("portfolio.action.replayThisMoment")
-            #expect(!texts.contains { $0.text == name })
+            #expect(texts.contains { $0.text == name && !$0.isCutOff })
+            let time = try #require(page.portfolioViewModel.ordersTab.doneTodayRows.first { $0.entityId == fill.id }?.timeLabel)
+            #expect(texts.contains { $0.text == time && !$0.isCutOff })
             let row = try #require(page.ordersTableView.selectedRowIndexes.first), rect = page.ordersTableView.rect(ofRow: row)
             try await user.click(Spot.view(page.ordersTableView).part((rect.maxX - 18) / page.ordersTableView.bounds.width, rect.midY / page.ordersTableView.bounds.height))
             #expect(await user.waits { user.store.replayEngine.isReplaying })

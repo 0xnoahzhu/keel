@@ -249,11 +249,16 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     /// then only the chosen row gets a second line (66 pt high) with buttons at its right edge (`A165`).
     internal private(set) var positionsActionsHaveOwnLine = false
     internal private(set) var ordersActionsHaveOwnLine = false
+    /// The replay button of a done order on Orders says what it does; only on one line without room for the words it is a clock (`A190`).
+    internal private(set) var ordersReplayHasWords = false
     internal private(set) var filledActionsHaveOwnLine = false
     internal private(set) var cancelledActionsHaveOwnLine = false
     /// Wide Positions layout: the preview is not docked and chosen-row buttons stand on line 1 (`A195`).
     /// Depends on widths and docked state only — never on which row is chosen or whether one is.
-    fileprivate var isPositionsWide: Bool { !isPreviewDocked && !positionsActionsHaveOwnLine }
+    fileprivate var isPositionsWide: Bool { !isPreviewDocked && (!positionsActionsHaveOwnLine || ownColumnsKeepWideRows) }
+    /// With columns of one's own in a wide window only the chosen row grows, for its buttons: names, marks and all other rows stay as they
+    /// are in a wide window (`A190`).
+    private var ownColumnsKeepWideRows = false
     /// Two-line row height on Positions: `60 pt` when wide (pre-A165), `66 pt` when narrow/docked (`A165`, `A195`).
     fileprivate var positionsTwoLineHeight: CGFloat {
         isPositionsWide ? PortfolioCanvasNSTableView.wideTwoLineHeight : PortfolioCanvasNSTableView.twoLineHeight
@@ -1916,9 +1921,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         }
         // Selected row's 4 action buttons never cover a figure: when buttons do not fit right of the last figure they take a line of their own.
         let roomForActions = positionsActionsWidth
-        positionsActionsHaveOwnLine = (isDockedCompact || vm.positionsTab.hasDefaultColumns || isWhatIf)
-            && roomForActions > 0
-            && posX + 4 + roomForActions > availW
+        // The widths alone decide, with columns of one's own too, never how far the table is scrolled sideways (`A190`).
+        positionsActionsHaveOwnLine = roomForActions > 0 && posX + 4 + roomForActions > availW
+        ownColumnsKeepWideRows = !isDockedCompact && !vm.positionsTab.hasDefaultColumns && !isWhatIf
         let actionTailW: CGFloat = positionsActionsHaveOwnLine ? 0 : max(isWhatIf ? 24 : 0, roomForActions)
         positionsContentWidth = max(availW, posX + 4 + actionTailW)
         positionsTableView.contentWidth = positionsContentWidth
@@ -1987,6 +1992,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             timeWidth: ordersTimeW
         )
         ordersActionsHaveOwnLine = ordersLayout.actionsHaveOwnLine
+        ordersReplayHasWords = ordersLayout.replayHasWords
         addSimpleTrack(to: &oTracks, x: &ox, id: "ord", title: localizer.string("portfolio.col.order"), width: ordersLayout.columns.order)
         addSimpleTrack(to: &oTracks, x: &ox, id: "sym", title: localizer.string("portfolio.col.symbol"), width: ordersLayout.columns.symbol)
         addSimpleTrack(to: &oTracks, x: &ox, id: "qty", title: localizer.string("portfolio.col.qty"), width: ordersLayout.columns.quantity, numeric: true)
@@ -2246,6 +2252,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         var columns: OrderColumns
         var showsTime: Bool
         var actionsHaveOwnLine: Bool
+        var replayHasWords = false
     }
 
     /// Without a docked preview, tries the pre-A165 `fitted` inline layout first (keeping buttons in the row and
@@ -2283,6 +2290,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         var maxWorkingBtnW: CGFloat = 0
         var maxDoneBtnW: CGFloat = 0
         var maxDoneTimeTextW: CGFloat = 0
+        var maxReplayTimeTextW: CGFloat = 0
         var maxDoneRowTimeAndBtn: CGFloat = 0
         let bold11 = bold.withSize(11)
         let body11 = body.withSize(11)
@@ -2360,6 +2368,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 if let tm = row.timeLabel, !tm.isEmpty {
                     let tmW = ceil(KeelTypography.measureSingleLine(tm, font: fig).width)
                     maxDoneTimeTextW = max(maxDoneTimeTextW, tmW)
+                    if !row.isRejected { maxReplayTimeTextW = max(maxReplayTimeTextW, tmW) }
                     if rowBtnW > 0 {
                         maxDoneRowTimeAndBtn = max(maxDoneRowTimeAndBtn, tmW + rowBtnW)
                     }
@@ -2412,7 +2421,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 ? (timeStartX <= width + 4)
                 : (timeContentEndX <= width - maxDoneBtnW - 4 && timeEndX <= width + 4)
             if workingFits && doneFits {
-                return OrdersLayoutResult(columns: wideCols, showsTime: true, actionsHaveOwnLine: false)
+                let wordsW = ceil(KeelTypography.measureSingleLine(localizer.string("portfolio.action.replayThisMoment"), font: actionFont).width + 10)
+                let wordsFit = timeStartX + 4 + maxReplayTimeTextW + 4 <= width - wordsW
+                return OrdersLayoutResult(columns: wideCols, showsTime: true, actionsHaveOwnLine: false, replayHasWords: wordsFit)
             }
 
             // A199 round 2: before sending working buttons to a second line, make room for `Time (ET)` + done buttons
@@ -2572,7 +2583,8 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             cols.order = max(84, cols.order - short)
         }
         cols.last = max(48, freeForState())
-        return OrdersLayoutResult(columns: cols, showsTime: showsTime, actionsHaveOwnLine: true)
+        // The second line always has the room for the words of the replay button (`A190`).
+        return OrdersLayoutResult(columns: cols, showsTime: showsTime, actionsHaveOwnLine: true, replayHasWords: true)
     }
 
     /// The least width at which `text` stands whole in two lines.
@@ -5165,8 +5177,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                             isEnabled: true,
                             tooltip: localizer.string("portfolio.action.replayThisMoment"),
                             style: .overlayButton(
-                                title: nil,
-                                sign: .replay,
+                                title: owner.ordersReplayHasWords ? localizer.string("portfolio.action.replayThisMoment") : nil,
+                                sign: owner.ordersReplayHasWords ? nil : .icon(.clock),
                                 isDestructive: false,
                                 isOnSelectedRow: isFocusedSel
                             )
@@ -6370,7 +6382,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         return x + KeelTagView.measuredSize(for: chip).width > column - 4
     }
 
-    /// Exact row height for a Positions row: `36 / 60` when wide, or `36 / 66 / 96` when narrow/docked (`A195` rounds 2 & 3).
+    /// Exact row height for a Positions row: `36 / 60` when wide, or `36 / 66 / 96` when narrow/docked (`A195` rounds 2 & 3) and for the
+    /// chosen row whose buttons have a line of their own (`A190`).
     fileprivate func resolvedPositionRowHeight(
         for row: PortfolioPositionsTableRowViewModel,
         rowIndex: Int,
@@ -6378,11 +6391,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         isWide: Bool,
         owner: PortfolioTableView
     ) -> CGFloat {
-        if isWide {
-            return Self.needsTwoLines(row, rowIndex: rowIndex, column: symColW, owner: owner) ? Self.wideTwoLineHeight : Self.positionsRowHeight
-        }
         let leadingLine2 = Self.line2LeadingTags(forRow: rowIndex, row: row, symColW: symColW, owner: owner)
-        let chipOnLine2 = Self.narrowChipOnLine2(row, rowIndex: rowIndex, column: symColW, hasLeadingLine2: !leadingLine2.isEmpty, owner: owner)
+        let chipOnLine2 = isWide
+            ? Self.needsTwoLines(row, rowIndex: rowIndex, column: symColW, owner: owner)
+            : Self.narrowChipOnLine2(row, rowIndex: rowIndex, column: symColW, hasLeadingLine2: !leadingLine2.isEmpty, owner: owner)
         let hasLine2Mark = !leadingLine2.isEmpty || chipOnLine2
         let hasButtons = owner.positionsActionsHaveOwnLine
             && row.isSelected
@@ -6392,8 +6404,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             && row.kind != .groupSubtotal
             && row.kind != .totalFooter
 
-        if !hasLine2Mark && !hasButtons { return Self.positionsRowHeight }
-        if !hasLine2Mark || !hasButtons { return Self.twoLineHeight }
+        if !hasButtons { return !hasLine2Mark ? Self.positionsRowHeight : isWide ? Self.wideTwoLineHeight : Self.twoLineHeight }
+        if !hasLine2Mark { return Self.twoLineHeight }
 
         // Both line-2 content and chosen-row buttons exist: share line 2 (`66 pt`) if >= 8 pt apart, else buttons take line 3 (`96 pt`).
         let sx = enclosingScrollView?.contentView.bounds.origin.x ?? 0
@@ -6711,8 +6723,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     /// The one button behind a row of what is done: `Clear` for a rejected order, `Replay This Moment` for the others.
     private func doneActionRect(isRejected: Bool, in rowRect: CGRect) -> CGRect {
         let btnH = Self.actionButtonHeight
-        // On Orders the time of a fill stands there: a symbol leaves it free, as beside the buttons of a working order.
-        if tabKind == .orders, !isRejected {
+        // On Orders the time of a fill stands there: where the words would cover it, a clock leaves it free.
+        if tabKind == .orders, !isRejected, owner?.ordersReplayHasWords != true {
             return CGRect(x: end(of: rowRect) - 8 - btnH, y: (rowRect.midY - btnH * 0.5).rounded(), width: btnH, height: btnH)
         }
         let title = owner?.localizer.string(isRejected ? "portfolio.action.clear" : "portfolio.action.replayThisMoment") ?? ""
@@ -7641,34 +7653,11 @@ private final class EmbeddedCellPencilTextField: NSTextField, NSTextFieldDelegat
 /// What a button at the end of a row shows in place of a word.
 enum PortfolioRowButtonSign: Equatable {
     case icon(KeelIcon)
-    /// `Replay This Moment`: it becomes a button with words in a step of its own; until then it is as it was.
-    case replay
-
-    /// The last symbol of Apple in the interface (`docs/dev/symbol-exceptions.tsv`); it goes with that button.
-    @MainActor
-    private static func drawReplaySymbol(in rect: CGRect, color: NSColor) {
-        let look = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .regular)
-        guard let context = NSGraphicsContext.current?.cgContext,
-              let image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)?.withSymbolConfiguration(look) else { return }
-        let size = image.size
-        let target = CGRect(x: rect.midX - size.width * 0.5, y: rect.midY - size.height * 0.5, width: size.width, height: size.height)
-        var proposed = target
-        guard let mask = image.cgImage(forProposedRect: &proposed, context: NSGraphicsContext.current, hints: nil) else { return }
-        context.saveGState()
-        context.translateBy(x: target.minX, y: target.maxY)
-        context.scaleBy(x: 1, y: -1)
-        context.clip(to: CGRect(origin: .zero, size: size), mask: mask)
-        color.setFill()
-        context.fill(CGRect(origin: .zero, size: size))
-        context.restoreGState()
-    }
 
     @MainActor
     func draw(in rect: CGRect, color: NSColor) {
         switch self {
         case .icon(let icon): KeelDrawing.drawIcon(icon, box: 13, in: rect, color: color)
-        case .replay:
-            Self.drawReplaySymbol(in: rect, color: color)
         }
     }
 }

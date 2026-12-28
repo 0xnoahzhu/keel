@@ -433,7 +433,7 @@ struct UsingPortfolioTests {
         }
     }
 
-    @Test("P18: the buttons of a row have room behind its numbers when wide, or on a second line when narrow (A165)", arguments: [false, true], [true, false])
+    @Test("P18: the buttons of a row stand on its second line where they have no room behind the numbers, with added columns too (A165, A190)", arguments: [false, true], [true, false])
     func roomForButtons(isLarge: Bool, showsScrollBars: Bool) async throws {
         try await AppUser.opensKeel(width: isLarge ? 1440 : 960, height: isLarge ? 900 : 600) { user in
             let page = user.portfolio, table = page.tableView.positionsTableView
@@ -444,16 +444,22 @@ struct UsingPortfolioTests {
             }
             if showsScrollBars { await user.showsScrollBarsAlways() }
             let scroll = try #require(table.enclosingScrollView)
-            table.tile()
-            let columns = table.tableColumns.indices.reduce(CGFloat(0)) { max($0, table.rect(ofColumn: $1).maxX) }
             if isLarge {
+                // A190: with added columns that scroll sideways, the buttons lay over the figures in sight and only the far end was free of them.
+                // Now they stand on a second line of the chosen row, in sight wherever the table is, and the end keeps no empty room for them.
+                #expect(page.tableView.positionsActionsHaveOwnLine)
+                #expect(table.frame.width > scroll.contentSize.width && table.frame.width <= page.tableView.lastPositionTrackMaxX + 8)
+                let aaplRow = try #require(page.viewModel.positionsTab.rows.firstIndex { $0.underlyingSymbol == "AAPL" })
                 try await user.hover(over: .row("AAPL", in: PortfolioTableView.self))
-                #expect(table.frame.width >= columns + PortfolioTableView.dockedActionsWidth)
-                #expect(table.frame.width > scroll.contentSize.width)
-                // At the end of the sideways scroll the last column is free of the buttons.
-                try await user.scroll(over: .row("AAPL", in: PortfolioTableView.self), right: 2_000)
-                #expect(await user.waits { scroll.contentView.bounds.maxX >= table.frame.width - 1 })
-                #expect(scroll.contentView.bounds.maxX - PortfolioTableView.dockedActionsWidth >= columns)
+                #expect(page.tableView.shownActionRects(ofRow: aaplRow).buttons.isEmpty)
+                try await user.click(.row("AAPL", in: PortfolioTableView.self))
+                for right in [CGFloat(0), 2_000] {
+                    try await user.scroll(over: .row("AAPL", in: PortfolioTableView.self), right: right)
+                    if right > 0 { #expect(await user.waits { scroll.contentView.bounds.maxX >= table.frame.width - 1 }) }
+                    let shown = page.tableView.shownActionRects(ofRow: aaplRow), seen = scroll.contentView.bounds
+                    #expect(shown.row.height == 66 && shown.buttons.count == 4)
+                    #expect(shown.buttons.allSatisfy { $0.minY >= shown.row.minY + 36 && $0.minX >= seen.minX && $0.maxX <= seen.maxX })
+                }
             } else {
                 // Under A165 at 960 wide with sidebar, columns stay without regard to buttons and the chosen row puts buttons on line 2 (66 pt).
                 #expect(page.tableView.positionsActionsHaveOwnLine)
