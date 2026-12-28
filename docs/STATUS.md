@@ -1,8 +1,10 @@
 # Keel: where the work stands
 
-**As of 11:10 PM on 2026-12-27 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
+**As of 1:40 PM on 2026-12-28 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
 ## In short
+
+**0.0.1 is out** since 1:26 PM on 2026-12-28: build 577, commit `09899001`, signed and notarized, on the [release page](https://github.com/0xnoahzhu/keel/releases/tag/v0.0.1). How it was made: [RELEASING.md](RELEASING.md). Not tried with it: a real TWS, the new candles of hours on data of a real Gateway, and the update inside Keel, which needs a 0.0.2.
 
 Keel is a native macOS client for IB Gateway, for US stocks, ETFs and their listed options, written with AppKit. The design is settled (the prototype `Q-Peek` on the design canvas). Since the evening of 2026-12-24 the code is written by agy (Gemini Neon), each step in a room of its own; a Claude session accepts it, joins it and tests it. The steps of `docs/dev/milestones.tsv` are in this version, all but `A146` (a look with fresh eyes), which is being done. `zsh scripts/make-app.sh` puts it into `build/Keel.app`. It knows one market, IB Gateway: a person types host and port in Settings › Connection, and it may only read until they decide otherwise. The simulated market is there for the tests and the hidden copies only. Since 4:04 AM on 2026-12-24 a copy that may only read stands on the owner's real paper Gateway ([dev/HOOKUP.md](dev/HOOKUP.md)). Orders go to it by the owner's own hand only; what IBKR answered to the first ones stands in [dev/GATEWAY-FACTS.md](dev/GATEWAY-FACTS.md).
 

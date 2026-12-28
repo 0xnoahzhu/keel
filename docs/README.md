@@ -17,6 +17,7 @@ Two folders hold documents.
 | [STATUS-2026-12-20.md](STATUS-2026-12-20.md) | Where did the work stand when all seven Liquid Glass designs were on the canvas, before the owner chose Peek? The review results of the seven, and the open points known then. | snapshot |
 | [DECISIONS.md](DECISIONS.md) | What has the owner decided? Which rules does every design keep? Which assumptions are only the assistant's? | current |
 | [HISTORY.md](HISTORY.md) | What was tried, round by round? What was rejected, and why? What went wrong? | record |
+| [RELEASING.md](RELEASING.md) | How is a version released on GitHub, step by step, what is done when a run fails, and what has not been tried? | current |
 | [CANVAS.md](CANVAS.md) | Where is the design canvas, what is on each page, where are the working files, how is a board built, checked and published? | current |
 | [SOURCES.md](SOURCES.md) | Where did outside facts come from (IBKR, Tape, Apple)? What is deliberately not in the repository? | current |
 | [dev/STATEMENT-CSV.md](dev/STATEMENT-CSV.md) | What does the activity statement of IBKR look like as a CSV file, and when does a trade count once? | current |
