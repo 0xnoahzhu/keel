@@ -495,6 +495,7 @@ struct EverySentenceTests {
         Connectivity between IBKR and Trader Workstation has been restored - data maintained.
         HMDS data farm connection is OK:ushmds
         HMDS data farm connection is broken:ushmds
+        Historical Market Data Service error message:Trading TWS session is connected from a different IP address
         Market data farm connection is OK:usfarm
         Market data farm connection is OK:usopt
         Market data farm connection is broken:usfarm
