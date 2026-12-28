@@ -586,7 +586,7 @@ public final class NotificationsViewModel {
         }
         return NotificationRow(
             id: item.id,
-            kind: item.kind,
+            kind: item.sign,
             title: BulletinNotice.sentence(of: item) ?? engine.title(of: item).withSignsKept,
             timeText: timeText,
             kindText: kindText(item),
@@ -626,7 +626,7 @@ public final class NotificationsViewModel {
         }
         return NotificationReader(
             id: item.id,
-            kind: item.kind,
+            kind: item.sign,
             kindText: kindText(item),
             whenText: whenText(item.timestamp),
             needsAction: entry.activeNeedsAction,
@@ -758,16 +758,9 @@ public final class NotificationsViewModel {
             return connectionTimeline(of: item, time: time)
         case .system:
             return systemTimeline(of: item, time: time, title: title)
-        case .reject:
-            // A closing order can be stopped before it leaves: nothing was sent then.
-            let wasSent = item.order?.news != .notArrived
-            var steps = [step(time, wasSent ? "sent" : "notArrived"), NotificationTimelineStep(timeText: time, text: engine.body(of: item))]
-            if entry.activeNeedsAction {
-                steps.append(step(localizer.string("notifications.step.now"), "notSent"))
-            } else if entry.isHandled {
-                steps.append(step("", "handled"))
-            }
-            return steps
+        case .reject: return failedSteps(of: entry, time: time)
+        // A closing order can be stopped before it leaves: nothing was sent then.
+        case .order where item.order?.isClosingNotSent == true: return failedSteps(of: entry, time: time)
         case .fill:
             return [step("", "working"), NotificationTimelineStep(timeText: time, text: title)]
         case .priceAlert:
@@ -778,6 +771,19 @@ public final class NotificationsViewModel {
         case .order:
             return [NotificationTimelineStep(timeText: time, text: title)]
         }
+    }
+
+    private func failedSteps(of entry: StoredNotificationEntry, time: String) -> [NotificationTimelineStep] {
+        var steps = [
+            step(time, entry.item.order?.news == .notArrived ? "notArrived" : "sent"),
+            NotificationTimelineStep(timeText: time, text: engine.body(of: entry.item))
+        ]
+        if entry.activeNeedsAction {
+            steps.append(step(localizer.string("notifications.step.now"), "notSent"))
+        } else if entry.isHandled {
+            steps.append(step("", "handled"))
+        }
+        return steps
     }
 
     private func step(_ time: String, _ key: String, _ values: [String: String] = [:]) -> NotificationTimelineStep {

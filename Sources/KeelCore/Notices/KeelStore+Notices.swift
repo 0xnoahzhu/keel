@@ -190,7 +190,11 @@ extension KeelStore {
         case .info: note.area == .alerts ? "bell" : "checkmark"
         }
         let goal: Notice.Goal = note.area == Self.orderNotes || note.area == Self.draftNotes ? .orders : note.area == .alerts ? .alerts : .nothing
-        let entry = await keepAtBell(note, title: title, text: text)
+        // "Not cancelled" out there, with the order below it. In the list of the bell the title stands alone: it names the order.
+        let first = Self.firstSentence(of: words)
+        let namesMore = note.area == Self.orderNotes && [":", "\u{FF1A}"].contains { first.hasPrefix(title + $0) }
+        let rest = words.dropFirst(first.count + 1).trimmingCharacters(in: .whitespaces)
+        let entry = await keepAtBell(note, title: namesMore ? first : title, text: namesMore ? Self.withoutStop(rest) : text)
         tell(
             note.kind == .error ? .error : note.kind == .warning ? .warning : .info, symbol, title, text, goal: entry.map { .entry($0) } ?? goal,
             key: note.area.rawValue

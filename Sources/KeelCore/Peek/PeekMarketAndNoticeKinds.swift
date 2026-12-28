@@ -903,7 +903,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let headFirst = headParts.first ?? shownTitle
         let needsActionNow = n.needsAction && !entry.isHandled
         let goButtonTitle = notificationPrimaryButtonTitle(for: n)
-        let glyph = notificationGlyph(n.kind)
+        let glyph = notificationGlyph(n.sign)
 
         let range = context.selectedRange
         let is1D = (range == .oneDay)
@@ -1249,7 +1249,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
         let isSoldTitle = n.title.hasPrefix("Sold ")
         let markerAndLevelTone: PeekRailTone = {
-            switch n.kind {
+            switch n.sign {
             case .fill: return isSoldTitle ? .down : .up
             case .order: return n.order?.draft.side == .sell ? .down : .up
             case .optionRisk: return .plain

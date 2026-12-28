@@ -132,6 +132,8 @@ public struct TradingWorkspace: Sendable {
     var closingsUnderWay: [String: OrderQuestion] = [:]
     var closingsOnTheDisk: [String: ClosingOnTheDisk] = [:]
     var closingsLookedFor: Set<String> = []
+    /// Looks at the stops of `stopsOfFailedClose` until it is clear what became of each (A216).
+    var stopWatch: Task<Void, Never>?
 }
 
 struct FailedClose: Sendable {
@@ -1311,7 +1313,8 @@ extension KeelStore {
             item: NotificationItem(
                 id: nextGeneratedNotificationId(prefix: "rej"),
                 timestamp: clock.now,
-                kind: .reject,
+                // Only what IBKR refused is a refusal.
+                kind: news == .rejected ? .reject : .order,
                 symbol: order.contract.symbol,
                 title: phrases.title(of: notice),
                 body: phrases.body(of: notice, at: clock.now),

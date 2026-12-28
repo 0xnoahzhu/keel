@@ -491,7 +491,9 @@ struct FailedCloseTests {
                 await store.tell(FailedClose(order: order, error: error), in: CanonicalMarket.accountId)
                 let item = try #require(store.notificationEntries.first { !known.contains($0.id) }?.item)
                 #expect(item.body.contains(words) && item.body.contains("no longer working"), "\(item.body)")
-                #expect(item.kind == .reject && item.needsAction)
+                // Only what IBKR refused is a refusal; all of them are as red.
+                let isRefused = if case .closeRefused = error { true } else { false }
+                #expect(item.kind == (isRefused ? .reject : .order) && item.sign == .reject && item.needsAction)
                 let shown = chinese.body(of: item)
                 for english in ["Not ", "Cancelled", "another account", "could not", "working", "confirm"] {
                     #expect(!shown.contains(english), "\(shown)")

@@ -20,8 +20,10 @@ struct StopThatGoesLaterA216Tests {
             root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a216")
         }
 
-        @MainActor func start() async throws -> KeelStore {
-            let (store, _) = try await KeelStore.makeInMemoryTestStore(clock: clock, broker: broker, rootDirectory: root)
+        @MainActor func start(_ settings: KeelSettings? = nil, effects: SystemEffects = .silent()) async throws -> KeelStore {
+            let (store, _) = try await KeelStore.makeInMemoryTestStore(
+                clock: clock, broker: broker, rootDirectory: root, initialSettings: settings, effects: effects
+            )
             await store.open()
             await store.connect()
             await store.flushBrokerEvents()
@@ -96,7 +98,9 @@ struct StopThatGoesLaterA216Tests {
     private func expectWarning(_ store: KeelStore, _ name: String, sourceLocation: SourceLocation = #_sourceLocation) {
         let told = warnings(store)
         #expect(told.count == 1, "\(name): \(store.notificationEntries.prefix(5).map(\.item.title))", sourceLocation: sourceLocation)
-        #expect(told.first?.item.isUnread == true && told.first?.activeNeedsAction == true && told.first?.item.kind == .reject, "\(name)", sourceLocation: sourceLocation)
+        #expect(told.first?.item.isUnread == true && told.first?.activeNeedsAction == true && told.first?.item.kind == .order, "\(name)", sourceLocation: sourceLocation)
+        // Nothing was refused, and it is as red as a refusal.
+        #expect(told.first?.item.sign == .reject, sourceLocation: sourceLocation)
         #expect(told.first?.item.body.contains("The position has no stop.") == true, "\(name): \(told.first?.item.body ?? "")", sourceLocation: sourceLocation)
     }
 
@@ -115,6 +119,71 @@ struct StopThatGoesLaterA216Tests {
             let note = store.undoSnapshot.note(for: KeelStore.orderNotes)
             #expect(note?.kind == .warning && note?.text.hasSuffix("NVDA has no stop.") == true, "\(note?.text ?? "no note")")
             #expect(store.trading.stopsOfFailedClose.isEmpty)
+        }
+    }
+
+    @Test("On a quiet account it is told without another message, also when the clock is some milliseconds behind the one that sleeps, or the positions are late", arguments: [false, true])
+    func quietAccount(_ arePositionsLate: Bool) async throws {
+        try await run { store, days in
+            let stop = try stop(store)
+            await givesUp(store, stop)
+            try await newsOfAnother(store, days)
+            try await days.broker.cancelOrder(id: stop.id, in: stop.accountId)
+            for _ in 0..<3 { await days.broker.stepTick() }
+            await store.flushBrokerEvents()
+            let end = try #require(store.trading.stopsOfFailedClose[stop.id]?.end)
+            store.trading.stopsOfFailedClose[stop.id]?.end = (end.completed, end.entryId, end.since.addingTimeInterval(0.005))
+            if arePositionsLate { store.alertWatch.hasLivePositions = false }
+            await passes(StopOfAFailedClose.secondsForThePosition, store, days)
+            #expect(warnings(store).isEmpty, "Too early.")
+            if arePositionsLate {
+                for _ in 0..<3 { await passes(1, store, days) }
+                #expect(warnings(store).isEmpty && store.trading.stopWatch != nil, "Nobody knows yet, and Keel goes on looking.")
+                store.alertWatch.hasLivePositions = true
+            }
+            await passes(1, store, days)
+            expectWarning(store, "late: \(arePositionsLate)")
+            await passes(1, store, days)
+            #expect(store.trading.stopWatch == nil, "Nothing is left to look at.")
+        }
+    }
+
+    @Test("Heard and seen also with every switch for orders and refusals off: none of them is about a position without its stop")
+    func switchesOff() async throws {
+        try await days { days in
+            let (sound, notifier) = (SilentSoundOutput(), SilentUserNotifier())
+            var settings = KeelSettings()
+            settings.enableMacOSNotifications = true
+            for kind in [NotificationPreferenceKind.reject, .order] {
+                settings.notificationChannels[kind] = NotificationChannelFlags(inKeel: false, macOS: false, sound: false)
+            }
+            let store = try await days.start(settings, effects: .silent(sound: sound, notifier: notifier))
+            store.isAppInForeground = false
+            let stop = try stop(store)
+            await givesUp(store, stop)
+            try await newsOfAnother(store, days)
+            #expect(!sound.playedCues.contains(.reject), "That it was not cancelled is what the switches are about.")
+            try await cancels(stop, store, days)
+            expectWarning(store, "off")
+            try await comes("it is heard") { sound.playedCues.contains(.reject) }
+            try await comes("macOS tells it") { notifier.postedRequests.contains { $0.title.contains("NVDA has no stop") } }
+            await store.shutdown()
+        }
+    }
+
+    @Test("Not cancelled: one entry at the bell, which names the order, and the page says it too", arguments: [true, false])
+    func toldInOneEntry(_ isOfClosing: Bool) async throws {
+        try await run { store, days in
+            let stop = try stop(store)
+            let known = Set(store.notificationEntries.map(\.id))
+            if isOfClosing { await givesUp(store, stop) }
+            else { store.trading.answers.questions = [OrderAnswers.Question(number: 77, orders: [stop], isAll: false, isDue: true)] }
+            try await newsOfAnother(store, days, times: 2)
+            for _ in 0..<20 { await Task.yield() }
+            let new = store.notificationEntries.filter { !known.contains($0.id) }.map(\.item)
+            #expect(new.count == 1 && new.first?.title.contains("not cancelled") == true, "\(new.map(\.title))")
+            #expect(new.first?.title.contains("NVDA") == true, "\(new.map(\.title))")
+            #expect(store.undoSnapshot.note(for: KeelStore.orderNotes)?.text.hasPrefix("Not cancelled: ") == true)
         }
     }
 

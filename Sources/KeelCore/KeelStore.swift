@@ -4592,7 +4592,9 @@ public final class KeelStore {
     ) async {
         // What needs action, and an order that failed, is always kept, and is as loud as a rejection (`A107`).
         let isFailure = item.isFailureOfOrder
-        let channels = settings.channels(for: isFailure ? .reject : preferenceKind)
+        // A position without its stop is heard of whatever the switches for orders say: none of them is about it (`A216`).
+        let channels = item.order?.tellsOfNoStop == true && item.needsAction
+            ? NotificationChannelFlags(inKeel: true, macOS: true, sound: true) : settings.channels(for: isFailure ? .reject : preferenceKind)
         let soundCue = isFailure ? .reject : soundCue
         let isInKeel = channels.inKeel || item.needsAction || isFailure
         if isInKeel, !isKept {

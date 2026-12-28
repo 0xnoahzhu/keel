@@ -293,8 +293,28 @@ public struct OrderNotice: Sendable, Hashable, Codable {
         return notice
     }
 
+    /// Whether it says that a position stands without its stop. No switch of the settings is about that.
+    public var tellsOfNoStop: Bool {
+        news == .leftWithoutStop || news == .stopGone || stopsGone?.isEmpty == false
+            || cancelledBefore.contains { $0.side == draft.side && Self.stopTypes.contains($0.orderType.uppercased()) }
+    }
+
+    /// Whether a closing order was not sent after others had been cancelled for it.
+    public var isClosingNotSent: Bool { news == .notArrived && !cancelledBefore.isEmpty }
+
+    private static let stopTypes: Set<String> = ["STP", "STP LMT", "TRAIL", "TRAIL LIMIT"]
+
     /// Whether the text comes from here too, and not the title alone.
     public var hasText: Bool { tellsOrder || !detail.isEmpty || !cancelledBefore.isEmpty || brokerWords != nil || entry != nil || filled != nil || stopsGone != nil }
+}
+
+extension NotificationItem {
+    /// The sign it is drawn with. A position that a failed closing order left without its stop is as red as a refusal, though nothing was
+    /// refused.
+    public var sign: NotificationKind {
+        guard kind == .order, let order, order.news == .leftWithoutStop || order.isClosingNotSent else { return kind }
+        return .reject
+    }
 }
 
 /// A persisted notification entry retained for up to 90 days.

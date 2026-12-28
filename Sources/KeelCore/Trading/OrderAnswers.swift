@@ -247,7 +247,7 @@ extension KeelStore {
                 trading.answers.questions.remove(at: place)
                 await tellEndsAfterOutage(of: question)
                 for order in left { await notifyStillWorking(order, reason: nil, neverArrived: true) }
-                await postCancelNote(about: trading.answers.settled(question), left: left)
+                await postCancelNote(about: trading.answers.settled(question), left: left, atBell: question.isAll ? .unread : .already)
                 continue
             }
             if question.isDue, !question.hasWaitedForParts, left.count < question.orders.count,
@@ -260,10 +260,13 @@ extension KeelStore {
             let isAnswered = left.allSatisfy { question.reasons[$0.id] != nil }
             guard isAnswered || question.isDue && (question.isAll || !isWaiting) else { continue }
             trading.answers.questions.remove(at: place)
-            for order in left where order.status != .pendingCancel && (!question.isAll || question.reasons[order.id] == nil) {
-                await notifyStillWorking(order, reason: question.reasons[order.id])
-            }
-            await postCancelNote(about: question, left: left, because: sharedReason(of: left, in: question))
+            let told = left.filter { $0.status != .pendingCancel && (!question.isAll || question.reasons[$0.id] == nil) }
+            for order in told { await notifyStillWorking(order, reason: question.reasons[order.id]) }
+            // The entry of the order says it all. The note of a Cancel All counts, which is something else.
+            await postCancelNote(
+                about: question, left: left, because: sharedReason(of: left, in: question),
+                atBell: !question.isAll && told.count == left.count ? .already : .unread
+            )
         }
         await followCancelNote()
     }
@@ -350,18 +353,20 @@ extension KeelStore {
         return reasons.count == 1 ? reasons.first?.map(ibkrSays) : nil
     }
 
-    private func postCancelNote(about question: OrderAnswers.Question, left: [Order], because reason: String? = nil) async {
+    private func postCancelNote(
+        about question: OrderAnswers.Question, left: [Order], because reason: String? = nil, atBell: InlineNoteAtBell = .unread
+    ) async {
         let words = text(about: question, left: left, because: reason)
-        guard await postCancelNote(words, kind: .warning, in: question.account) else { return }
+        guard await postCancelNote(words, kind: .warning, in: question.account, atBell: atBell) else { return }
         trading.answers.note = OrderAnswers.Note(question: question, text: words)
     }
 
     /// `false` when Keel has gone to another account meanwhile: the note says nothing there.
     @discardableResult
-    private func postCancelNote(_ text: String, kind: InlineNoteKind, in account: AccountNumber?) async -> Bool {
+    private func postCancelNote(_ text: String, kind: InlineNoteKind, in account: AccountNumber?, atBell: InlineNoteAtBell = .unread) async -> Bool {
         guard account == shownAccount else { return false }
         trading.answers.note = nil
-        await undoStack.postNote(in: Self.orderNotes, text: text, kind: kind, atBell: .unread)
+        await undoStack.postNote(in: Self.orderNotes, text: text, kind: kind, atBell: atBell)
         await refreshTradingNotes()
         return account == shownAccount
     }

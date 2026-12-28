@@ -181,7 +181,7 @@ extension KeelStore {
             // After an outage the lists come one after the other. `followStopsThatMayGo` tells it when it is clear.
             if isWithout == nil || (isWithout == true && stop.wasSaidToWork) {
                 trading.stopsOfFailedClose[ended.id]?.end = (ended, id, clock.now)
-                lookAgainAtStops(in: StopOfAFailedClose.secondsForThePosition)
+                lookAgainAtStops()
                 return true
             }
         }
@@ -209,7 +209,7 @@ extension KeelStore {
             item: NotificationItem(
                 id: id,
                 timestamp: clock.now,
-                kind: .reject,
+                kind: .order,
                 symbol: order.contract.symbol,
                 title: phrases.title(of: notice),
                 body: phrases.body(of: notice, at: clock.now),
@@ -234,6 +234,7 @@ extension KeelStore {
     /// the stop has filled, when its end is told, and in `confirm` when the next closing order leaves.
     func followStopsThatMayGo() async {
         guard !trading.stopsOfFailedClose.isEmpty else { return }
+        defer { lookAgainAtStops() }
         guard connectionState.isConnected, areOrdersKnown, arePositionsKnown else {
             // The lists of the next connection come one after the other: the wait for a missing one begins anew.
             for id in trading.stopsOfFailedClose.keys { trading.stopsOfFailedClose[id]?.missingSince = nil }
@@ -269,7 +270,6 @@ extension KeelStore {
                 trading.stopsOfFailedClose[id] = nil
             } else {
                 trading.stopsOfFailedClose[id]?.missingSince = clock.now
-                lookAgainAtStops(in: OrderAnswers.patience, readsOrders: true)
             }
         }
     }
@@ -281,21 +281,41 @@ extension KeelStore {
             trading.stopsOfFailedClose[id] = stop
             guard stop.isStop, let ended = liveCompletedOrders.first(where: { $0.order.id == id }), ended.outcome == .cancelled else { continue }
             trading.stopsOfFailedClose[id]?.end = (ended, "ord-end-\(id)-again", clock.now)
-            lookAgainAtStops(in: StopOfAFailedClose.secondsForThePosition)
         }
         await followStopsThatMayGo()
     }
 
-    /// Nothing else need happen meanwhile. The finished orders can come some moments after the open ones: they are asked for once more.
-    private func lookAgainAtStops(in seconds: Double, readsOrders: Bool = false) {
+    /// In how many seconds to look again, one at most, for another stop can be due sooner; `nil` when nothing is open. What is overdue waits
+    /// for the positions, the lists, or a clock that is a few milliseconds behind the one that sleeps.
+    private var secondsToNextLookAtStops: Double? {
+        trading.stopsOfFailedClose.values.compactMap { stop -> Double? in
+            guard let since = stop.end?.since ?? stop.missingSince else { return nil }
+            let patience = stop.end == nil ? OrderAnswers.patience : stop.wasSaidToWork ? StopOfAFailedClose.secondsForThePosition : 0
+            let left = patience - clock.now.timeIntervalSince(since)
+            return left > 0 ? min(1, max(0.02, left)) : 1
+        }.min()
+    }
+
+    /// On a quiet account nothing else need happen meanwhile: looks until it is clear what became of every stop. The finished orders can come
+    /// some moments after the open ones: they are read once more.
+    private func lookAgainAtStops() {
+        guard trading.stopWatch == nil, connectionState.isConnected, secondsToNextLookAtStops != nil else { return }
         let clock = clock, account = shownAccount
-        Task { @MainActor [weak self] in
-            guard (try? await clock.sleep(for: .seconds(seconds))) != nil, let self, let account, account == shownAccount,
-                  connectionState.accountId == account else { return }
-            if readsOrders, await !readOrders(of: account) { return }
-            await followStopsThatMayGo()
-            await forgetSettledClosings()
-            bumpVersion()
+        trading.stopWatch = Task { @MainActor [weak self] in
+            while let seconds = self?.secondsToNextLookAtStops {
+                guard (try? await clock.sleep(for: .seconds(seconds))) != nil, !Task.isCancelled else { return }
+                // The next connection looks for itself.
+                guard let self, let account, account == shownAccount, connectionState.accountId == account else { break }
+                let isMissing = trading.stopsOfFailedClose.values.contains { stop in
+                    stop.missingSince.map { clock.now.timeIntervalSince($0) >= OrderAnswers.patience } == true
+                }
+                if isMissing { _ = await readOrders(of: account) }
+                await followStopsThatMayGo()
+                await forgetSettledClosings()
+                bumpVersion()
+            }
+            guard !Task.isCancelled else { return }
+            self?.trading.stopWatch = nil
         }
     }
 
