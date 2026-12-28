@@ -250,3 +250,4 @@ A211	fix(app): show a price of now on a chart only where there is one	logic
 A190	fix(app): let Replay This Moment say what it does, and keep the buttons of a row off the figures of one's own columns	ui
 A213	fix(ui): keep the bars of every list as they are when a result card is drawn	ui
 A216	fix(app): say that a position has no stop when IBKR cancels the stop after all	logic
+A219	fix(app): let a card that lives go on moving when its figures change	ui

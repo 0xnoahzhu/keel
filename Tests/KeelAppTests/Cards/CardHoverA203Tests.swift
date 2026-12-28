@@ -160,6 +160,10 @@ struct CardHoverA203Tests {
             return out;
           }
           querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+          get children() { return this.childNodes.filter(n => n.nodeType === 1); }
+          get ownerDocument() { return document; }
+          contains(node) { for (let n = node; n; n = n.parentElement) if (n === this) return true; return false; }
+          getAnimations() { return []; }
         }
 
         // Build card template: .cd-r > section.cd-c.hold.h-gloss.h-foil > (.h-near, .qc30-pct, .hold-g, .hold-s, .hold-f)
@@ -286,9 +290,9 @@ struct CardHoverA203Tests {
             if (hasPose) keel.pose(0.25, 1);
           }));
 
-          // 4. take (redraw via show while tilted so HOLD.take transfers state to the new DOM)
+          // 4. take (another card via show while tilted so HOLD.take transfers state to the new DOM; the same card would stay in the page, A219)
           results.push(recordPhase('take', () => {
-            keel.show(cardData, opts);
+            keel.show(cardData, { ...opts, zh: true });
           }));
 
           // 5. flat (still(true))

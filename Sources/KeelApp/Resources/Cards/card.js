@@ -122,6 +122,8 @@ const HOLD = (() => {
     down: (e) => go(e.currentTarget, { d: 1 }), up: (e) => go(e.currentTarget, { d: 0 }),
     // the same card drawn anew stays as it is held
     take: (from, to) => {const s = S.get(from); if (!s) return; const t = {...s, v: {...s.v}, to: {...s.to}, on: false, at: 0, box: null}; S.set(to, t); set(to, t); if (s.on) go(to, {});},
+    // parts of it were drawn anew: they are held as the rest
+    renewed: (el) => { pieces.delete(el); const s = S.get(el); if (s) set(el, s); },
     // reset immediately to flat for a still export, halting any running spring
     flat: (el) => {
       const s = of(el), wrap = el.classList.contains('hold-sq') ? el.parentElement : null;
@@ -354,23 +356,64 @@ const wireSquareHold = () => {
     wrap.insertBefore(svg, el);
   });
 };
+// A219: a card that lives gets new figures every second. What did not change stays in the page as it is, so that the small animations go on
+// and nothing is painted that looks the same. `last` is the card on show: `plain` as it was filled in, before `wireSquareHold`, and `at`
+// says which node of the page belongs to each of its nodes.
+let last = null;
+const pairs = (plain, live, at) => {at.set(plain, live); plain.childNodes.forEach((n, i) => pairs(n, live.childNodes[i], at)); return at;};
+const TILT = ['--hx', '--hy', '--hu', '--hd'];
+const dress = (was, next, live, fresh) => {
+  [...was.attributes].forEach(({name}) => {
+    if (next.hasAttribute(name)) return;
+    if (name === 'class' || name === 'style') next.setAttribute(name, ''); else {was.removeAttribute(name); live.removeAttribute(name);}
+  });
+  for (const {name, value} of next.attributes) {
+    if (was.getAttribute(name) === value) continue;
+    if (name === 'class') {const old = [...was.classList]; next.classList.forEach(k => live.classList.add(k)); old.forEach(k => {if (!next.classList.contains(k)) live.classList.remove(k);});}
+    else if (name === 'style') {const held = TILT.map(k => live.style.getPropertyValue(k)); live.style.cssText = value; TILT.forEach((k, i) => {if (held[i]) live.style.setProperty(k, held[i]);});}
+    else {live.setAttribute(name, value); if (/(^|:)(href|src)$/.test(name)) fresh.push(live);}
+    was.setAttribute(name, value);
+  }
+};
+// `false`: the card itself is another one
+const renew = (was, next, at, fresh) => {
+  const live = at.get(was);
+  if (was.nodeType === 3) {if (was.data !== next.data) was.data = live.data = next.data; return true;}
+  if (was.nodeType === 1) dress(was, next, live, fresh);
+  const a = [...was.childNodes], b = [...next.childNodes];
+  if (a.length === b.length && a.every((n, i) => n.nodeType === b[i].nodeType && n.localName === b[i].localName)) return a.every((n, i) => renew(n, b[i], at, fresh));
+  if (live.childNodes.length !== a.length || [...a, ...b].some(n => n.nodeType === 1 && (n.matches('.hold') || n.querySelector('.hold')))) return false;
+  was.replaceChildren(...b.map(n => n.cloneNode(true))); live.replaceChildren(...b); b.forEach((n, i) => pairs(was.childNodes[i], n, at));
+  fresh.push(...b.filter(n => n.nodeType === 1));
+  return true;
+};
+const moving = () => stage.getAnimations({subtree: true}).filter(a => a.animationName);
 // c: the card, o: {amt, qty, zh, paper, p1, p2, p3, words, x}. Comes back when the card is drawn.
 const show = async (c, o) => {
   c = {pct: null, ...c};  // Keel leaves out what there is not
   document.documentElement.lang = o.zh ? 'zh-Hans' : 'en';
-  const d = draw(S, c, o), frame = document.createElement('div');
-  fill(card, frame, {cards: {...d, c: {win: d.win, loss: !d.win}, zh: o.zh, en: !o.zh, zhW: o.zh && !d.flat, enW: !o.zh && !d.flat, zhF: o.zh && d.flat, enF: !o.zh && d.flat, lang: o.zh ? 'zh-Hans' : 'en', live: c.live}});
-  const before = stage.querySelector('.hold');
+  const d = draw(S, c, o), key = [d.q, d.sh, !!o.zh, !!o.calm].join('|');
+  // filled in where nothing is loaded: most of its pictures are in the page already
+  const filled = () => {const frame = card.ownerDocument.createElement('div'); fill(card, frame, {cards: {...d, c: {win: d.win, loss: !d.win}, zh: o.zh, en: !o.zh, zhW: o.zh && !d.flat, enW: !o.zh && !d.flat, zhF: o.zh && d.flat, enF: !o.zh && d.flat, lang: o.zh ? 'zh-Hans' : 'en', live: c.live}}); return frame;};
   held = !o.calm; ground = o.ground || ''; document.body.classList.toggle('calm', !!o.calm); document.body.style.background = document.body.classList.contains('still') ? '' : ground;
+  const times = new Map(moving().map(a => [a.animationName, a.currentTime]));
+  let fresh = [];
+  if (!last || last.key !== key || !renew(last.plain, filled(), last.at, fresh)) {
+    const before = stage.querySelector('.hold'), whole = filled(), plain = whole.cloneNode(true), at = new Map([[plain, stage]]);
+    fresh = [...whole.children]; plain.childNodes.forEach((n, i) => pairs(n, whole.childNodes[i], at));
+    stage.replaceChildren(...whole.childNodes); shown = S.n; last = {key, plain, at};
+    wireSquareHold();
+    const after = stage.querySelector('.hold'); if (before && after && !o.calm) HOLD.take(before, after);
+    stage.querySelectorAll('.hold').forEach(hands);
+  } else if (fresh.length) stage.querySelectorAll('.hold').forEach(HOLD.renewed);
+  stage.setAttribute('aria-label', o.alt);
+  // what had to be drawn anew goes on from where it was
+  if (fresh.length) moving().forEach(a => {const at = times.get(a.animationName), e = a.effect.target; if (at != null && fresh.some(f => f.contains(e))) a.currentTime = at;});
+  const all = q => fresh.flatMap(e => [...(e.matches(q) ? [e] : []), ...e.querySelectorAll(q)]);
   // A203: the finished pictures inside a drawing stand as data: in the page, but they too are read a moment later
-  const pictures = [...frame.querySelectorAll('image')].map(i => {let done; const read = new Promise(ok => {done = ok;}); ['load', 'error'].forEach(n => i.addEventListener(n, done, {once: true})); setTimeout(done, 1500); return {i, read, done};});
-  const masks = [...frame.querySelectorAll('svg.a203-layer')].map(e => {const m = /^url\("?(data:[^")]+)/.exec(e.style.webkitMaskImage || ''); if (!m) return null; const i = new Image(); i.src = m[1]; return i.decode().catch(() => {});});
-  stage.replaceChildren(...frame.childNodes); stage.setAttribute('aria-label', o.alt); shown = S.n;
-  pictures.forEach(p => {if (getComputedStyle(p.i).display === 'none') p.done();});  // the one of the two that does not belong to this card is not read
-  wireSquareHold();
-  const after = stage.querySelector('.hold'); if (before && after && !o.calm) HOLD.take(before, after);
-  stage.querySelectorAll('.hold').forEach(hands);
-  await document.fonts.ready; await Promise.all([...stage.querySelectorAll('img')].map(i => i.decode().catch(() => {})).concat(pictures.map(p => p.read), masks)); await settled();
+  const pictures = all('image').map(i => {let done; const read = new Promise(ok => {done = ok;}); ['load', 'error'].forEach(n => i.addEventListener(n, done, {once: true})); setTimeout(done, 1500); if (getComputedStyle(i).display === 'none') done(); return read;});  // the one of the two that does not belong to this card is not read
+  const masks = all('svg.a203-layer').map(e => {const m = /^url\("?(data:[^")]+)/.exec(e.style.webkitMaskImage || ''); if (!m) return null; const i = new Image(); i.src = m[1]; return i.decode().catch(() => {});});
+  await document.fonts.ready; await Promise.all(all('img').map(i => i.decode().catch(() => {})).concat(pictures, masks)); await settled();
   return S.n;
 };
 // the picture is exactly the card, from the front, without a shadow, tilt, glare or ground
