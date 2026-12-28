@@ -42,6 +42,8 @@ GOAL = 25        # seconds of processor time that a part should take at most, as
 LIMIT = 900      # seconds after which a part counts as hanging
 PICTURE_PARTS = 4
 COLOUR = re.compile(r'\x1b\[[0-9;]*m')
+# Suites whose work is done by processes of macOS (WebKit draws the result cards): their processor time says nothing, so each test is a part of its own.
+SPLIT = {'CardPageTests'}
 # Seconds of processor time that a test of a bundle takes as long as its suite has never been measured. The gateway tests run whole days.
 GUESSES = {'KeelAppTests': 1.5, 'KeelGatewayTests': 12, 'KeelIBTests': 0.6}
 
@@ -90,6 +92,14 @@ def escaped(text):
     return re.sub(r'([.()\[\]{}*+?^$|\\])', r'\\\1', text)
 
 
+def end(process):
+    """Ends a part and what it started. macOS refuses it with "not permitted" when the part has ended and only waits to be asked for its result."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 class Part:
     def __init__(self, name, cost, tests=None, command=None, weight=1):
         self.name, self.cost, self.weight = name, cost, weight
@@ -127,9 +137,9 @@ class Part:
             if time.monotonic() - self.begin < LIMIT:
                 return False
             subprocess.run(['/usr/bin/sample', str(self.process.pid), '1', '-file', self.log + '.sample'], capture_output=True)
-            os.killpg(self.process.pid, signal.SIGKILL)
+            end(self.process)
             pid, status, usage = os.wait4(self.process.pid, 0)
-            self.hung = True
+            self.hung = os.WIFSIGNALED(status)  # it can have come to its end by itself while the sample was taken
         self.code = self.process.returncode = os.waitstatus_to_exitcode(status)
         self.end = time.monotonic()
         self.processor = usage.ru_utime + usage.ru_stime
@@ -210,8 +220,8 @@ def parts_of(suites, costs, goal=GOAL):
     parts, small = [], collections.defaultdict(list)
     for (bundle, suite), tests in suites.items():
         cost = costs.of(bundle, suite, len(tests))
-        if cost > goal * 1.3 and len(tests) > 1:
-            pieces = min(len(tests), math.ceil(cost / goal))
+        if (cost > goal * 1.3 or suite in SPLIT) and len(tests) > 1:
+            pieces = len(tests) if suite in SPLIT else min(len(tests), math.ceil(cost / goal))
             for k in range(pieces):
                 mine = tests[k::pieces]
                 parts.append(Part(f'{bundle}-{suite}-{k + 1}'.replace('/', '-'), cost * len(mine) / len(tests), {(bundle, suite): mine}))
@@ -254,10 +264,7 @@ def run(parts, folder, workers, extra=None):
                 running.remove(part)
     except BaseException:
         for part in running:
-            try:
-                os.killpg(part.process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            end(part.process)
         raise
 
 
