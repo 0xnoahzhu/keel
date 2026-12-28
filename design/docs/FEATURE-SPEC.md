@@ -213,3 +213,9 @@ Keel writes down what happened, so that a fault can be explained afterwards: a f
 - Not in it: the PIN, account numbers (an invented one stands for each), typed text other than orders, the address of IB Gateway. Orders, positions and amounts are in it. Keel sends nothing.
 - Settings › Data Budget › On This Mac shows its size and opens the folder in the Finder.
 - Help › Note a Problem… takes one sentence ("What was wrong? If it was earlier, say when.") and, if wanted, a picture of Keel's windows, and puts the last minutes aside. Save and Export… makes one file of it for somebody else.
+
+### 9.11 About and new versions (owner, 2026-12-26)
+- Settings › About shows the version, Check for Updates and what is new. The notice at the bell and Keel › About Keel lead there. No window comes up by itself.
+- Update downloads the new version, proves that the same maker signed it, closes Keel and opens the new one at the same page and symbol. If it does not stand within a minute, the old one is back.
+- What does not hold is refused: "0.0.2 could not be verified", with Try Again.
+- A copy without a certificate opens the release on GitHub.

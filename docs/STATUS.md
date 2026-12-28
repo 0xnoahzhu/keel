@@ -1,6 +1,6 @@
 # Keel: where the work stands
 
-**As of 9:30 AM on 2026-12-27 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
+**As of 7:00 PM on 2026-12-27 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
 ## In short
 
@@ -55,12 +55,15 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **No traded hour is left out of a chart:** an index asks for the hours before the open, after the close and overnight too. When a whole answer of IBKR shows that an index has regular hours only, Extended Hours is off for it and says so. Older candles are asked for in UTC, and a question IBKR refuses for good is not repeated (`A202`). Not tried on a real Gateway yet: whether IBKR gives SPX outside regular hours; `docs/dev/reports/A202.md` lists what to try.
 - **The newest candle has both of its wicks** (`A204`).
 - **Time zone and 12 or 24 hours:** Settings, General chooses both; New York and 12 hours stay the default. Everything that is seen or typed follows, also the lock screen, the charts, the replay, Good after and an alert at a time; a time that falls on another day names it. What IBKR gets, the trade dates and the log stay in New York time, and Review shows the New York time of a Good after beside the chosen one (`A161`, `A162`).
-- **About is a page of Settings** with the version (0.0.1), Check for Updates and what is new. Keel looks on GitHub 30 seconds after the start and every four hours, tells of a new version once at the bell, and never while an order is being written. Only the app opened in the ordinary way asks; tests and hidden copies have no address (`A192`). Downloading and changing to the new version is `A193`. Not tried: GitHub itself.
+- **About is a page of Settings** with the version (0.0.1), Check for Updates and what is new. Keel looks on GitHub 30 seconds after the start and every four hours, tells of a new version once at the bell, and never while an order is being written. Only the app opened in the ordinary way asks; tests and hidden copies have no address (`A192`). Not tried: GitHub itself.
+- **Update puts the new version in place:** it downloads the file, proves that the same maker signed it, closes Keel, and opens the new one at the same page and symbol. If the new one does not stand within a minute, the old one is back. What does not hold is refused, and an order that is on its way calls the change off. A copy that is not signed with a certificate, which is every copy until now, opens the page of the release on GitHub instead (`A193`). Not tried: a really signed release.
 - **The running week and month stand in their charts** while IBKR's history is silent, put together from the daily candles, and the chart says so. Charts of weeks to years go on to the left twenty years at a time (`A205`).
 - **TWS beside IB Gateway:** both names stand where the connection is set up, nowhere else; Keel no longer waits for settings that TWS never gives, and begins with 95 market data lines instead of 50 (`A201`). Not tried: a real TWS.
-- **Undo right after a change of an alert** waits until the change is written and takes back this one; before, it found nothing or took back an older change (`A206`). The same gap in lists, columns, settings and imported trades is looked at in `A207`.
+- **Undo right after a change of an alert** waits until the change is written and takes back this one; before, it found nothing or took back an older change (`A206`).
+- **Undo right after any other change** waits in the same way: lists and their symbols, columns, settings, notices and removed statements. Command-Z twice in a row takes back two changes. An answer of IBKR never holds it up: an added symbol stands in the list before its price is there (`A207`).
+- **Result cards:** the preview follows the pointer at 58 to 60 frames a second in all 30 styles, 13 of which had been slower, down to 2 (`A203`). A result of zero says calm words in every style, four pictures were drawn better, and a card made at the weekend has the date of that day. Every trade counts on its trade date, on a card, on History and in its periods alike (`A200`). Copy and Save hand over a picture only when it is wholly drawn. Not measured again: the memory of style 12 with a loss (84 MB once). Not tried: a screen of 1x.
 
-Being built: `A146`, `A171`, `A175`, `A191`, `A193` (download and change to a new version), `A200`, `A203` and `A207`.
+Being built: `A146`, `A171`, `A175`, `A185`, `A190` and `A191`.
 
 ## What waits for the owner
 

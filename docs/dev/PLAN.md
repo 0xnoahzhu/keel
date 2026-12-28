@@ -2639,7 +2639,7 @@ Both go together: alone, one half of the app would speak of another time than th
 - **The last page of Settings** has the icon, the version, one button and what is new. The window About is gone; Keel, About Keel and Keel, Check for Updates... lead to the page.
 - **One file may use the network beside the IB client** (`ReleaseTransport.swift`, rule 13): https, GitHub's hosts only, checked again at every redirect, no cookies, at most 1 MB.
 - **Only the app opened in the ordinary way has an address.** Tests, pictures, hidden copies and rehearsals have none, and open no browser.
-- **Open:** a real answer of GitHub. `A193` downloads and changes to the new version.
+- **Open:** a real answer of GitHub. Putting it in place is `A193`.
 
 ### A205 The Running Week and Month in a Silence (`logic`, after `A192`)
 
@@ -2657,5 +2657,30 @@ Both go together: alone, one half of the app would speak of another time than th
 ### A206 Undo Right After a Change of an Alert (`logic`, after `A201`)
 
 - **⌘Z waits** for a change of an alert that is still on its way to the disk, and takes back this change. When the disk refuses it, the change before it stays.
-- **Held to it:** adding, editing, deleting, on and off, Not Again Today, Move Level, and adding or dragging on the chart. Lists, columns, settings and imported trades are `A207`.
+- **Held to it:** adding, editing, deleting, on and off, Not Again Today, Move Level, and adding or dragging on the chart. Lists, columns, settings and imported trades followed with `A207`.
 - **Found at joining:** in English the State column of Orders and the line of Modify Order kept New York's time after another zone or 24 hours was chosen.
+
+### A207 Undo Right After Any Other Change (`logic`, after `A206`)
+
+- **One count of what is on its way** (`ChangesOnTheWay`) for everything that Undo can take back: lists, symbols, columns, settings, notices, removed statements. Undo and Redo go one after the other.
+- **Only the disk keeps Undo waiting,** never an answer of IBKR. Drafts of orders come with `A185`.
+
+### A193 Putting a New Version in Place (`ui`, after `A207`)
+
+- **Download** only from GitHub's own hosts, with the exact length and the digest of the release.
+- **Proof:** the signature, the team and the identifier are those of the running app; it is looked at twice before the change and once after it. `Security` is used in `CodeProof.swift` alone, to check signatures (`RULES.md`, rules 21 and 22).
+- **Change:** `KeelPlacer`, a small program inside the app, exchanges the two folders in one step when Keel has ended. If the new one does not say within a minute that it stands, the old one is put back.
+- **A copy without a certificate** opens the page of the release.
+- **Open:** a formal release needs one `.zip` with GitHub's digest and `KeelPlacer` signed before the app; nobody has tried a really signed one.
+
+### A200 Words, Dates and Counting of the Result Cards (`ui`, after `A193`)
+
+- **A result of zero** has calm words in all 30 styles; styles 2, 5, 8 and 27 were drawn better.
+- **The date of a card:** at the weekend the day of the calendar, else the trade date. It is only written so: every trade counts on its trade date.
+- **One rule for periods** (`TradePeriod.days`) for History and the cards.
+
+### A203 A Smooth Preview in All Styles (`ui`, after `A200`)
+
+- **Whatever a filter draws is a finished picture** in the page (108 of them, 5.83 MB together), made by `docs/dev/cards/build.py`; the pages are never changed by hand. A page that nobody sees draws no frame.
+- **Copy and Save** take the card in four strips, each until two in a row are the same, and save nothing otherwise.
+- **Open:** the memory of style 12 with a loss, a screen of 1x, Reduce Motion with the setting of the system.
