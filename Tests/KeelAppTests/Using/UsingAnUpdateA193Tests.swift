@@ -107,6 +107,10 @@ struct UsingAnUpdateA193Tests {
             for (name, state, isWriting) in states {
                 if isWriting, store.unsentOrderDraftCount == 0 {
                     _ = store.openOrderTicket(symbol: "NVDA", side: .buy, menuOrderType: .limit, quantity: 7)
+                    // Only what the person changes in it is a draft (`A212`).
+                    var changed = try #require(store.activeOrderDraft)
+                    changed.quantity = 8
+                    store.updateOrderDraft(changed)
                     #expect(store.unsentOrderDraftCount == 1)
                 }
                 store.releaseUpdate.setStateForPreview(state)

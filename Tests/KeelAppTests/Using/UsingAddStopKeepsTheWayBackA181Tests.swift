@@ -154,7 +154,8 @@ struct UsingAddStopKeepsTheWayBackA181Tests {
                 await user.press(.escape)
                 #expect(await user.nowMisses(.kind(PeekCommandBarView.self)))
             }
-            #expect(user.store.parkedOrderDraftsByKey[amzn.id] == stopDraft)
+            // Nothing was changed in the stop that Keel filled in: it leaves no draft (`A212`).
+            #expect(user.store.parkedOrderDraftsByKey[amzn.id] == nil)
             let undoItem = try #require(CommandRouter.find(.undo, in: user.store.menus()))
             #expect(undoItem.isEnabled)
             #expect(undoItem.title == expectedUndoMenuTitle(in: user))
@@ -227,7 +228,7 @@ struct UsingAddStopKeepsTheWayBackA181Tests {
 
             // 4. Close the order window and press real Cmd-Z -> restores AAPL 175 @ 216.50 as parked draft.
             try await closeOrderWindow(in: user)
-            #expect(user.store.parkedOrderDraftsByKey[aapl.id] == stopDraft)
+            #expect(user.store.parkedOrderDraftsByKey[aapl.id] == nil)
             await user.press("z", .command)
             #expect(await user.waits { user.store.parkedOrderDraftsByKey[aapl.id] == originalDraft })
         }

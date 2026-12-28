@@ -384,11 +384,12 @@ struct UsingReduceKeepsDraftA174Tests {
                     #expect(drawn.contains(loc("ticket.fact.targetWrongSide", in: user)), "\(tag): missing target wrong-side text")
                     try await expectReviewDisabled(in: user, tag: tag)
 
-                    // Close -> kept with turned side, capsule shows Draft kept.
+                    // Close -> kept, and the capsule shows Draft kept: one that was written in this window with its turned side, one that
+                    // was only opened as it was kept (`A212`).
                     let beforeCloseCount = user.store.toldNotices.count
                     try await closeOrderWindow(in: user)
                     let parked = try #require(user.store.parkedOrderDraftsByKey[contract.id], "\(tag): must keep draft on close")
-                    #expect(parked.side == item.expectedReduceSide, "\(tag)")
+                    #expect(parked.side == (item.draftKind == .openTouched ? item.expectedReduceSide : initialSide), "\(tag)")
                     #expect(parked.quantity == Int(item.editedQuantity), "\(tag)")
                     #expect(parked.limitPrice == Double(item.editedLimit), "\(tag)")
                     #expect(parked.bracketStopPrice == item.editedStop.flatMap(Double.init), "\(tag)")
@@ -506,7 +507,8 @@ struct UsingReduceKeepsDraftA174Tests {
                             let beforeClose = user.store.toldNotices.count
                             try await closeOrderWindow(in: user)
                             let parked = try #require(user.store.parkedOrderDraftsByKey[sub.contract.id], "\(tag)")
-                            #expect(parked.side == sub.reduceSide && parked.quantity == 7 && parked.limitPrice == Double(sub.price) && parked.tif == .gtc, "\(tag)")
+                            let keptSide: OrderSide = kind == .openTouched ? sub.reduceSide : sub.reduceSide == .buy ? .sell : .buy
+                            #expect(parked.side == keptSide && parked.quantity == 7 && parked.limitPrice == Double(sub.price) && parked.tif == .gtc, "\(tag)")
                             let expectedTitle = expectedKeptTitle(for: sub.contract, in: user)
                             #expect(await user.waits { user.store.toldNotices.count > beforeClose && user.capsule?.notice?.title == expectedTitle }, "\(tag)")
                             await user.settle()
