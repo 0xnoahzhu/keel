@@ -21,7 +21,7 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **Real Liquid Glass** on every button, field, row of choices, popover, menu and message, one look at rest (`A132` to `A135`, `A142` to `A144`, `A147` to `A149`). The chosen one of several is a grey lens; blue is only the main button (`A152`). A test walks through every page, sheet and window and finds every button that has no glass (`A145`). The buttons of every window and the round close of every panel stand 19 points from the left and from the top.
 - **One size of text:** words in the system's font, figures in Menlo, the names of the pages 15 points, titles 18; the choice "Text size" is gone, controls and rows grew with the text (`A150`, `A153` to `A155`, `A158`; `design/docs/TEXT-SIZES.md`).
 - **The lower half of Trade is dragged**, and every arrow points at the middle of its control (`A151`).
-- **A candle of one hour ends where IBKR ends it**, over the opening bell too (`A156`).
+- **Candles of one to eight hours begin anew with every session**, as in moomoo: 8:00 to 9:30 AM, 9:30 AM to 1:30 PM, 1:30 to 4:00 PM for four hours. They are made of half hours, for charts, replay and alerts alike, and the shading ends where the session does (`A214`, `A215`; `design/docs/HOURS-SPEC.md` section 3).
 - The columns of the positions as in Tape (`A123`), messages out of the bell and no Undo but Command-Z (`A124`), the word Close, black, folds that move as one, names of the hours (`A125`).
 - What the proof, five readings with fresh eyes and the way of an order had found (`A127` to `A131`, `A136` to `A141`).
 - **A short press of − or + is one step**, however long the app stands still in the middle of it (`A168`).
@@ -76,6 +76,9 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **The tag of the last price is grey** where nobody can say whether the price is up or down, or where it has not moved; Trade drew it red, the other charts green (`A211`).
 - **A stop that goes late is never passed over.** When a closing order was not sent and Keel had said that the stop still works, the end of that stop was an entry already read. Now it is a warning that the position has no stop, also after an outage or a new start (`A216`, `docs/dev/reports/A216.md`).
 - **A result card leaves every list as it is.** With a mouse, drawing one gave each list a wide scroll bar and took about 17 points from it until Keel was started again (`A213`).
+- **The login in use elsewhere:** when IBKR refuses candles for that reason, every chart says so in one line, keeps the candles it has and loads the rest by itself once IBKR gives them again (`A218`).
+- **A card that lives goes on moving:** new figures are written into it, and its small animations no longer begin anew with every price (`A219`).
+- Five small faults: notices of orders in a narrow window keep their prices, Command-Z brings back the dropped change of a working order (nothing is sent), and three more (`A217`).
 
 Being built: `A146` and `A175`.
 

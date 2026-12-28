@@ -250,4 +250,8 @@ A211	fix(app): show a price of now on a chart only where there is one	logic
 A190	fix(app): let Replay This Moment say what it does, and keep the buttons of a row off the figures of one's own columns	ui
 A213	fix(ui): keep the bars of every list as they are when a result card is drawn	ui
 A216	fix(app): say that a position has no stop when IBKR cancels the stop after all	logic
+A214	fix(domain): cut the shading of a chart where the session changes	logic
+A215	feat(app): begin the candles of hours anew with every session, as 9:30 to 1:30 PM and 1:30 to 4:00 PM	logic
+A217	fix(app): bring the dropped change of a working order back with Undo	ui
+A218	fix(app): say in one line that IBKR counts the login as in use elsewhere, and load the candles again by themselves	logic
 A219	fix(app): let a card that lives go on moving when its figures change	ui

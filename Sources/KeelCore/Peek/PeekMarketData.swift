@@ -517,7 +517,7 @@ extension PeekBuildContext {
 
     var waitingForCandlesText: String {
         guard !isDisconnected else { return localizer.string(areServersAway ? "market.serversAway" : "market.notConnected") }
-        return market.historySilentSince.map { localizer.historyAway(since: $0, now: present.now) } 
+        return market.historySilentSince.map { localizer.historyAway(since: $0, now: present.now) }
             ?? (market.isHistoryTaken ? localizer.string("market.elsewhere") : phraseBook.waitingHistory)
     }
 

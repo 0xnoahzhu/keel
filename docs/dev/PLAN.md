@@ -2749,3 +2749,20 @@ Both go together: alone, one half of the app would speak of another time than th
 - The same for a stop that somebody cancelled by hand, alone or with Cancel All, once Keel has said that it still works. Asked for once more, its end is what the person wanted.
 - No warning while the stop works, when another stop works for the position, when the position is gone (two seconds are left for that news: a target that fills takes its stop along), and when a day order has run until the end of its day. A stop for a part of the shares counts as a stop, as everywhere.
 - The end of a list keeps its free room when AppKit reads the rows again: until now it jumped by 10 points, and the buttons under the pointer were shut for 0.6 s (`A166`).
+- It looks again every second until the end is clear. `NotificationItem.sign` keeps the red sign for what stands under Order, and no switch for orders silences a position without its stop.
+
+### A214, A215 Candles of Hours Begin Anew with Each Session (`logic`, after `A216`)
+
+- `SessionCandles` is the only place of the rule: 1, 2, 3, 4 and 8 hours count from the beginning of a session and end with it; Early and Overnight are one night. They are folded from half hours: Keel no longer asks IBKR for candles of an hour. `reports/A215.md`.
+
+### A217 Five Small Faults (`ui`, after `A215`)
+
+- `discardChange(ofOrder:)` puts a dropped change of a working order on the list for Undo; it comes back only while the order works on the same terms, and nothing is sent. `reports/A217.md`.
+
+### A218 The Login Is in Use Elsewhere (`logic`, after `A217`)
+
+- One chart asks for all of them, after 15 to 300 seconds; the first answer, or the prices when they come back, wakes the others (`MarketHub+A218.swift`). `reports/A218.md`.
+
+### A219 A Card That Lives Goes On Moving (`ui`, after `A218`)
+
+- `keel.show` in `card.js` writes only what differs into the page. `reports/A219.md`.
