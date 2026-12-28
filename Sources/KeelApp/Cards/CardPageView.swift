@@ -263,7 +263,11 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         let asleep = closing || !isSeen
         guard asleep != isAsleep, !isGone else { return }
         isAsleep = asleep
-        web.evaluateJavaScript("window.keel ? keel.sleep(\(asleep)) : false", completionHandler: nil)
+        tellSleep()
+    }
+
+    private func tellSleep() {
+        web.evaluateJavaScript("window.keel ? keel.sleep(\(isAsleep)) : false", completionHandler: nil)
     }
 
     // MARK: - Drawing
@@ -335,11 +339,13 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         let encoder = JSONEncoder()
         let card = String(decoding: try encoder.encode(page.card), as: UTF8.self)
         let options = String(decoding: try encoder.encode(page.options), as: UTF8.self)
-        let look = ["ground": css(ground), "calm": standsStill] as [String: Any]
+        let look = ["ground": css(ground), "calm": standsStill] as [String: Any], wasAsleep = isAsleep
         _ = try await web.callAsyncJavaScript(
             "const drawn = await keel.show(JSON.parse(card), {...JSON.parse(options), ...look}); keel.sleep(asleep); return drawn",
-            arguments: ["card": card, "options": options, "look": look, "asleep": isAsleep], in: nil, contentWorld: .page
+            arguments: ["card": card, "options": options, "look": look, "asleep": wasAsleep], in: nil, contentWorld: .page
         )
+        // Hidden or seen again while it was drawn: the page has just been told what was true before.
+        if isAsleep != wasAsleep { tellSleep() }
     }
 
     private func css(_ color: NSColor) -> String {

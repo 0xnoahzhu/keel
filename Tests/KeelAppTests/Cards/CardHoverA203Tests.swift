@@ -932,6 +932,20 @@ struct CardHoverA203Tests {
             #expect(try await pumpHoverAndCountRAF() > 0, "\(way): the pointer moves the card again when it is seen")
         }
 
+        // The window goes away, or comes back, in the middle of a drawing: another ground (light or dark) draws the same card once more.
+        for (way, away, back) in ways {
+            for (isGoing, change) in [(true, away), (false, back)] {
+                page.ground = isGoing ? KeelTheme.default.background : KeelTheme.default.sunk
+                #expect(page.drawn == nil, "\(way): the card is drawn once more")
+                // The drawing has left for the page, and the page has not answered.
+                for _ in 0..<5 { await Task.yield() }
+                #expect(page.drawn == nil, "\(way): the card is still being drawn")
+                change()
+                try await page.whenDrawn()
+                #expect((try await animationsSettle(running: !isGoing) > 0) != isGoing, "\(way), while the card is drawn, going away: \(isGoing)")
+            }
+        }
+
         // 5. Closed (end()).
         page.end()
         #expect(page.web.superview == nil, "Closed card must remove web view from superview")
