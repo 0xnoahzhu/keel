@@ -1,0 +1,133 @@
+# Makes a release of Keel: builds main, signs it, has Apple notarize it, and puts it into the draft of this version on GitHub.
+# Only the very last step makes anything public, so a run that fails is repaired and started again with the same version.
+#
+# It is started by hand. Without "publish" it is a trial of everything but the last step.
+#   gh workflow run release.yml -f version=0.0.1
+#   gh workflow run release.yml -f version=0.0.1 -f publish=true
+name: Release
+run-name: Keel ${{ inputs.version }}${{ !inputs.publish && ' (trial)' || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, as in Info.plist (0.0.1)
+        type: string
+        required: true
+      publish:
+        description: Make it public at the end
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+env:
+  VERSION: ${{ inputs.version }}
+  # The Xcode that Keel is built with on the Mac it is made on.
+  XCODE: /Applications/Xcode_27.3.app
+
+jobs:
+  release:
+    name: Build, sign and release
+    runs-on: xcode-27
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - name: Only main is released
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then echo "::error::Start it from main, not from $GITHUB_REF"; exit 1; fi
+
+      - name: Fetch the sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the number of commits is the build number
+          persist-credentials: false
+
+      - name: Check the version and its draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          own="$(plutil -extract CFBundleShortVersionString raw Sources/KeelApp/Resources/Info.plist)"
+          if [ "$own" != "$VERSION" ]; then echo "::error::Info.plist says $own, not $VERSION"; exit 1; fi
+          if [ "$PUBLISH" = "true" ]; then set -- --publish; else set --; fi
+          python3 scripts/github-release.py check "$VERSION" "$@"
+
+      # Before the long build, so that a wrong password or key is known after a minute.
+      - name: Try the certificate and the key of the notarization
+        env:
+          SIGNING_CERT_P12: ${{ secrets.SIGNING_CERT_P12 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          for name in SIGNING_CERT_P12 SIGNING_CERT_PASSWORD NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            if [ -z "${!name}" ]; then echo "::error::The secret $name is empty"; exit 1; fi
+          done
+          umask 077
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(openssl rand -hex 24)"
+          printf '%s' "$SIGNING_CERT_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          if ! security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -f pkcs12 -P "$SIGNING_CERT_PASSWORD" -T /usr/bin/codesign > /dev/null; then
+            echo "::error::The certificate cannot be opened: SIGNING_CERT_P12 or SIGNING_CERT_PASSWORD is wrong"; exit 1
+          fi
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Developer ID Application: .*/\1/p')"
+          if [ "$(printf '%s' "$identity" | grep -c .)" != "1" ]; then
+            echo "::error::SIGNING_CERT_P12 does not hold exactly one valid Developer ID Application certificate with its key"; exit 1
+          fi
+          echo "IDENTITY=$identity" >> "$GITHUB_ENV"
+
+          printf '%s\n' "$NOTARY_KEY_P8" > "$RUNNER_TEMP/notary.p8"
+          if ! xcrun notarytool history --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" > /dev/null; then
+            echo "::error::Apple does not take the key of the notarization: one of NOTARY_KEY_P8, NOTARY_KEY_ID and NOTARY_ISSUER_ID is wrong"; exit 1
+          fi
+          echo "The certificate and the key work"
+
+      - name: Build Keel.app
+        run: |
+          sudo xcode-select --switch "$XCODE/Contents/Developer"
+          xcodebuild -version
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/python" -m pip install --quiet --disable-pip-version-check --no-deps --only-binary :all: --require-hashes -r scripts/requirements-icons.txt
+          PATH="$RUNNER_TEMP/python/bin:$PATH" zsh scripts/make-app.sh --release --build "$(git rev-list --count HEAD)" --output "$RUNNER_TEMP/app/Keel.app"
+
+      - name: Sign, notarize and pack
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          zsh scripts/package-release.sh --app "$RUNNER_TEMP/app/Keel.app" --version "$VERSION" --identity "$IDENTITY" --output "$RUNNER_TEMP/out" \
+            --notary-key "$RUNNER_TEMP/notary.p8" --notary-key-id "$NOTARY_KEY_ID" --notary-issuer "$NOTARY_ISSUER_ID"
+
+      - name: Put the file into the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/github-release.py upload "$VERSION" "$RUNNER_TEMP/out/Keel-$VERSION.zip"
+
+      - name: Make it public
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/github-release.py publish "$VERSION" "$GITHUB_SHA"
+
+      - name: Remove the certificate and the key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2> /dev/null || true
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/notary.p8"
