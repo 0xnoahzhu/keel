@@ -35,7 +35,10 @@ struct UsingThePortfolioLookTests {
         try await AppUser.opensKeel { user in
             try await user.click("Show as a gallery of tiles")
             let gallery = try #require(try await user.finds(.kind(PortfolioGalleryView.self)).view as? PortfolioGalleryView)
-            let tile = try #require(gallery.portfolioViewModel.gallery.tiles.first { $0.underlyingSymbol == "NVDA" })
+            @MainActor func nvidia() -> PortfolioGalleryTileViewModel? { gallery.portfolioViewModel.gallery.tiles.first { $0.underlyingSymbol == "NVDA" } }
+            // The candles of the day come after the tile, and a tile is a copy.
+            #expect(await user.waits { (nvidia()?.sparkline?.points.count ?? 0) > 100 })
+            let tile = try #require(nvidia())
             let levels = try #require(tile.levels), day = try #require(levels.dayRange)
             #expect(levels.average == 176.2)
             #expect(levels.orders.map(\.price) == [172] && levels.orders.allSatisfy(\.isStop))

@@ -16,22 +16,28 @@ enum LookedAt {
     }
 
     /// The same sum again and again: a register that came back wrong would give another one.
-    @inline(never) static func addsUpForAWhile(_ seconds: Double) -> Bool {
-        let end = DispatchTime.now().uptimeNanoseconds + UInt64(seconds * 1e9)
+    /// Until the looks are taken: after a fixed time the thread can have ended before a busy Mac lets the first look at it (`.thread`).
+    @inline(never) static func addsUpForAWhile(until isOver: borrowing Atomic<Bool>) -> Bool {
         var isRight = true
-        while DispatchTime.now().uptimeNanoseconds < end { isRight = isRight && sum(1) == answer }
+        while !isOver.load(ordering: .relaxed) { isRight = isRight && sum(1) == answer }
         return isRight
     }
 
     @inline(never) static func sleepsForAWhile(_ microseconds: UInt32) -> Bool { usleep(microseconds) == 0 }
 
+    @inline(never) static func sleepsForAWhile(until isOver: borrowing Atomic<Bool>) -> Bool {
+        var isRight = true
+        while !isOver.load(ordering: .relaxed) { isRight = usleep(300_000) == 0 && isRight }
+        return isRight
+    }
+
     @inline(never) static func goesDown(_ steps: Int, then work: () -> Bool) -> Bool {
         steps == 0 ? work() : goesDown(steps - 1, then: work) && steps > 0
     }
 
-    @inline(never) static func addsUpInATask(_ thread: borrowing Mutex<thread_act_t?>) async -> Bool {
+    @inline(never) static func addsUpInATask(_ thread: borrowing Mutex<thread_act_t?>, until isOver: borrowing Atomic<Bool>) async -> Bool {
         thread.withLock { $0 = mach_thread_self() }
-        return addsUpForAWhile(0.3)
+        return addsUpForAWhile(until: isOver)
     }
 
     @inline(never) static func takesAndFreesMemory(until isOver: borrowing Atomic<Bool>) -> Bool {
@@ -115,12 +121,15 @@ struct MainThreadStackTests {
         )
     }
 
-    @Test("A thread that works for 300 ms: its function stands in the first lines and in the tree, and it ends with the right result")
+    @Test("A thread that works: its function stands in the first lines and in the tree, and it ends with the right result")
     func namedFunction() async throws {
-        let worker = LookedAtThread { LookedAt.addsUpForAWhile(0.3) }
+        let isOver = Flag()
+        let worker = LookedAtThread { LookedAt.addsUpForAWhile(until: isOver.isSet) }
         let limits = Limits(looks: 20)
-        let looks = try await Self.looks(at: worker.thread, limits).get()
+        let looked = try await Self.looks(at: worker.thread, limits)
+        isOver.isSet.store(true, ordering: .relaxed)
         #expect(try await worker.answer)
+        let looks = try looked.get()
         #expect(looks.count > 1)
         let text = MainThreadStack.text(of: looks, limits)
         let parts = text.components(separatedBy: "Call graph")
@@ -132,12 +141,15 @@ struct MainThreadStackTests {
 
     @Test("A thread that sleeps in the kernel: the function that only the link register knows is there, and none is there twice")
     func linkRegister() async throws {
-        let worker = LookedAtThread { LookedAt.sleepsForAWhile(1_000_000) }
+        let isOver = Flag()
+        let worker = LookedAtThread { LookedAt.sleepsForAWhile(until: isOver.isSet) }
         let thread = try await worker.thread
         try await Task.sleep(for: .milliseconds(50))
         let limits = Limits(looks: 5)
-        let text = MainThreadStack.text(of: try await Self.looks(at: thread, limits).get(), limits)
+        let looked = await Self.looks(at: thread, limits)
+        isOver.isSet.store(true, ordering: .relaxed)
         #expect(try await worker.answer)
+        let text = MainThreadStack.text(of: try looked.get(), limits)
         let first = try #require(text.components(separatedBy: "Call graph").first)
         for name in ["sleepsForAWhile", " usleep ", " nanosleep "] {
             #expect(first.components(separatedBy: name).count == 2, "\(name) in \(first)")
@@ -146,12 +158,13 @@ struct MainThreadStackTests {
 
     @Test("A function of a task: the async function that called it is there")
     func task() async throws {
-        let port = Port()
-        let work = Task.detached { await LookedAt.addsUpInATask(port.thread) }
+        let port = Port(), isOver = Flag()
+        let work = Task.detached { await LookedAt.addsUpInATask(port.thread, until: isOver.isSet) }
         while port.thread.withLock({ $0 == nil }) { try await Task.sleep(for: .milliseconds(1)) }
         let thread = try #require(port.thread.withLock { $0 })
         let limits = Limits(looks: 10)
         let looks = await Self.looks(at: thread, limits)
+        isOver.isSet.store(true, ordering: .relaxed)
         #expect(await work.value)
         mach_port_deallocate(task_self_trap(), thread)
         let text = MainThreadStack.text(of: try looks.get(), limits)
@@ -162,10 +175,13 @@ struct MainThreadStackTests {
 
     @Test("More functions than a look takes: the inner ones are there, it says so, and the text keeps to its 200 lines")
     func deep() async throws {
-        let worker = LookedAtThread { LookedAt.goesDown(400) { LookedAt.addsUpForAWhile(0.3) } }
+        let isOver = Flag()
+        let worker = LookedAtThread { LookedAt.goesDown(400) { LookedAt.addsUpForAWhile(until: isOver.isSet) } }
         let limits = Limits(looks: 10)
-        let looks = try await Self.looks(at: worker.thread, limits).get()
+        let looked = try await Self.looks(at: worker.thread, limits)
+        isOver.isSet.store(true, ordering: .relaxed)
         #expect(try await worker.answer)
+        let looks = try looked.get()
         #expect(looks.contains { $0.isCut && $0.callers.count == 127 } && looks.allSatisfy { $0.callers.count <= 127 })
         let text = MainThreadStack.text(of: looks, limits)
         #expect(text.contains("addsUpForAWhile") && text.contains("the outer functions are left out"), "\(text)")

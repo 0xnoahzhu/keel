@@ -19,7 +19,7 @@ struct UsingTheWordsOfTheBellTests {
     /// It stands in the free room between the search field and the bell, whole, and over nothing.
     private func standsWell(_ user: AppUser, in width: CGFloat) throws {
         let capsule = try #require(user.capsule), place = user.place(of: capsule)
-        #expect(place.width <= (width < 1500 ? 268.5 : 400.5), "\(place)")
+        #expect(place.width <= (width < 1440 ? 268.5 : 400.5), "\(place)")
         #expect(!place.intersects(user.place(of: user.bar.searchField)), "\(place) over \(user.place(of: user.bar.searchField))")
         #expect(place.maxY <= user.place(of: user.controller.marketStripView).minY + 0.5)
         #expect(place.maxX <= user.window.frame.width)
@@ -209,11 +209,11 @@ struct UsingTheWordsOfTheBellTests {
 
     @Test("The name of an option is not cut: a head that is too long goes on in the second line, and what follows stands behind it")
     func longHead() async throws {
-        try await AppUser.opensKeel(width: 1440, height: 700) { user in
+        try await AppUser.opensKeel(width: 1280, height: 700) { user in
             user.store.tell(.good, "checkmark", "Bought 2 of 10 TSLA Dec 18 340 Put", "the last 1 at 9.07", goal: .filled)
             #expect(await user.waits { user.capsule != nil })
             await user.settle()
-            try standsWell(user, in: 1440)
+            try standsWell(user, in: 1280)
             let capsule = try #require(user.capsule), texts = user.drawnTexts(in: capsule).map(\.text)
             #expect(texts.contains { $0.contains("Dec 18 340 Put") && $0.contains("9.07") }, "\(texts)")
         }

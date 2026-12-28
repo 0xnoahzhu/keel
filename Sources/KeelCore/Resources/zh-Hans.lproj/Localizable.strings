@@ -1691,7 +1691,7 @@
 "review.warning.netCreditAbove" = "净收入 %@ 比市场价高 %@（%@）。";
 "review.warning.netCreditBelow" = "净收入 %@ 比市场价低 %@（%@）。";
 "review.warning.preview" = "IB 预览：%@";
-"review.stale.position" = "未发送：复核期间你的 %@ 持仓发生了变化。请重新复核。";
+"review.stale.position" = "未发送：你的 %@ 持仓变了。请重新复核。";
 "review.stale.order" = "未修改：该订单已不再是挂单。";
 "review.stale.draft" = "草稿已修改：请重新复核。";
 "review.rejected" = "被 IBKR 拒绝：%@。";
@@ -3644,7 +3644,7 @@
 "ticket.title.buyType" = "买入%@";
 "ticket.title.sellType" = "卖出%@";
 "news.noneForIndex" = "IBKR 不提供指数的新闻。";
-"alertwin.notSaved" = "提醒没能保存。请检查这台 Mac 的可用空间，然后重试。";
+"alertwin.notSaved" = "提醒没能保存。请检查可用空间，然后重试。";
 
 /* A49: each account has its own data. */
 "account.button.label" = "账户：%@";
@@ -3666,10 +3666,10 @@
 "cancel.fact.hadFilled" = "撤单请求到达 IBKR 之前，订单已成交。";
 "cancel.fact.accountChanged" = "在 IBKR 确认撤单之前，Keel 切换到了另一个账户。请在“挂单”中查看它是否仍然有效。";
 "cancel.note.refused" = "未撤单：%@。";
-"cancel.note.filled" = "未撤单：%@ 已经成交。";
-"cancel.note.ended" = "无需撤单：%@ 已经结束。";
-"cancel.note.unknownOne" = "IBKR 确认撤单之前连接中断了：%@ 可能仍然有效。恢复连接后 Keel 会核对。";
-"cancel.note.unknownMany" = "IBKR 确认全部撤单之前连接中断了：%@ 笔订单可能仍然有效。恢复连接后 Keel 会核对。";
+"cancel.note.filled" = "未撤单：%@ 已成交。";
+"cancel.note.ended" = "无需撤单：%@ 已结束。";
+"cancel.note.unknownOne" = "撤单未确认。订单可能仍然有效：%@。连接中断了。恢复连接后 Keel 会核对。";
+"cancel.note.unknownMany" = "全部撤单未确认：%@ 笔订单可能仍然有效。连接中断了。恢复连接后 Keel 会核对。";
 "cancel.note.allOne" = "全部撤单：%@ 笔订单中有 1 笔仍然有效：%@。";
 "cancel.note.allMany" = "全部撤单：仍有 %@ 笔订单有效（共 %@ 笔）。";
 "notifications.order.ibkrSaid" = "IBKR：%@";
@@ -5292,6 +5292,9 @@
 "notice.order.noStop" = "%@ 没有止损";
 "notice.order.changeRefused" = "修改被拒绝";
 "notice.order.cancelRefused" = "撤单未成功";
+"notice.order.endedUnseen" = "不再有效";
+"notice.order.notWrittenDown" = "未能记录";
+"notice.order.message" = "IBKR 的消息";
 "notice.order.filled" = "已成交：%@";
 "notice.order.at" = "成交价 %@";
 "notice.order.inFull" = "成交价 %@ · 全部成交";

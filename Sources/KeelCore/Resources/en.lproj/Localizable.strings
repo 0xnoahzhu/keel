@@ -1691,7 +1691,7 @@
 "review.warning.netCreditAbove" = "The net credit %@ is %@ above the market (%@).";
 "review.warning.netCreditBelow" = "The net credit %@ is %@ below the market (%@).";
 "review.warning.preview" = "IB preview: %@";
-"review.stale.position" = "Not sent: your %@ position changed while the sheet was open. Review it again.";
+"review.stale.position" = "Not sent: %@ position changed. Review it again.";
 "review.stale.order" = "Not changed: the order is no longer working.";
 "review.stale.draft" = "The draft changed: review it again.";
 "review.rejected" = "Rejected by IBKR: %@.";
@@ -3398,7 +3398,7 @@
 "review.fact.changeNotArrived" = "The change did not reach IBKR. The order stays as it was.";
 "review.fact.closeStopped" = "Not sent: IBKR did not confirm in time that this order is cancelled: %@.";
 "review.fact.closeStoppedBecause" = "Not sent: this order could not be cancelled: %@. The reason: %@.";
-"review.fact.closeStoppedFilled" = "Not sent: this order was filled meanwhile, so the position has changed: %@.";
+"review.fact.closeStoppedFilled" = "Not sent: this order has filled meanwhile, the position changed: %@.";
 "review.fact.cancelledBefore" = "Cancelled before that, and no longer working: %@.";
 "review.fact.endedBeforeChange" = "The order ended before the change arrived.";
 "review.fact.noAnswer" = "No answer came in time.";
@@ -3633,7 +3633,7 @@
 "settings.candles.none" = "No candles are kept yet.";
 /* A48: parts of a share */
 "review.fact.sharesStay" = "%@ shares stay. IBKR sells them only in its own apps.";
-"review.fact.lessThanOneShare" = "You hold %@ %@. IBKR sells less than one share only in its own apps.";
+"review.fact.lessThanOneShare" = "You hold %@ %@. IBKR sells less than one share only in its apps.";
 "review.bracket.stopLimit" = "stop %@, then limit %@";
 /* A47 */
 "settings.macOS.hideBalances" = "Leave balances and positions out of system notifications";
@@ -3644,7 +3644,7 @@
 "ticket.title.buyType" = "Buy %@";
 "ticket.title.sellType" = "Sell %@";
 "news.noneForIndex" = "IBKR has no headlines for an index.";
-"alertwin.notSaved" = "The alert could not be saved. Check the free space on this Mac and try again.";
+"alertwin.notSaved" = "The alert could not be saved. Check the free space, then try again.";
 
 /* A49: each account has its own data. */
 "account.button.label" = "Account: %@";
@@ -3666,10 +3666,10 @@
 "cancel.fact.hadFilled" = "It had filled before the cancel reached IBKR.";
 "cancel.fact.accountChanged" = "Keel went to another account before IBKR confirmed the cancel. Look in Orders to see whether it is still working.";
 "cancel.note.refused" = "Not cancelled: %@.";
-"cancel.note.filled" = "Not cancelled: %@ had filled already.";
-"cancel.note.ended" = "Nothing to cancel: %@ had ended already.";
-"cancel.note.unknownOne" = "The connection broke before IBKR confirmed the cancel: %@ may still be working. Keel looks for it when the connection is back.";
-"cancel.note.unknownMany" = "The connection broke before IBKR confirmed Cancel All: %@ orders may still be working. Keel looks for them when the connection is back.";
+"cancel.note.filled" = "Filled, not cancelled: %@.";
+"cancel.note.ended" = "Already ended: %@.";
+"cancel.note.unknownOne" = "Cancel not confirmed. The order may still be working: %@. The connection broke. Keel looks for it when the connection is back.";
+"cancel.note.unknownMany" = "Cancel All not confirmed: %@ orders may still be working. The connection broke. Keel looks for them when the connection is back.";
 "cancel.note.allOne" = "Cancel All: 1 of %@ orders is still working: %@.";
 "cancel.note.allMany" = "Cancel All: %@ of %@ orders are still working.";
 "notifications.order.ibkrSaid" = "IBKR: %@";
@@ -4929,7 +4929,7 @@
 "close.sending" = "Waiting until IBKR has cancelled: %@.";
 "close.fact.positionChanged" = "The position has changed meanwhile. Nothing more was sent.";
 "close.fact.limitMissing" = "The order has no limit price yet.";
-"close.fact.stoppedInPart" = "Not sent: %@ of %@ filled meanwhile, and the rest was cancelled: %@.";
+"close.fact.stoppedInPart" = "Not sent: %@ of %@ filled meanwhile, the rest was cancelled: %@.";
 "close.fact.restWithoutStop" = "The rest of the position no longer has this stop.";
 "close.fact.notSentThen" = "The closing order was not sent.";
 "close.fact.noStopNow" = "The position has no stop.";
@@ -5292,6 +5292,9 @@
 "notice.order.noStop" = "%@ has no stop";
 "notice.order.changeRefused" = "Change refused";
 "notice.order.cancelRefused" = "Not cancelled";
+"notice.order.endedUnseen" = "No longer works";
+"notice.order.notWrittenDown" = "Not written down";
+"notice.order.message" = "Message from IBKR";
 "notice.order.filled" = "Filled: %@";
 "notice.order.at" = "at %@";
 "notice.order.inFull" = "at %@ · filled in full";
@@ -5313,7 +5316,7 @@
 "notice.connection.noAddress" = "No address yet";
 "notice.connection.pressConnect" = "The address is typed";
 "notice.connection.afterReset" = "Keel was reset";
-"notice.connection.files" = "Keel’s files could not be moved";
+"notice.connection.files" = "Files could not be moved";
 "notice.connection.trying" = "Trying now";
 "notice.connection.since" = "since %@";
 "notice.connection.attempt" = "since %@ · attempt %@";
@@ -5323,7 +5326,7 @@
 "notice.connection.why.refused" = "It was refused";
 "notice.connection.why.noAnswer" = "No answer";
 "notice.connection.why.unknownName" = "Host name not found";
-"notice.connection.why.localNetwork" = "The local network is not allowed";
+"notice.connection.why.localNetwork" = "Network not allowed";
 "notice.connection.why.endedAtOnce" = "It was ended at once";
 "notice.connection.why.namedNoAccount" = "Nobody is signed in";
 "notice.connection.why.serversAway" = "IBKR is away · it comes back";

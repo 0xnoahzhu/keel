@@ -47,7 +47,14 @@ struct IBBrokerMarketTests {
         #expect((quote.week52High ?? 0) >= 221.26 && (quote.week52Low ?? 999) <= 221.26)
         #expect(abs((quote.changePercent ?? 0) + 2.14) < 0.02)
 
-        let metadata = try await rig.broker.contractMetadata(for: Self.apple)
+        // The fee is a question of its own that the facts wait a second for, and the dividend a tick of its own: on a busy Mac either comes later
+        // than the first answer. The app asks again until the fee is there.
+        var metadata = try await rig.broker.contractMetadata(for: Self.apple)
+        try await rig.until("the fee and the dividend are there") {
+            if metadata.borrowFeeRate != nil, metadata.dividend != nil { return true }
+            metadata = try await rig.broker.contractMetadata(for: Self.apple)
+            return false
+        }
         #expect(metadata.dividend?.nextAmount == 0.26 && metadata.dividend?.nextExTradeDate == TradeDate(year: 2027, month: 2, day: 8))
         #expect(metadata.borrowFeeRate == 0.25 && metadata.week52High == quote.week52High && metadata.contract.kind == .stock)
         #expect(metadata.schedule.hasExtendedSessions)

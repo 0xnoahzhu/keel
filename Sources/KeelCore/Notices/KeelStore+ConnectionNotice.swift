@@ -9,7 +9,7 @@ extension KeelStore {
 
     /// The state that stays out until it is over.
     var lastingNotice: Notice? {
-        func state(_ title: String, _ text: String, shorter: String = "", act: Notice.Act? = nil, button: String = "", symbol: String = "wifi.slash", isHopeful: Bool = false) -> Notice {
+        func state(_ title: String, _ text: String, shorter: String? = nil, act: Notice.Act? = nil, button: String = "", symbol: String = "wifi.slash", isHopeful: Bool = false) -> Notice {
             Notice(
                 id: "connection", tone: isHopeful ? .info : .warning, symbolName: symbol, title: title, text: text, shorter: shorter, act: act, actTitle: button,
                 goal: .connection, key: Self.connectionKey, stays: true
@@ -38,8 +38,8 @@ extension KeelStore {
     }
 
     /// The second line: why, or since when and how often it was tried.
-    private func lineOfConnection(since: String, attempt: Int) -> (long: String, short: String) {
-        func t(_ key: String) -> (String, String) { (localizer.string("notice.connection.\(key)"), "") }
+    private func lineOfConnection(since: String, attempt: Int) -> (long: String, short: String?) {
+        func t(_ key: String) -> (String, String?) { (localizer.string("notice.connection.\(key)"), nil) }
         if marketsBanner != nil { return t("files") }
         switch firstConnectionDesk.state {
         case .withoutAddress?: return t("pressConnect")
@@ -56,7 +56,7 @@ extension KeelStore {
         if let problem = gatewayInfo?.problem, problem.isFinal || problem == .serversAway { return t("why.\(problem)") }
         let time = Self.shortTime(since)
         guard !time.isEmpty else { return t("why.noAnswer") }
-        if connectionState == .disconnected { return (localizer.format("notice.connection.since", time), "") }
+        if connectionState == .disconnected { return (localizer.format("notice.connection.since", time), nil) }
         let number = KeelFormat.integer(attempt)
         return outageDesk.ownTry == .failed
             ? (localizer.format("notice.connection.failed", time, number), localizer.format("notice.connection.failed.short", number))

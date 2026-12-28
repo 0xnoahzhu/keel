@@ -1483,10 +1483,10 @@ public enum OrderDescriber: Sendable {
         return "\(rest) shares stay. IBKR sells them only in its own apps."
     }
 
-    /// `You hold 0.5 NVDA. IBKR sells less than one share only in its own apps.`: why a holding of less than one share cannot be closed.
+    /// `You hold 0.5 NVDA. IBKR sells less than one share only in its apps.`: why a holding of less than one share cannot be closed.
     public static func lessThanOneShareText(held: Decimal, contract: Contract) -> String? {
         guard held != 0, held.wholeShares == 0 else { return nil }
-        return "You hold \(KeelFormat.quantity(abs(held))) \(shortName(of: contract)). IBKR sells less than one share only in its own apps."
+        return "You hold \(KeelFormat.quantity(abs(held))) \(shortName(of: contract)). IBKR sells less than one share only in its apps."
     }
 
     /// What selling more of something that is sold short already does.

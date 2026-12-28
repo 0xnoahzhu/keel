@@ -45,7 +45,7 @@ struct UsingFractionsTests {
         try await AppUser.opensKeel(held: Self.held) { user in
             try await user.click(.row("MSFT", in: PortfolioTableView.self))
             try await user.chooses("Trade", "Close Position…")
-            #expect(await user.waits { user.notes("You hold 0.5 MSFT").contains { $0.text.contains("less than one share only in its own apps") } }, "\(user.store.toldNotices.map(\.spoken))")
+            #expect(await user.waits { user.notes("You hold 0.5 MSFT").contains { $0.text.contains("less than one share only in its apps") } }, "\(user.store.toldNotices.map(\.spoken))")
             #expect(user.sees(.kind(OrderReviewView.self)) == false)
         }
     }

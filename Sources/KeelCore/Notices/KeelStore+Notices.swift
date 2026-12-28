@@ -82,8 +82,8 @@ extension KeelStore {
 
     /// Lets one come out of the bell. A warning or an error that is told here stands at the bell or at its row as well.
     public func tell(
-        _ tone: Notice.Tone, _ symbolName: String, _ title: String, _ text: String = "", act: Notice.Act? = nil, actTitle: String = "",
-        goal: Notice.Goal = .nothing, key: String? = nil, fact: String? = nil
+        _ tone: Notice.Tone, _ symbolName: String, _ title: String, _ text: String = "", shorter: String? = nil,
+        isOfIBKR: Bool = false, act: Notice.Act? = nil, actTitle: String = "", goal: Notice.Goal = .nothing, key: String? = nil, fact: String? = nil
     ) {
         guard !isLocked else { return }
         if let key, let fact {
@@ -93,8 +93,8 @@ extension KeelStore {
         }
         noticeDesk.number += 1
         let notice = Notice(
-            id: "notice-\(noticeDesk.number)", tone: tone, symbolName: symbolName, title: Self.withoutStop(title), text: Self.withoutStop(text), act: act,
-            actTitle: actTitle, goal: goal, key: key, fact: fact
+            id: "notice-\(noticeDesk.number)", tone: tone, symbolName: symbolName, title: Self.withoutStop(title), text: Self.withoutStop(text),
+            shorter: shorter, isOfIBKR: isOfIBKR, act: act, actTitle: actTitle, goal: goal, key: key, fact: fact
         )
         noticeDesk.told = noticeDesk.told.suffix(29) + [notice]
         noticeDesk.queue.offer(notice, at: clock.uptime)
@@ -285,12 +285,28 @@ extension KeelStore {
     private static func key(ofOrder id: String) -> String { "order-\(id)" }
 
     /// `Buy 100 NVDA, limit 184.36, day order`: what is bought, and how.
-    private func parts(ofSentence sentence: String) -> (String, String) {
-        let all = sentence.components(separatedBy: localizer.language == .english ? ", " : "\u{FF0C}")
-        // The hours in brackets are said by the review and by the row.
-        let how = all.dropFirst().map { $0.replacing(#/\s*[(\u{FF08}][^)\u{FF09}]*[)\u{FF09}]/#, with: "") }.filter { !$0.isEmpty }
-        let line = how.joined(separator: " \u{00B7} ")
+    func parts(ofSentence sentence: String) -> (String, String) {
+        let all = pieces(ofSentence: sentence), line = all.dropFirst().joined(separator: " \u{00B7} ")
         return (all.first ?? sentence, line.prefix(1).uppercased() + line.dropFirst())
+    }
+
+    /// `Trailing Stop Limit`: where the prices of an order find no room its notice still does not read like one at the market.
+    private func typeName(of draft: OrderDraft) -> String { draft.menuEntryId.map(tradingPhrases.typeLabel) ?? "" }
+
+    private func pieces(ofSentence sentence: String) -> [String] {
+        let comma = localizer.string("ticket.sentence.separator")
+        // Both prices of an order with a stop and a limit are one piece: without the second it would be another order.
+        let thens = [localizer.string("ticket.what.thenLimit"), localizer.string("ticket.what.thenLimitPast")].map { words in
+            String(words.components(separatedBy: comma)[0].prefix { $0 != " " })
+        }
+        return sentence.components(separatedBy: comma).enumerated().reduce(into: []) { pieces, part in
+            guard part.offset > 0 else { return pieces.append(part.element) }
+            // The hours in brackets are said by the review and by the row.
+            let piece = part.element.replacing(#/\s*[(\u{FF08}][^)\u{FF09}]*[)\u{FF09}]/#, with: "")
+            guard !piece.isEmpty else { return }
+            guard pieces.count > 1, thens.contains(where: piece.hasPrefix) else { return pieces.append(piece) }
+            pieces = [pieces[0], (pieces.dropFirst() + [piece]).joined(separator: comma)]
+        }
     }
 
     /// A cancel is on its way to IBKR, which may fill the order before it has it.
@@ -324,7 +340,8 @@ extension KeelStore {
                 destination: "orders", actionLabel: "Show in Orders", facts: facts, needsAction: waitingOrder != nil, isUnread: true
             ), of: account)
             tell(
-                .warning, "clock", localizer.string("notice.order.waits"), what, act: orderToChange(from: note).map { .changePrice(orderId: $0) },
+                .warning, "clock", localizer.string("notice.order.waits"), what, shorter: waitingOrder?.contract.symbol,
+                act: orderToChange(from: note).map { .changePrice(orderId: $0) },
                 actTitle: localizer.string("review.sent.changePrice"), goal: .entry("waits-\(sent.orderId)"), key: key, fact: "waits"
             )
         case .working where sent.namesStopsGone:
@@ -334,12 +351,18 @@ extension KeelStore {
             )
         // A fill can be faster than the words about the sending.
         case .working where noticeDesk.facts[key].map({ $0.hasPrefix("part") || $0.hasPrefix("filled") }) == true: return
-        case .working: tell(.info, "checkmark", localizer.format("notice.order.sent", what), how, goal: .orders, key: key, fact: "sent")
+        case .working:
+            let order = liveOpenOrders.first { $0.id == sent.orderId }
+            tell(
+                .info, "checkmark", localizer.format("notice.order.sent", what), how, shorter: order.map { typeName(of: OrderTicketViewModel.draft(for: $0)) } ?? "",
+                goal: .orders, key: key, fact: "sent"
+            )
         case .cancelled: tell(.info, "xmark", localizer.string("notice.order.cancelled"), what, goal: .orders, key: key, fact: "cancelled")
         case .expired: tell(.info, "clock", localizer.string("notice.order.expired"), what, goal: .orders, key: key, fact: "expired")
         case .rejected(let reason):
             tell(
-                .error, "xmark.octagon", localizer.string("notice.order.rejected"), reason ?? what, goal: .orders, key: key, fact: "rejected"
+                .error, "xmark.octagon", localizer.string("notice.order.rejected"), reason ?? what, isOfIBKR: reason != nil, goal: .orders,
+                key: key, fact: "rejected"
             )
         case .notArrived: tell(.error, "xmark.octagon", localizer.string("notice.order.notArrived"), what, goal: .orders, key: key, fact: "notArrived")
         case .filled(let price):
@@ -381,13 +404,13 @@ extension KeelStore {
                 .good, "checkmark", localizer.format(isBuying ? "notice.order.bought" : "notice.order.sold", KeelFormat.quantity(filled), label),
                 last.map { localizer.format(isWhole ? "notice.order.inFullLast" : "notice.order.last", $0, price) }
                     ?? localizer.format(isWhole ? "notice.order.inFull" : "notice.order.at", price),
-                goal: goal, key: key, fact: "filled-\(filled)"
+                shorter: "", goal: goal, key: key, fact: "filled-\(filled)"
             )
         }
         tell(
             .good, "checkmark",
             localizer.format(isBuying ? "notice.order.boughtPart" : "notice.order.soldPart", KeelFormat.quantity(filled), KeelFormat.quantity(total), label),
-            last.map { localizer.format("notice.order.last", $0, price) } ?? localizer.format("notice.order.restWorks", price), goal: goal, key: key,
+            last.map { localizer.format("notice.order.last", $0, price) } ?? localizer.format("notice.order.restWorks", price), shorter: "", goal: goal, key: key,
             fact: "part-\(filled)"
         )
     }
@@ -420,7 +443,7 @@ extension KeelStore {
 
     // MARK: - Entries of the Bell
 
-    /// A new entry at the bell comes out of it once. Orders are told whatever the bell keeps.
+    /// A new entry at the bell comes out of it once. Its head is a whole message: where there is no room, the head stands alone. Orders are told whatever the bell keeps.
     func tellOfEntry(_ item: NotificationItem, orderId: String?, isKept: Bool) {
         let key = orderId.map(Self.key(ofOrder:))
         // Fills tell themselves, a lost connection stays out itself.
@@ -432,7 +455,7 @@ extension KeelStore {
             let words = body.isEmpty ? headAndText(title) : (title, Self.firstSentence(of: body))
             return tell(
                 item.kind == .reject ? .error : item.needsAction ? .warning : .info, item.kind == .reject ? "xmark.octagon" : Self.symbol(of: item), words.0,
-                words.1, goal: goal, key: key ?? item.id
+                words.1, shorter: "", isOfIBKR: item.brokerWrote != nil, goal: goal, key: key ?? item.id
             )
         }
         let sentence = parts(ofSentence: tradingPhrases.sentence(
@@ -441,9 +464,9 @@ extension KeelStore {
         switch order.news {
         case .placed where key.flatMap { noticeDesk.facts[$0] }.map({ $0.hasPrefix("part") || $0.hasPrefix("filled") }) == true: return
         case .placed:
-            tell(.info, "checkmark", localizer.format("notice.order.sent", sentence.0), sentence.1, goal: goal, key: key, fact: "sent")
+            tell(.info, "checkmark", localizer.format("notice.order.sent", sentence.0), sentence.1, shorter: typeName(of: order.draft), goal: goal, key: key, fact: "sent")
         case .changed:
-            tell(.info, "checkmark", localizer.format("notice.order.changed", sentence.0), sentence.1, goal: goal, key: key)
+            tell(.info, "checkmark", localizer.format("notice.order.changed", sentence.0), sentence.1, shorter: typeName(of: order.draft), goal: goal, key: key)
         // Cancel All has one word for all of them.
         case .cancelled where order.stopsGone == nil && orderId.map(isOfCancelAll) == true: return
         case .cancelled where order.stopsGone == nil:
@@ -460,8 +483,8 @@ extension KeelStore {
         case .rejected where order.stopsGone == nil:
             let reason = order.brokerWords ?? order.detail
             tell(
-                .error, "xmark.octagon", localizer.string("notice.order.rejected"), reason.isEmpty ? sentence.0 : Self.withoutStop(reason), goal: goal, key: key,
-                fact: "rejected"
+                .error, "xmark.octagon", localizer.string("notice.order.rejected"), reason.isEmpty ? sentence.0 : Self.withoutStop(reason),
+                isOfIBKR: !reason.isEmpty, goal: goal, key: key, fact: "rejected"
             )
         case .changeRefused:
             tell(.warning, "exclamationmark.triangle", localizer.string("notice.order.changeRefused"), sentence.0, goal: goal, key: key)
@@ -469,12 +492,23 @@ extension KeelStore {
             tell(.warning, "exclamationmark.triangle", localizer.string("notice.order.cancelRefused"), sentence.0, goal: goal, key: key)
         default:
             // A position without its stop, an answer that was lost and what else is rare: the head says it, the entry tells it.
-            let isWithoutStop = order.stopsGone != nil || order.news == .stopGone || order.news == .leftWithoutStop
+            guard order.stopsGone != nil || order.news == .stopGone || order.news == .leftWithoutStop else {
+                // These entries begin with the whole order in English: too long for a head.
+                let head = switch order.news {
+                case .endedUnseen: localizer.string("notice.order.endedUnseen")
+                case .notWrittenDown: localizer.string("notice.order.notWrittenDown")
+                case .message: localizer.string("notice.order.message")
+                default: headAndText(title).title
+                }
+                return tell(
+                    item.needsAction ? .warning : .info, Self.symbol(of: item), head,
+                    pieces(ofSentence: Self.firstSentence(of: body)).joined(separator: " \u{00B7} "), goal: goal, key: key
+                )
+            }
+            let head = localizer.format("notice.order.noStop", tradingPhrases.contractLabel(order.draft.contract))
             tell(
-                isWithoutStop ? .error : item.needsAction ? .warning : .info, isWithoutStop ? "xmark.octagon" : Self.symbol(of: item),
-                isWithoutStop ? localizer.format("notice.order.noStop", tradingPhrases.contractLabel(order.draft.contract)) : headAndText(title).title,
-                isWithoutStop ? title : Self.firstSentence(of: body), goal: goal, key: key,
-                fact: isWithoutStop && key != nil ? Self.withoutStopFact : nil
+                .error, "xmark.octagon", head, title == head ? "" : title, shorter: "", goal: goal, key: key,
+                fact: key == nil ? nil : Self.withoutStopFact
             )
         }
     }
@@ -487,7 +521,7 @@ extension KeelStore {
         item.needsAction ? "exclamationmark.triangle" : item.kind == .priceAlert ? "bell" : "info.circle"
     }
 
-    private static func firstSentence(of body: String) -> String {
+    static func firstSentence(of body: String) -> String {
         for (index, mark) in zip(body.indices, body) where mark == "\u{3002}" || mark == "." {
             let after = body.index(after: index)
             if after == body.endIndex || mark == "\u{3002}" || body[after] == " " { return String(body[..<index]) }

@@ -138,7 +138,7 @@ struct ClosingWithOthersTests {
         #expect(!filled.footer.isConfirmEnabled && filled.footer.statusText.contains("Waiting for the new position"), "\(filled.footer.statusText)")
         #expect(filled.previewRequest?.cancelsWorkingOrderIds == [stop.id], "The broker hears its name too, and holds the order back.")
         filled.receive(try Fixture.environment(held: 0), workingOrders: [], finishedOrders: [try Self.ended(stop, filled: 600, outcome: .filled)])
-        #expect(filled.footer.statusText.contains("position changed while the sheet was open"))
+        #expect(filled.footer.statusText.contains("position changed. Review it again"))
 
         var cancelled = try opened()
         cancelled.receive(environment, workingOrders: [], finishedOrders: [try Self.ended(stop, filled: 0, outcome: .cancelled)])
@@ -244,7 +244,7 @@ struct ClosingWithOthersTests {
         let phrases = TradingPhrases(localizer: Localizer(language: language), now: Fixture.now)
         let text = OrderReviewViewModel.message(for: BrokerError.closeStopped(blocking: gone, reason: nil, cancelled: [gone]), phrases: phrases)
         if language == .english {
-            #expect(text == "Not sent: 100 of 600 filled meanwhile, and the rest was cancelled: Sell stop 172.00 \u{00D7} 600 NVDA. The rest of the position no longer has this stop.")
+            #expect(text == "Not sent: 100 of 600 filled meanwhile, the rest was cancelled: Sell stop 172.00 \u{00D7} 600 NVDA. The rest of the position no longer has this stop.")
         } else {
             #expect(text.contains("100") && text.contains("600") && !text.contains("Not sent"))
             #expect(phrases.text(BrokerError.positionChanged) != BrokerError.positionChanged)

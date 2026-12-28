@@ -11,7 +11,7 @@ import Testing
 @Suite("KeelCore A48: parts of a share")
 struct FractionsInTheAppTests {
     private static let stays = "0.0371 shares stay. IBKR sells them only in its own apps."
-    private static let tooSmall = "You hold 0.5 MSFT. IBKR sells less than one share only in its own apps."
+    private static let tooSmall = "You hold 0.5 MSFT. IBKR sells less than one share only in its apps."
 
     private func inStore(_ language: SupportedLanguage = .english, _ body: (KeelStore, TestClock) async throws -> Void) async throws {
         let clock = TestClock()

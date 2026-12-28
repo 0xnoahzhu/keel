@@ -263,7 +263,7 @@ struct UsingWhereTheDraftIsA169Tests {
             #expect(notice.title == expectedTitle)
             #expect(notice.text == expectedText)
             let place = user.place(of: capsule)
-            #expect(place.width <= 268.5, "Capsule width \(place.width) exceeds 268")
+            #expect(place.width <= (width < 1440 ? 268.5 : 400.5), "Capsule width \(place.width)")
             #expect(!place.intersects(user.place(of: user.bar.searchField)), "Capsule overlaps search field")
 
             let drawn = user.drawnTexts(in: capsule)
@@ -400,7 +400,7 @@ struct UsingWhereTheDraftIsA169Tests {
                 #expect(await user.waits { user.capsule?.notice?.title == title })
                 await user.settle()
                 let capsule = try #require(user.capsule)
-                #expect(user.place(of: capsule).width <= 268.5)
+                #expect(user.place(of: capsule).width <= (width < 1440 ? 268.5 : 400.5))
                 let drawn = user.drawnTexts(in: capsule)
                 let tokens: [String] = language == .simplifiedChinese
                     ? [spec.symbol, zhDate, spec.strikeText, spec.right == .put ? zhPut : zhCall]
@@ -476,7 +476,7 @@ struct UsingWhereTheDraftIsA169Tests {
                 #expect(await user.waits { user.capsule?.notice?.title == item.title })
                 await user.settle()
                 let capsule = try #require(user.capsule)
-                #expect(user.place(of: capsule).width <= 268.5)
+                #expect(user.place(of: capsule).width <= (width < 1440 ? 268.5 : 400.5))
                 assertCleanTwoLines(
                     drawn: user.drawnTexts(in: capsule),
                     wholeTokens: item.tokens,

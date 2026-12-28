@@ -75,7 +75,7 @@ struct NoticeCapsuleGlassTests {
 
     /// Saves a cropped picture of the right side of the toolbar (capsule + bell + lock) when `KEEL_GLASS_PICTURES` is set
     /// or `.build/pictures-of-mine/camera` exists.
-    private func saveCropIfRequested(_ shot: GlassPixels, crop: CGRect, name: String) throws {
+    func saveCropIfRequested(_ shot: GlassPixels, crop: CGRect, name: String) throws {
         let envDir = ProcessInfo.processInfo.environment["KEEL_GLASS_PICTURES"]
         let defaultDir = ".build/pictures-of-mine/camera"
         let dir: String
@@ -516,7 +516,7 @@ struct NoticeCapsuleGlassTests {
             #expect(visibleGlassViewsCovering(bellBefore, in: bar).count == 1)
             #expect(!capsule.frame.intersects(bar.searchField.frame))
             #expect(bar.searchField.frame.width >= ToolbarBarView.narrowestSearch - 0.5)
-            let limit: CGFloat = width > 1500 ? NoticeCapsuleView.widestInWideWindow : NoticeCapsuleView.widest
+            let limit: CGFloat = width >= 1440 ? NoticeCapsuleView.widestInWideWindow : NoticeCapsuleView.widest
             #expect(capsule.frame.width <= limit + 0.5)
             #expect(capsule.contentClipView.frame.maxX <= capsule.bounds.width - capsule.bellWidth + 0.01)
 
@@ -1056,7 +1056,7 @@ struct NoticeCapsuleGlassTests {
 
 /// Backdrop for `GlassCamera` tests: either the theme's own ground or a vivid, bright candle chart scrolled directly below the toolbar.
 @MainActor
-private final class NoticeStageBackdropView: KeelFlippedView {
+final class NoticeStageBackdropView: KeelFlippedView {
     enum Style {
         case plain(theme: KeelTheme)
         case brightChart(dark: Bool)

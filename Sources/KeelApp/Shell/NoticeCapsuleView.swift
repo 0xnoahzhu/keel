@@ -10,7 +10,7 @@ import QuartzCore
 /// glass body (`showsGlassBody = false`) so the capsule and the bell share one continuous piece of Liquid Glass.
 @MainActor
 final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
-    /// The widest in an ordinary window, and in one with much free room.
+    /// So much the search field makes room for in a narrow window, and the widest where so much is free.
     static let widest: CGFloat = 268
     static let widestInWideWindow: CGFloat = 400
     static let openDuration: TimeInterval = 0.42
@@ -233,7 +233,7 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
         let effectiveBellWidth = customBellWidth ?? bellWidth
         let minWidth = max(effectiveBellWidth, bounds.height > 1 ? bounds.height : Self.capsuleHeight)
         guard let notice else { return minWidth }
-        let limit = min(room, room > Self.widestInWideWindow ? Self.widestInWideWindow : Self.widest)
+        let limit = min(room, Self.widestInWideWindow)
         let around = Self.textStart + buttonRoom(for: notice) + effectiveBellWidth
         let most = max(0, limit - around)
         let title = KeelTypography.measureSingleLine(notice.title, font: titleFont).width + 2
@@ -258,11 +258,6 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
 
     private var fullContentWidth: CGFloat {
         max(0, targetWidth - bellWidth)
-    }
-
-    private func usesTwoLines(for notice: Notice, inTextWidth textWidth: CGFloat) -> Bool {
-        let title = KeelTypography.measureSingleLine(notice.title, font: titleFont).width + 2
-        return title > max(0, textWidth)
     }
 
     // MARK: - Coming, Replacing, and Going (One Clock)
@@ -662,9 +657,6 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
         KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
     }
 
-    /// The layout of the words that stand there: a capsule that slides draws them in every frame.
-    private var twoLineChoice: TwoLineChoice?
-
     private func drawStageContent(in rect: CGRect) {
         guard let notice, currentClipWidth > 0.5, let context = NSGraphicsContext.current else { return }
         context.saveGraphicsState()
@@ -685,42 +677,21 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
         guard textWidth > 8 else { return }
 
         let headColor = headInk()
-        let subColor = secondaryInk()
-        let twoLines = usesTwoLines(for: notice, inTextWidth: textWidth)
-        let fitsCompactHead = !notice.text.isEmpty && twoLines
-            && KeelTypography.measureSingleLine(notice.title, font: compactTitleFont).width + 2 <= textWidth
         func line(_ y: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: Self.textStart, y: y, width: textWidth, height: height) }
         let middle = rect.height / 2
+        let kept = arrangement.flatMap { $0.notice == notice && $0.textWidth == textWidth && $0.middle == middle ? $0 : nil }
+        let arranged = kept ?? arrange(notice, textWidth: textWidth, middle: middle)
+        arrangement = arranged
 
-        if !notice.text.isEmpty, (!twoLines || fitsCompactHead) {
-            let headFont = twoLines ? compactTitleFont : titleFont
+        switch arranged.looks {
+        case .title(let title):
+            KeelTypography.drawSingleLine(title, in: line(middle - 7.5, 15), font: wholeFont(twoLines: false), color: headColor)
+        case .headAndText(let headFont, let text):
             KeelTypography.drawSingleLine(notice.title, in: line(middle - 14.5, 15), font: headFont, color: headColor)
-            let isTooLong = !notice.shorter.isEmpty && KeelTypography.measureSingleLine(notice.text, font: textFont).width > textWidth
-            KeelTypography.drawSingleLine(isTooLong ? notice.shorter : notice.text, in: line(middle + 0.5, 14), font: textFont, color: subColor)
-        } else if twoLines {
-            let style = NSMutableParagraphStyle()
-            (style.minimumLineHeight, style.maximumLineHeight) = (14, 14)
-            let text = KeelTypography.withoutHidden(notice.spoken)
-            let normalPlace = line(middle - 14, 28)
-            func attributes(font: NSFont) -> [NSAttributedString.Key: Any] {
-                [.font: font, .foregroundColor: headColor, .paragraphStyle: style]
-            }
-            var candidates: [(place: CGRect, font: NSFont)] = [
-                (normalPlace, wholeFont(twoLines: true)),
-                (normalPlace, compactTwoLineFont)
-            ]
-            if notice.act == nil {
-                // Use the inner air beside the icon and bell glyph before allowing a long option name to clip or tear.
-                let wider = CGRect(x: Self.textStart - 3, y: normalPlace.minY, width: normalPlace.width + 7, height: normalPlace.height)
-                candidates.append((wider, compactTwoLineFont))
-            }
-            let key = TwoLineKey(text: text, places: candidates.map(\.place), fonts: candidates.map(\.font))
-            let kept = twoLineChoice.flatMap { $0.key == key ? $0 : nil }
-            let choice = kept ?? Self.chooseTwoLineLayout(for: key, style: style)
-            twoLineChoice = choice
-            let chosen = (place: candidates[choice.index].place, looks: attributes(font: candidates[choice.index].font), layout: choice.layout)
+            KeelTypography.drawSingleLine(text, in: line(middle + 0.5, 14), font: textFont, color: secondaryInk())
+        case .twoLines(let chosen):
             DrawnTextRecorder.note(DrawnText(
-                text: text,
+                text: chosen.text,
                 availableSize: chosen.place.size,
                 neededSize: chosen.layout.needed,
                 isWrapped: true,
@@ -729,11 +700,73 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
             (chosen.layout.rendered as NSString).draw(
                 with: chosen.place,
                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                attributes: chosen.looks
+                attributes: [.font: chosen.font, .foregroundColor: headColor, .paragraphStyle: Self.twoLineStyle]
             )
-        } else {
-            KeelTypography.drawSingleLine(notice.title, in: line(middle - 7.5, 15), font: wholeFont(twoLines: false), color: headColor)
         }
+    }
+
+    // MARK: - What Fits
+
+    private enum Looks {
+        case title(String)
+        case headAndText(headFont: NSFont, text: String)
+        case twoLines(TwoLineChoice)
+    }
+
+    /// How the words of a notice stand in the room for them; the ink does not count.
+    private struct Arrangement {
+        let notice: Notice
+        let textWidth: CGFloat
+        let middle: CGFloat
+        let looks: Looks
+    }
+
+    /// Kept: a capsule that slides draws its words in every frame.
+    private var arrangement: Arrangement?
+
+    private static let twoLineStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        (style.minimumLineHeight, style.maximumLineHeight) = (14, 14)
+        return style
+    }()
+
+    /// All of the words, below a head or as one text over both lines; where neither holds them, without their last parts (A191).
+    private func arrange(_ notice: Notice, textWidth: CGFloat, middle: CGFloat) -> Arrangement {
+        let headFont = [titleFont, compactTitleFont].first { KeelTypography.measureSingleLine(notice.title, font: $0).width + 2 <= textWidth }
+        func onOneLineEach(_ title: String, _ text: String) -> Looks? {
+            guard !text.isEmpty else {
+                return KeelTypography.measureSingleLine(title, font: titleFont).width + 2 <= textWidth ? .title(title) : nil
+            }
+            guard let headFont, KeelTypography.measureSingleLine(text, font: textFont).width <= textWidth else { return nil }
+            return .headAndText(headFont: headFont, text: text)
+        }
+        func overBoth(_ title: String, _ text: String) -> (looks: Looks, holds: Bool) {
+            let place = CGRect(x: Self.textStart, y: middle - 14, width: textWidth, height: 28)
+            var places: [(CGRect, NSFont)] = [(place, wholeFont(twoLines: true)), (place, compactTwoLineFont)]
+            if notice.act == nil {
+                // Use the inner air beside the icon and bell glyph before allowing a long option name to clip or tear.
+                places.append((CGRect(x: Self.textStart - 3, y: place.minY, width: place.width + 7, height: place.height), compactTwoLineFont))
+            }
+            // The dot between two parts ends a line and never begins one.
+            let words = KeelTypography.withoutHidden(Notice.spoken(title, text)).replacing(" \u{00B7} ", with: "\u{00A0}\u{00B7} ")
+            let choice = Self.chooseTwoLineLayout(for: words, in: places, style: Self.twoLineStyle)
+            return (.twoLines(choice), choice.layout.fitsTwoLines)
+        }
+        func looks() -> Looks {
+            if let whole = onOneLineEach(notice.title, notice.text) { return whole }
+            // A state that stays keeps its head and its second line; anything else says all it can first.
+            if notice.stays, let shorter = notice.shorter, !shorter.isEmpty, let short = onOneLineEach(notice.title, shorter) { return short }
+            let whole = overBoth(notice.title, notice.text)
+            if whole.holds { return whole.looks }
+            for words in notice.shorterWords {
+                if let short = onOneLineEach(words.title, words.text) { return short }
+                let short = overBoth(words.title, words.text)
+                if short.holds { return short.looks }
+            }
+            // IBKR's own words can be longer than any capsule.
+            return headFont.flatMap { notice.text.isEmpty ? nil : .headAndText(headFont: $0, text: notice.text) } ?? whole.looks
+        }
+        return Arrangement(notice: notice, textWidth: textWidth, middle: middle, looks: looks())
     }
 
     private static let trailingPunctuation: Set<Character> = [
@@ -749,40 +782,27 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
         let fitsTwoLines: Bool
     }
 
-    /// What the choice of a layout hangs on; the ink does not count.
-    private struct TwoLineKey: Equatable {
-        let text: String
-        let places: [CGRect]
-        let fonts: [NSFont]
-    }
-
     private struct TwoLineChoice {
-        let key: TwoLineKey
-        let index: Int
+        let text: String
+        let place: CGRect
+        let font: NSFont
         let layout: TwoLineLayout
     }
 
     /// The first place and font that hold the text whole; else the first that holds it; else the last.
-    private static func chooseTwoLineLayout(for key: TwoLineKey, style: NSParagraphStyle) -> TwoLineChoice {
-        var holding: TwoLineChoice?
-        var last: TwoLineChoice?
-        for (index, place) in key.places.enumerated() {
-            let layout = evaluateTwoLineLayout(
-                text: key.text,
-                attributes: [.font: key.fonts[index], .paragraphStyle: style],
-                width: place.width,
-                maxHeight: place.height
-            )
-            let choice = TwoLineChoice(key: key, index: index, layout: layout)
-            if layout.fitsTwoLines, !layout.toreWord { return choice }
-            if layout.fitsTwoLines, holding == nil { holding = choice }
+    private static func chooseTwoLineLayout(for text: String, in places: [(CGRect, NSFont)], style: NSParagraphStyle) -> TwoLineChoice {
+        let choices = places.lazy.map { place, font in
+            TwoLineChoice(text: text, place: place, font: font, layout: evaluateTwoLineLayout(
+                text: text, attributes: [.font: font, .paragraphStyle: style], width: place.width, maxHeight: place.height
+            ))
+        }
+        var last = choices[0], holding: TwoLineChoice?
+        for choice in choices {
+            if choice.layout.fitsTwoLines, !choice.layout.toreWord { return choice }
+            if choice.layout.fitsTwoLines, holding == nil { holding = choice }
             last = choice
         }
-        return holding ?? last ?? TwoLineChoice(
-            key: key,
-            index: 0,
-            layout: TwoLineLayout(rendered: key.text, lines: [key.text], needed: .zero, toreWord: false, fitsTwoLines: false)
-        )
+        return holding ?? last
     }
 
     /// Indivisible spans that must not be torn across lines: Chinese option rights (put/call), Chinese dates, numbers, and ASCII symbols/words.

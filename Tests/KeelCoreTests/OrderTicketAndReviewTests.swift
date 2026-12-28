@@ -1685,7 +1685,7 @@ struct OrderReviewTests {
         // The position changed while the sheet was open.
         review.receive(try Fixture.environment(held: 500))
         #expect(review.footer.statusText
-            == "Not sent: your NVDA position changed while the sheet was open. Review it again.")
+            == "Not sent: NVDA position changed. Review it again.")
     }
 
     @Test("A part of a position can be closed and leaves the other orders alone")

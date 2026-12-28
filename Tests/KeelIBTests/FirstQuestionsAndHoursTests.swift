@@ -132,6 +132,8 @@ struct FirstQuestionsAndHoursTests {
         hub.setNeeds(Set(try symbols.flatMap { [.facts($0), .figures(try Contract.stock($0))] }), for: .tradeFacts)
         try await rig.until("the names are there") { symbols.allSatisfy { hub.symbolDirectory.facts(forSymbol: $0).value != nil } }
         #expect(isAnyOpen())
+        // The facts wait a second for the hours; the question itself can leave after that. The first round is over when each has been asked for.
+        try await rig.until("the hours have been asked for") { await asked("SCHEDULE") >= symbols.count }
         let (fees, hours) = await (asked("FEE_RATE"), asked("SCHEDULE"))
         try await waits(600)
         #expect(hub.historySilence != nil)

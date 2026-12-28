@@ -24,8 +24,11 @@ public struct Notice: Sendable, Hashable, Identifiable {
     public let title: String
     /// The quieter second line; without one the title may take two lines.
     public let text: String
-    /// What stands there instead where the text does not fit; without one the end of the text is cut.
-    public let shorter: String
+    /// What stands there instead where not even the first part of the text fits, and after it the head alone. Without one only its last parts
+    /// are left out.
+    public let shorter: String?
+    /// IBKR's words are never shortened: where they do not fit their end is cut.
+    public let isOfIBKR: Bool
     public let act: Act?
     public let actTitle: String
     public let goal: Goal
@@ -37,16 +40,33 @@ public struct Notice: Sendable, Hashable, Identifiable {
     public let stays: Bool
 
     public init(
-        id: String, tone: Tone = .info, symbolName: String, title: String, text: String = "", shorter: String = "", act: Act? = nil, actTitle: String = "",
-        goal: Goal = .nothing, key: String? = nil, fact: String? = nil, stays: Bool = false
+        id: String, tone: Tone = .info, symbolName: String, title: String, text: String = "", shorter: String? = nil, isOfIBKR: Bool = false,
+        act: Act? = nil, actTitle: String = "", goal: Goal = .nothing, key: String? = nil, fact: String? = nil, stays: Bool = false
     ) {
         (self.id, self.tone, self.symbolName, self.title, self.text) = (id, tone, symbolName, title, text)
-        self.shorter = shorter
+        (self.shorter, self.isOfIBKR) = (shorter, isOfIBKR)
         (self.act, self.actTitle, self.goal, self.key, self.fact, self.stays) = (act, actTitle, goal, key, fact, stays)
     }
 
+    /// What stands there where the words do not fit, the longest first: without the last sentences or parts, so that what is left reads to its
+    /// end (A191). The bell, VoiceOver and the tip have all of it.
+    public var shorterWords: [(title: String, text: String)] {
+        guard !isOfIBKR else { return [] }
+        if text.isEmpty { return Self.beginnings(of: title).map { ($0, "") } }
+        // What only says a part of the head again is no line of its own.
+        let beginnings = Self.beginnings(of: text).filter { title.range(of: $0, options: .caseInsensitive) == nil }
+        return (beginnings + (shorter.map { $0.isEmpty ? [""] : [$0, ""] } ?? [])).map { (title, $0) }
+    }
+
+    /// `text` up to each place where a sentence, a clause before a colon or a part before a middle dot ends, without the whole.
+    private static func beginnings(of text: String) -> [String] {
+        text.matches(of: #/ \u{00B7} |[.:] |[\u{3002}\u{FF1A}]/#).map { String(text[..<$0.range.lowerBound]) }.filter { !$0.isEmpty }.reversed()
+    }
+
     /// All of it, as VoiceOver says it and as the tip shows it.
-    public var spoken: String {
+    public var spoken: String { Self.spoken(title, text) }
+
+    public static func spoken(_ title: String, _ text: String) -> String {
         guard !text.isEmpty else { return title }
         let isFullWidth = title.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
         return title + (isFullWidth ? "\u{FF0C}" : ". ") + text

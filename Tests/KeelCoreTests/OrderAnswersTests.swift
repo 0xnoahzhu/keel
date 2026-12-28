@@ -77,11 +77,11 @@ struct OrderAnswersTests {
             try await tick(store)
             let item = try #require(newest(store, .cancelRefused))
             #expect(store.engineText.body(of: item) == "It had filled before the cancel reached IBKR.")
-            #expect(noteText(store)?.hasSuffix("had filled already.") == true)
+            #expect(noteText(store)?.hasPrefix("Filled, not cancelled: ") == true)
             #expect(store.undoSnapshot.note(for: .orders)?.kind == .info)
 
             await store.cancelAndTell(id: order.id)
-            #expect(noteText(store)?.hasSuffix("had filled already.") == true, "Asked again, it was gone before the cancel left.")
+            #expect(noteText(store)?.hasPrefix("Filled, not cancelled: ") == true, "Asked again, it was gone before the cancel left.")
         }
     }
 
