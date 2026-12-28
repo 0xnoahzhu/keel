@@ -2695,3 +2695,15 @@ Both go together: alone, one half of the app would speak of another time than th
 - **It counts only where one press is proven to mean one order** (`askCancelOrder(id:mayRest:)`): a row of Positions and Orders, Delete, the menu of a row, the preview. The tiles of the gallery and Activity on Trade go on asking.
 - **Only for a plain cancel** (`warningBeforeCancel(of:)`): whatever the question warns of is asked about every time, without the box.
 - **The second press of a double click**, and any press within 0.6 seconds after something over the page has closed, cancels nothing while Keel does not ask.
+
+### A194 One Set of Icons, the Prototype's (`ui`, after `A171`)
+
+- **`Sources/KeelUI/Icons/`** holds the path data of the prototype letter by letter; `KeelDrawing.drawIcon` is the only way to an icon. `KeelIcon.named(_:)` knows the names that KeelCore gives its notices; one it does not know draws nothing and stands in the log, so a test looks up every symbol that KeelCore names.
+- **What is filled gets two empty points beyond its corners:** a window cuts a filled path softly at its bounds, and round dots looked square.
+- **Open:** Replay This Moment keeps Apple's symbol until it becomes a button with words (`symbol-exceptions.tsv`).
+
+### A185 No Draft Goes Without a Word (`ui`, after `A194`)
+
+- **A click in the order book** opens the kept draft with the clicked price, as it does with an open one. A clicked price no longer follows the market.
+- **Whatever replaces a touched draft records it** (`recordDiscard`), and Undo waits for that record. Undo and Redo leave a newer draft of the same contract alone.
+- **Never offered again:** a draft whose order was sent and has no answer.
