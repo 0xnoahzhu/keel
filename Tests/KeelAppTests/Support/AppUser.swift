@@ -470,10 +470,15 @@ final class AppUser: ShortInReports {
         await letGo()
     }
 
-    func doubleClick(_ spot: Spot) async throws {
+    /// `between` happens after the first click, `whileDown` before the button of the second one goes up again.
+    func doubleClick(
+        _ spot: Spot, between: (@MainActor () async throws -> Void)? = nil, whileDown: (@MainActor () async throws -> Void)? = nil
+    ) async throws {
         try await click(spot)
+        try await between?()
         await holdMouse(at: pointer, clicks: 2)
         await appsTurn()
+        try await whileDown?()
         await letGo()
     }
 

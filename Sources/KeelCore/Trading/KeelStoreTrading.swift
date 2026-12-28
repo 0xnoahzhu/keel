@@ -152,7 +152,7 @@ extension KeelStore {
     var currentTradeDate: TradeDate { SessionSchedule.usEquities.tradeDate(at: clock.now) }
 
     /// `Do not ask again today` holds until the trade date ends.
-    var isCancelAlertResting: Bool { suppressCancelOrderAlertToday && trading.cancelAlertRestsOn == currentTradeDate }
+    public var isCancelAlertResting: Bool { suppressCancelOrderAlertToday && trading.cancelAlertRestsOn == currentTradeDate }
 
     /// Every stock, ETF and index the app knows: positions, lists, the market strip and what was looked up.
     private var knownContracts: [Contract] {

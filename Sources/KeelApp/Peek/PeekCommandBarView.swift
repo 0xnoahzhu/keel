@@ -41,6 +41,8 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
 
     /// True while inside the 0.6-second post-change pointer guard (`A172`).
     internal var isControlPressGuarded: Bool { pointerGuard.isGuarded }
+    /// Until then no pointer presses `Cancel Order…`: what lay over it has just closed (`A171`).
+    var cancelHeldUntil: Date?
 
     public var footer: PeekFooterViewModel {
         didSet {
@@ -697,7 +699,12 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
                 pointerGuard.swallowPress()
                 return
             }
-            if pointerGuard.isGuarded(at: current) {
+            // The second press of a double click never cancels: the first one was for something else (`A171`).
+            var isCancelHeld = false
+            if case .cancelOrder = btn.action {
+                isCancelHeld = event.clickCount > 1 || cancelHeldUntil.map { clock.now < $0 } == true
+            }
+            if isCancelHeld || pointerGuard.isGuarded(at: current) {
                 pointerGuard.swallowPress()
                 return
             }

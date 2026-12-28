@@ -2977,8 +2977,10 @@ public final class KeelStore {
         return true
     }
 
+    /// `mayRest`: whether `Do not ask again today` counts here. Only for a way on which one press has been proven to mean one order,
+    /// the one pointed at (A171); every other way asks each time. An order of which the question has something to say is always asked about.
     @discardableResult
-    public func askCancelOrder(id: String) -> Bool {
+    public func askCancelOrder(id: String, mayRest: Bool = false) -> Bool {
         let act = LoggedAct(log, "ask-cancel-order", ["id": id]); defer { act.end() }
         let gate = tradeGate
         guard gate.isAllowed else {
@@ -2992,9 +2994,17 @@ public final class KeelStore {
             raiseTradeGateDeniedAlert(reason: phraseBook.outsideKeel)
             return act.no("it was not sent by Keel")
         }
-        if isCancelAlertResting {
+        let warning = warningBeforeCancel(of: order)
+        if mayRest, isCancelAlertResting, warning == CancelWarning.none {
             Task { @MainActor [weak self] in
-                await self?.cancelAndTell(id: id)
+                // Pressed twice: the first cancel is on its way.
+                guard let self, !awaitsCancel(of: id) else { return }
+                // Another cancel may have left since the press, and this order be the only stop now.
+                if let now = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }), warningBeforeCancel(of: now) != .none {
+                    askCancelOrder(id: id)
+                    return
+                }
+                await cancelAndTell(id: id)
             }
             return true
         }
@@ -3005,7 +3015,8 @@ public final class KeelStore {
             now: clock.now,
             localizer: localizer,
             wording: settings.orderWording,
-            more: [wordsBeforeCancel(of: order), onlyStopWords(of: order)].compactMap(\.self).joined(separator: "\n\n").nilWhenEmpty
+            more: warning.words,
+            mayRest: warning == .none
         )
         bumpVersion()
         return true

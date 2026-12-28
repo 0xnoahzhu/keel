@@ -495,6 +495,8 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     fileprivate var lastRenderedRowsSnapshot: TableRowsSnapshot?
     fileprivate var needsPostChangeNilSpotCheck = false
     internal var controlGuardUntil: Date?
+    /// Until then no pointer presses a `Cancel…`: what lay over it has just closed (`A171`).
+    var cancelHeldUntil: Date?
     fileprivate var userSelectedRowIdentity: RowIdentity?
     fileprivate var cancelledProvenanceFrame: CGRect = .zero
     /// What the controls leave free of each row of the bar.
@@ -3754,6 +3756,8 @@ struct PortfolioItemMenu {
     let symbol: String
     var happenedAt: Date?
     var target: Target?
+    /// Whether its Cancel Order… keeps to `Do not ask again today`: a menu names no order, so it must have been opened on rows at rest.
+    var mayCancelUnasked = false
 }
 
 // MARK: - Sticky Header View (`28 pt` or `80 pt` Full-Bleed Pocket, Drag > 4 pt, Bounded Edge Resize <= 640 pt)
@@ -5531,7 +5535,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         // 1. Controls in a row act on mouseUp only, never on mouseDown, and only if shown and unguarded (`A166`).
         if let control = shownControls(at: rIdx, in: owner).first(where: { $0.frame.contains(pt) }) {
             lastRowClickIdentity = nil
-            if owner.isControlPressGuarded || !control.isEnabled {
+            // The second press of a double click never cancels: the first one was for another row, a menu or a question (`A171`).
+            var isCancelHeld = false
+            if case .cancelOrder = control.action {
+                isCancelHeld = event.clickCount > 1 || owner.cancelHeldUntil.map { owner.clock.now < $0 } == true
+            }
+            if owner.isControlPressGuarded || !control.isEnabled || isCancelHeld {
                 swallowedPress = true
                 return
             }
@@ -5668,7 +5677,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let pt = convert(event.locationInWindow, from: nil)
         let rIdx = row(at: pt)
         guard rIdx >= 0 else { return }
-        guard let menu = menu(ofRow: rIdx, in: owner), !menu.items.isEmpty else { return }
+        guard var menu = menu(ofRow: rIdx, in: owner), !menu.items.isEmpty else { return }
+        menu.mayCancelUnasked = !owner.isControlPressGuarded && !(owner.needsPostChangeNilSpotCheck && owner.lastPointerSpot == nil)
         if let selection = workspaceSelection(forRow: rIdx) { owner.onSelectWorkspaceItem?(selection, []) }
         owner.onRowMenu?(menu, owner.convert(event.locationInWindow, from: nil))
     }

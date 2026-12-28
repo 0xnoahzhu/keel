@@ -93,6 +93,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     /// The menu bar of the app: a shortcut that had to wait for an earlier key goes on to it.
     var menuBar: (@MainActor () -> NSMenu?)?
     private var lastOtherWindowTitles: [String] = []
+    /// How much lay over the page at the last look: the lock, a question, a menu, a popover, a sheet, the floating preview, other windows.
+    private var coversOfPage = 0
     private var windowObservers: [any NSObjectProtocol] = []
     private var chartsWindowKeys: ChartsWindowKeys?
     private var lastPage: WorkspacePageId?
@@ -798,6 +800,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         // Open Menu / Context Menu & Tooltip overlays
         syncMenuAndTooltipOverlays()
+        holdCancelWhenUncovered(isLocked: locked)
         rootView.reachableSurfaces = reachableSurfaces(isLocked: locked)
 
         let otherWindowTitles = otherOpenWindows.map(\.title)
@@ -1350,6 +1353,20 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
     }
 
+    /// While Keel does not ask, a click that was meant for what has just closed must not cancel the order that comes to light there.
+    private func holdCancelWhenUncovered(isLocked: Bool) {
+        let overlays = store.overlays
+        let covers = [
+            isLocked, overlays.confirmationAlert != nil, overlays.contextMenu != nil, overlays.openMenuId != nil, overlays.popover != nil,
+            overlays.sheet != nil, overlays.isPeekMoreMenuOpen, alertsCoordinator.menus.isOpen, overlays.isPeekOpen && overlays.isPeekFloating
+        ].count(where: \.self) + otherOpenWindows.count
+        defer { coversOfPage = covers }
+        guard covers < coversOfPage, store.isCancelAlertResting else { return }
+        let end = store.clock.now.addingTimeInterval(PortfolioTableView.postMoveGuardInterval)
+        portfolioPageViewController.tableView.cancelHeldUntil = end
+        peekContainerController.commandBarView.cancelHeldUntil = end
+    }
+
     private func syncConfirmationAlertOverlay(alert: ConfirmationAlertOverlay?) {
         guard let alert else {
             confirmationAlertView?.removeFromSuperview()
@@ -1378,6 +1395,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                         await self.sidebarViewController.listPaneView.refreshAsyncState()
                         await self.tradePageViewController.listPaneView.refreshAsyncState()
                     }
+                },
+                onToggleSuppression: { [weak self] isOn in
+                    guard let self, let alert = store.overlays.confirmationAlert, alert.id == confirmationAlertView?.overlay.id else { return }
+                    store.setConfirmationAlertSuppression(isOn)
                 }
             )
             rootView.addSubview(created, positioned: .below, relativeTo: lockScreenCoverView)

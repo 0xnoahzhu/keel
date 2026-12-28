@@ -296,7 +296,9 @@ public enum CancelOrderAlerts {
         localizer: Localizer,
         wording: OrderWordingChoice = .long,
         // What filled already, and the stop and the target of an entry.
-        more: String? = nil
+        more: String? = nil,
+        // Whether `Do not ask again today` has a meaning for this order.
+        mayRest: Bool = true
     ) -> ConfirmationAlertOverlay {
         let sentence = TradingPhrases(localizer: localizer, now: now)
             .sentence(for: order, quote: quote, schedule: schedule, now: now, wording: wording)
@@ -308,7 +310,7 @@ public enum CancelOrderAlerts {
                 AlertButtonSpec(id: "keep", title: localizer.string("review.cancelAlert.keep"), role: .cancel),
                 AlertButtonSpec(id: "cancel", title: localizer.string("review.cancelAlert.cancel"), role: .destructive)
             ],
-            suppressionLabel: localizer.string("review.cancelAlert.suppress")
+            suppressionLabel: mayRest ? localizer.string("review.cancelAlert.suppress") : nil
         )
     }
 

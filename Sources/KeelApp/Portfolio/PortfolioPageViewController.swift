@@ -461,7 +461,7 @@ public final class PortfolioPageViewController: NSViewController {
             _ = self.store.openModifyOrderPopover(orderId: oid, anchor: anchor)
         }
         tableView.onAskCancelOrder = { [weak self] oid in
-            _ = self?.store.askCancelOrder(id: oid)
+            _ = self?.store.askCancelOrder(id: oid, mayRest: true)
         }
         tableView.onAskCancelAll = { [weak self] in _ = self?.store.askCancelAllOrders() }
         tableView.onReviewPendingOrderModification = { [weak self] oid in
@@ -782,7 +782,7 @@ public final class PortfolioPageViewController: NSViewController {
                 _ = page.store.openModifyOrderPopover(orderId: id, anchor: anchor)
             }
         case "cancel":
-            return guarded { _ = $0.store.askCancelOrder(id: id) }
+            return guarded { _ = $0.store.askCancelOrder(id: id, mayRest: menu.mayCancelUnasked) }
         case "replay":
             guard let happenedAt = menu.happenedAt else { return nil }
             return guarded { $0.replay(symbol, at: happenedAt) }

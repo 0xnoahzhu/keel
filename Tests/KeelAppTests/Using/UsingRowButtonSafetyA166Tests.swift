@@ -965,13 +965,29 @@ struct UsingRowButtonSafetyA166Tests {
 
     // MARK: - Second Round Item 2: Double click below the chosen row (1000x700 docked preview & 960 wide)
 
+    /// `Do not ask again today` was ticked when an order was cancelled (A171).
+    private func restCancelQuestion(_ user: AppUser) async throws {
+        let nvda = try #require(user.store.effectivePositions.first { $0.contract.symbol == "NVDA" }?.contract)
+        let extra = try await user.store.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 20)
+        )
+        try #require(await user.waits { user.store.liveOpenOrders.contains { $0.id == extra.id && $0.status.isWorking } })
+        #expect(user.store.askCancelOrder(id: extra.id))
+        user.store.setConfirmationAlertSuppression(true)
+        let alert = try #require(user.store.overlays.confirmationAlert)
+        await user.store.answerConfirmationAlert(id: alert.id, buttonIndex: try #require(alert.buttons.firstIndex { $0.role == .destructive }))
+        await user.broker.stepTick()
+        try #require(await user.waits { !user.store.liveOpenOrders.contains { $0.id == extra.id && $0.status.isWorking } })
+        #expect(user.store.isCancelAlertResting)
+    }
+
     /// Reusable per-tab verification for double-clicking below the chosen row across heights 6, 18, 30
     /// and right offsets 6...160 step 14 (designed so A165 takes over all four tabs in one list).
     @Test(
         "Second round 2: double click below the chosen row sets off no control at 1000x700 docked and 960 wide",
-        arguments: [PortfolioTabId.positions, .orders, .filled, .cancelled]
+        arguments: [PortfolioTabId.positions, .orders, .filled, .cancelled], [false, true]
     )
-    func doubleClickBelowChosenRowAcrossTabs(tab: PortfolioTabId) async throws {
+    func doubleClickBelowChosenRowAcrossTabs(tab: PortfolioTabId, isQuestionResting: Bool) async throws {
         let layouts: [(name: String, width: CGFloat, height: CGFloat, dockPreview: Bool)] = [
             ("1000x700 docked", 1000, 700, true),
             ("960 wide", 960, 700, false)
@@ -981,6 +997,7 @@ struct UsingRowButtonSafetyA166Tests {
             try await AppUser.opensKeel(width: layout.width, height: layout.height) { user in
                 user.marketMoves = false
                 let tv = table(user)
+                if isQuestionResting { try await restCancelQuestion(user) }
 
                 // Ensure Cancelled has at least 3 rows so we can test chosen + row below + one after that.
                 var addedCancelledId: String?
@@ -1057,6 +1074,8 @@ struct UsingRowButtonSafetyA166Tests {
                 }
 
                 #expect(targets.count >= 3, "\(tab) at \(layout.name) needs >= 3 rows")
+                let account = try #require(user.store.shownAccount)
+                let ordersBefore = await user.broker.openOrders(of: account).filter { $0.status.isWorking && $0.status != .pendingCancel }.map(\.id)
                 let chosen = targets[0]
                 let belowRows = [targets[1], targets[2]]
                 let heights: [CGFloat] = [6, 18, 30]
@@ -1151,6 +1170,11 @@ struct UsingRowButtonSafetyA166Tests {
                         }
                     }
                 }
+
+                // A171: with nobody asking, the broker is where a wrong cancel would show.
+                let ordersAfter = await user.broker.openOrders(of: account).filter { $0.status.isWorking && $0.status != .pendingCancel }.map(\.id)
+                #expect(Set(ordersAfter) == Set(ordersBefore), "\(tab) \(layout.name): no order may be cancelled at the broker")
+                #expect(user.store.isCancelAlertResting == isQuestionResting)
 
                 if tab == .positions && tv.positionsActionsHaveOwnLine {
                     #expect(guardedButtonSpots > 0, "\(layout.name): Positions sweep must actually cover moved-in second-line buttons")

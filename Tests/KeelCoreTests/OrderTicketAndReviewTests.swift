@@ -2354,7 +2354,10 @@ struct OrderStoreTests {
     @Test("Do not ask again today holds until the trade date ends")
     func cancelAlerts() async throws {
         try await Fixture.run { store, clock in
-            let own = store.liveOpenOrders.filter { $0.clientId == (store.gatewayInfo?.clientId ?? 0) }
+            // Of a plain order: where the question warns of something there is no box (A171).
+            let own = store.liveOpenOrders.filter {
+                $0.clientId == (store.gatewayInfo?.clientId ?? 0) && $0.status.isWorking && store.warningBeforeCancel(of: $0) == .none
+            }
             try #require(own.count >= 2)
             #expect(store.askCancelOrder(id: own[0].id))
             let alert = try #require(store.overlays.confirmationAlert)
@@ -2367,7 +2370,7 @@ struct OrderStoreTests {
             await store.answerConfirmationAlert(id: alert.id, buttonIndex: cancel)
             #expect(store.isCancelAlertResting)
 
-            #expect(store.askCancelOrder(id: own[1].id))
+            #expect(store.askCancelOrder(id: own[1].id, mayRest: true))
             #expect(store.overlays.confirmationAlert == nil)
             // Eight in the evening starts the next trade date.
             clock.advance(by: .seconds(7 * 3_600))

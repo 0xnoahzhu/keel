@@ -402,6 +402,13 @@ extension KeelStore {
         return liveOpenOrders.filter { ids.contains($0.id) && $0.status.isWorking }
     }
 
+    /// Whether a cancel of this order has just left, and its answer is still waited for.
+    func awaitsCancel(of id: String) -> Bool {
+        trading.answers.questions.contains { question in
+            !question.isDue && !question.isLost && question.reasons[id] == nil && question.orders.contains { $0.id == id }
+        }
+    }
+
     private func workingOrder(_ id: String) -> Order? { liveOpenOrders.first { $0.id == id && $0.status.isWorking } }
 
     /// Why a working order cannot be cancelled by itself. `nil` when it can.

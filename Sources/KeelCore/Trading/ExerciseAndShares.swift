@@ -116,10 +116,21 @@ extension KeelStore {
 
     /// `It is the only stop of your 400 AMD.` in the question before a stop is cancelled.
     func onlyStopWords(of order: Order) -> String? {
+        // A stop whose cancel is on its way protects nothing any more.
+        let going = ordersWithOpenCancel.map(\.id) + liveOpenOrders.filter { $0.status == .pendingCancel }.map(\.id)
         guard order.isProtectiveStopOrder, !OrderWaitingReason.hasChildHold(order.whyHeld),
-              isHeldWithoutStop(order.contract, exit: order.side, besides: [order.id]) == true,
+              isHeldWithoutStop(order.contract, exit: order.side, besides: [order.id] + going) == true,
               let held = livePositions.first(where: { $0.contract.holdingKey == order.contract.holdingKey })?.quantity else { return nil }
         return localizer.format("cancelone.onlyStop", KeelFormat.quantity(abs(held)), tradingPhrases.contractLabel(order.contract))
+    }
+
+    /// All that the question before a cancel says besides what is cancelled. As long as the positions or the orders are not known, nobody
+    /// can tell whether there is something to say.
+    func warningBeforeCancel(of order: Order) -> CancelWarning {
+        if let words = [wordsBeforeCancel(of: order), onlyStopWords(of: order)].compactMap(\.self).joined(separator: "\n\n").nilWhenEmpty {
+            return .words(words)
+        }
+        return arePositionsKnown && areOrdersKnown ? .none : .unknown
     }
 
     /// How much more a working order of the other side trades than the position has. `nil` when it does not, and while nobody knows.
@@ -136,6 +147,13 @@ extension KeelStore {
         guard connectionState.isConnected, !replayEngine.isReplaying else { return false }
         return tab == .positions ? !arePositionsKnown : tab == .orders || tab == .cancelled ? !areOrdersKnown : false
     }
+}
+
+/// `none`: a plain cancel, the only kind that `Do not ask again today` is for (A171).
+enum CancelWarning: Equatable {
+    case none, unknown, words(String)
+
+    var words: String? { if case .words(let words) = self { words } else { nil } }
 }
 
 extension String {

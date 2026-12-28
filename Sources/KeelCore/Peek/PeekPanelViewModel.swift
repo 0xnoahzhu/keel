@@ -2665,7 +2665,7 @@ extension KeelStore {
             return act.said(openModifyOrderReview(orderId: orderId))
 
         case .cancelOrder(let orderId):
-            return act.said(askCancelOrder(id: orderId))
+            return act.said(askCancelOrder(id: orderId, mayRest: true))
 
         case .openAlertWindow(let symbol, let positionId, let isOptionPosition):
             let arg: String
