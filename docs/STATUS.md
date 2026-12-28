@@ -74,6 +74,7 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **Replay This Moment is a button with words**, a clock only on one line without room for them. With columns of one's own the four buttons of the chosen row stand on its second line and cover no figure, however far the table is scrolled (`A190`).
 - **Heads and sums of Positions go along when the table is scrolled sideways.** Until build 552 the figures moved and the heads stayed, so a figure could stand under the name of another column. No other list was affected (`docs/dev/reports/A190.md`). The blue ground of the chosen row no longer has a gap beside the Symbol column there.
 - **The tag of the last price is grey** where nobody can say whether the price is up or down, or where it has not moved; Trade drew it red, the other charts green (`A211`).
+- **A stop that goes late is never passed over.** When a closing order was not sent and Keel had said that the stop still works, the end of that stop was an entry already read. Now it is a warning that the position has no stop, also after an outage or a new start (`A216`, `docs/dev/reports/A216.md`).
 - **A result card leaves every list as it is.** With a mouse, drawing one gave each list a wide scroll bar and took about 17 points from it until Keel was started again (`A213`).
 
 Being built: `A146` and `A175`.

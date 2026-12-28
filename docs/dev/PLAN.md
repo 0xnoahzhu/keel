@@ -2741,3 +2741,11 @@ Both go together: alone, one half of the app would speak of another time than th
 ### A213 A Result Card Leaves the Lists Alone (`ui`, after `A190`)
 
 - `KeelScrollView` keeps the style of the choice in System Settings, whoever asks for another one: AppKit does it without a notice as soon as a web view draws. Tests that want a wide bar set `styleForTests`.
+
+### A216 A Stop That Goes After It Was Said to Work (`logic`, after `A213`)
+
+- A closing order is given up while the cancel of its stop has no answer. Keel may say meanwhile that the stop still works; when IBKR cancels it after all and the position is left without one, that is an unread warning with a sound, and the open sheet offers Review Again.
+- The record of such a stop goes only when the closing order has left, the position is gone, the stop has filled, or its end was told. It survives an outage and a new start; without a record the lists that are read again decide.
+- The same for a stop that somebody cancelled by hand, alone or with Cancel All, once Keel has said that it still works. Asked for once more, its end is what the person wanted.
+- No warning while the stop works, when another stop works for the position, when the position is gone (two seconds are left for that news: a target that fills takes its stop along), and when a day order has run until the end of its day. A stop for a part of the shares counts as a stop, as everywhere.
+- The end of a list keeps its free room when AppKit reads the rows again: until now it jumped by 10 points, and the buttons under the pointer were shut for 0.6 s (`A166`).
