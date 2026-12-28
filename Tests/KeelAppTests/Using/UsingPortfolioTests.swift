@@ -219,7 +219,8 @@ struct UsingPortfolioTests {
             _ = try await user.store.placeOrder(BrokerOrderRequest(contract: contract, side: .buy, orderType: "MKT", quantity: 1))
             #expect(await user.nowSees("Filled 4"))
             #expect(await user.waits { mac.playCount > 0 && mac.postCount > 0 })
-            #expect(user.store.effectivePositions.first { $0.contract.symbol == "NVDA" }?.quantity == 601)
+            // The broker tells the fill first, which is what sounds, and then the position.
+            #expect(await user.waits { user.store.effectivePositions.first { $0.contract.symbol == "NVDA" }?.quantity == 601 })
             let before = try await user.text(of: .row("QQQ", in: ListPaneView.self))
             for _ in 0..<3 { await user.marketMovesOnce() }
             #expect(try await user.text(of: .row("QQQ", in: ListPaneView.self)) != before)
