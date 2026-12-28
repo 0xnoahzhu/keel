@@ -75,7 +75,9 @@ struct SearchGatewayCountA163Tests {
         desk.rig.clock.advance(by: .milliseconds(500))
         await desk.store.market.settled()
         let marketDataAfterPlaces = await desk.rig.gateway.requests(named: "MarketDataRequest").count
-        #expect(marketDataAfterPlaces == marketDataBeforePlaces, "Place-only results must not request quotes")
+        let extra = await desk.rig.gateway.requests(named: "MarketDataRequest").dropFirst(marketDataBeforePlaces)
+            .map { "\($0.group("contract")?.text("symbol") ?? "?") \($0.group("contract")?.text("secType") ?? "")" }
+        #expect(marketDataAfterPlaces == marketDataBeforePlaces, "Place-only results must not request quotes; asked for \(extra)")
 
         // Mixed query with a fresh symbol ("KO") from MockGateway not already subscribed: asks only for shown symbol rows.
         _ = desk.store.searchSymbolsForPalette("ko")

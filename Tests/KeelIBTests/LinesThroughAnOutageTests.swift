@@ -174,12 +174,16 @@ struct LinesThroughAnOutageTests {
         for name in ["CancelMarketData", "CancelMarketDepth"] {
             await rig.gateway.interruptNext(name, .silence)
         }
+        // A 100 is about the messages of the last two seconds, which are 40 ms of this clock: on a busy machine the cancels would be too old.
+        rig.holdsClock(true)
         await rig.broker.unsubscribeQuotes([apple])
         await rig.broker.unsubscribeDepth(apple)
         await rig.gateway.waitForRequest("CancelMarketDepth")
         #expect(await open().count == 2)
         let start = await rig.log.count
         await rig.gateway.notify(100, "Max rate of messages per second has been exceeded:max=50 rec=51 (1)")
+        try await rig.until("Keel has read it") { await rig.client.limits.again != nil }
+        rig.holdsClock(false)
         try await rig.until("neither stays open") { await open().isEmpty }
         #expect(await rig.gateway.requests(named: "CancelMarketDepth").count == 2)
         // Said a second time to a Gateway that had heard it the first time, it says that it knows no such line: nobody has to know.
