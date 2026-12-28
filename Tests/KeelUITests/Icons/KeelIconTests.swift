@@ -169,6 +169,21 @@ struct KeelIconTests {
         }
     }
 
+    @Test("Every symbol of Apple that KeelCore still names has an icon")
+    func knowsEveryNameInKeelCore() throws {
+        let core = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/KeelCore")
+        let files = try #require(FileManager.default.enumerator(at: core, includingPropertiesForKeys: nil))
+        var names: Set<String> = []
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for match in text.matches(of: /"([a-z0-9]+(?:\.[a-z0-9]+)+)"/) { names.insert(String(match.1)) }
+        }
+        let symbols = names.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }
+        #expect(symbols.contains("exclamationmark.triangle") && symbols.contains("info.circle"), "the search finds them")
+        for name in symbols.sorted() { #expect(KeelIcon.named(name) != nil, "KeelCore names \(name)") }
+    }
+
     @Test("A name that nobody knows has no icon, and the log says so once")
     func tellsOfAnUnknownNameOnce() {
         final class Sink: LogSink, @unchecked Sendable {

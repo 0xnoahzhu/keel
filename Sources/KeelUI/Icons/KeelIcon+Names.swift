@@ -19,6 +19,7 @@ extension KeelIcon {
         "arrow.up.arrow.down": .sort,
         "checkmark": .check,
         "exclamationmark.triangle": .warning,
+        "info.circle": .info,
         "pause.circle": .info,
         "person.crop.circle": .info,
         "wifi.slash": .wifiOff,
