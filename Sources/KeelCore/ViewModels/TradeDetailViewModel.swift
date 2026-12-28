@@ -395,6 +395,7 @@ extension KeelStore {
         let act = LoggedAct(log, "click-order-book-level",
             ["side": String(describing: side), "price": price, "explicitSymbol": explicitSymbol]
         ); defer { act.end() }
+        guard !isReviewBeingSent else { return act.no("!isReviewBeingSent") }
         let sym = explicitSymbol.flatMap { try? Contract.normalizeUSSymbol($0) } ?? navigation.activeSymbol
         let gate = currentTradeGate(forSymbol: sym)
         guard gate.isAllowed else {
@@ -411,17 +412,20 @@ extension KeelStore {
         let orderSide: OrderSide = (side == .ask) ? .buy : .sell
         let snapped = OrderPriceGrid.snap(price, contract: contract, rule: priceRule(of: contract))
 
-        if let existing = activeOrderDraft, existing.contract.symbol == sym, !existing.isOption, !existing.isCombo {
+        let isOpen = activeOrderDraft.map { $0.contract.symbol == sym && !$0.isOption && !$0.isCombo } ?? false
+        if !isOpen, activeOrderDraft != nil {
+            closeOrderWindowParkingDraft()
+        }
+        // An open or a kept draft stays the order it is: the click fills its price, which does not follow the market from then on.
+        if let existing = isOpen ? activeOrderDraft : parkedOrderDraftsByKey[contract.id] {
             let quote = quote(for: contract)
             var switched = existing.switchingMenuType(to: .limit, quote: quote).draft
             switched.limitPrice = snapped
             switched.rememberedLimitPrice = snapped
+            switched.proposedPrices.remove(.limit)
             switched.isTouched = true
-            replaceT16ActiveOrderDraft(switched)
+            if isOpen { replaceT16ActiveOrderDraft(switched) } else { activateT16OrderDraft(switched, removeParkedKey: contract.id) }
         } else {
-            if activeOrderDraft != nil {
-                closeOrderWindowParkingDraft()
-            }
             let draft = OrderDraft(
                 contract: contract,
                 side: orderSide,

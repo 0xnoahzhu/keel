@@ -724,6 +724,8 @@ struct UsingSameSafetyElsewhereA182Tests {
             #expect(await user.waits { user.draft == nil })
 
             // 4. Same for Bid rung moving/disappearing mid-press -> Sell side & exact bid price!
+            // A click goes on with a kept draft, whose side stays (A185): the bought one goes first.
+            _ = await user.store.discardOrderDraft(key: "NVDA")
             let bidBefore = try #require(book.rowPlacements.first { $0.row.side == .bid && $0.row.isInteractive })
             let rememberedBidPrice = bidBefore.row.price
             let bidSpot = topLeftPoint(CGPoint(x: bidBefore.frame.midX, y: bidBefore.frame.midY), in: book, user: user)

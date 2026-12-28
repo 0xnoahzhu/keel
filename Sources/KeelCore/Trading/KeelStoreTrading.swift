@@ -570,6 +570,7 @@ extension KeelStore {
         let old = ticket.clear()
         updateOrderDraft(ticket.draft)
         guard old.isTouched else { act.no("old.isTouched"); return }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let text = localizer.format("ticket.draft.cleared", tradingPhrases.contractLabel(old.contract))
         trading.draftNoteOwner = (text, old.contract.id)
         await undoStack.record(
@@ -581,31 +582,53 @@ extension KeelStore {
         await refreshTradingNotes()
     }
 
+    /// Keeps a draft that a figure in a row of Portfolio made. It takes the place of the open or the kept draft of its contract, which
+    /// undo brings back. False when a draft would have to go and no order can be written now: then that one stays.
+    func keepDraftOfRow(_ draft: OrderDraft) async -> Bool {
+        let id = draft.contract.id
+        let isOpen = activeOrderDraft?.contract.id == id && !isReviewBeingSent
+        let replaced = isOpen ? activeOrderDraft : parkedOrderDraftsByKey[id]
+        let gate = currentTradeGate(forSymbol: draft.contract.symbol)
+        guard replaced?.isTouched != true || gate.isAllowed else {
+            raiseT16GateAlert(gate)
+            return false
+        }
+        if isOpen { clearT16ActiveOrderDraft() }
+        parkOrderDraftDirectly(draft)
+        if let replaced, let kept = parkedOrderDraftsByKey[id], !replaced.isSameOrder(as: kept) { await recordDiscard(of: replaced, redo: kept) }
+        return true
+    }
+
     /// Discards the open or the kept draft of a contract. Undo brings it back as a kept one.
-    public func discardOrderDraft(contractId: String) async {
+    @discardableResult
+    public func discardOrderDraft(contractId: String) async -> Bool {
         let act = LoggedAct(log, "discard-order-draft", ["contractId": contractId]); defer { act.end() }
         let isOpen = activeOrderDraft?.contract.id == contractId
-        guard let draft = isOpen ? activeOrderDraft : parkedOrderDraftsByKey[contractId] else { act.no("let draft = isOpen ? activeOrderDraft : parkedOrderDraftsByKey[contractId]"); return }
+        guard let draft = isOpen ? activeOrderDraft : parkedOrderDraftsByKey[contractId] else { return act.no("let draft = isOpen ? activeOrderDraft : parkedOrderDraftsByKey[contractId]") }
+        guard !isOpen || !isReviewBeingSent else { return act.no("!isReviewBeingSent") }
         if isOpen {
             setOrderDraft(nil, isReviewOpen: false)
             closeOrderWindowParkingDraft()
         }
         parkOrderDraft(nil, key: contractId)
         await recordDiscard(of: draft)
+        return true
     }
 
+    /// An order that was sent and has no answer may stand at IBKR: its draft never comes back by undo.
     func recordDiscard(of draft: OrderDraft, redo next: OrderDraft? = nil) async {
-        guard draft.isTouched else { return }
-        let contractId = draft.contract.id
+        guard draft.isTouched, !isUnanswered(draft) else { return }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let text = localizer.format("ticket.draft.discarded", tradingPhrases.contractLabel(draft.contract))
-        trading.draftNoteOwner = (text, contractId)
+        // Only the window of the draft that took its place says so.
+        trading.draftNoteOwner = next.map { (text, $0.contract.id) }
         await undoStack.record(
             label: localizer.string("ticket.draft.undoDiscard"),
             area: Self.draftNotes,
             noteText: text,
             undo: { [weak self] in await self?.restoreOrderDraft(draft, replacing: next) },
             redo: { [weak self] in
-                if let next { await self?.restoreOrderDraft(next, replacing: draft) } else { await self?.dropOrderDraft(contractId: contractId) }
+                if let next { await self?.restoreOrderDraft(next, replacing: draft) } else { await self?.dropOrderDraft(draft) }
             }
         )
         await refreshTradingNotes()
@@ -619,8 +642,10 @@ extension KeelStore {
         }
     }
 
-    private func dropOrderDraft(contractId: String) {
-        parkOrderDraft(nil, key: contractId)
+    /// A draft that was written since then stays.
+    private func dropOrderDraft(_ draft: OrderDraft) {
+        guard parkedOrderDraftsByKey[draft.contract.id]?.isSameOrder(as: draft) == true else { return }
+        parkOrderDraft(nil, key: draft.contract.id)
     }
 
     func postTradingNote(
@@ -1597,6 +1622,7 @@ extension KeelStore {
         restore: @escaping @MainActor @Sendable (StrategyDraft) -> Void
     ) async {
         let before = note.before
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await undoStack.record(
             label: note.undoLabel,
             area: Self.strategyNotes(symbol),

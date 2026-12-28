@@ -1460,7 +1460,7 @@ extension KeelStore {
                 isTouched: true,
                 proposedPrices: [.limit]
             )
-            parkOrderDraftDirectly(draft)
+            guard await keepDraftOfRow(draft) else { return act.no("the trade gate") }
             await undoStack.postNote(
                 in: .orders,
                 text: "Parked a draft: \(parsed.orderSide.label) \(KeelFormat.integer(parsed.deltaQuantity)) \(row.underlyingSymbol). "
@@ -1547,7 +1547,7 @@ extension KeelStore {
             tradingHours: OrderDraft.resolvedDefaultHours(settings.defaultTradingHours, for: row.contract, schedule: orderSchedule(of: row.contract)),
             isTouched: true
         )
-        parkOrderDraftDirectly(draft)
+        guard await keepDraftOfRow(draft) else { return act.no("the trade gate") }
         let kindWord = isStopLeg ? "stop" : "limit"
         await undoStack.postNote(
             in: .orders,
@@ -1572,52 +1572,25 @@ extension KeelStore {
             raiseT16GateAlert(gate)
             return act.no()
         }
+        let open = activeOrderDraft
+        if let open, open.contract.id != parked.contract.id { closeOrderWindowParkingDraft() }
         activateT16OrderDraft(parked, removeParkedKey: key)
+        if let open, let resumed = activeOrderDraft, open.contract.id == resumed.contract.id, !open.isSameOrder(as: resumed) {
+            Task { @MainActor [weak self] in await self?.recordDiscard(of: open, redo: resumed) }
+        }
         return true
     }
 
     @discardableResult
     public func discardOrderDraft(key: String) async -> Bool {
         let act = LoggedAct(log, "discard-order-draft", ["key": key]); defer { act.end() }
-        if let active = activeOrderDraft, (active.contract.id == key || active.contract.symbol == key) {
-            clearT16ActiveOrderDraft()
-            if active.isTouched {
-                let sym = active.contract.symbol
-                await undoStack.record(
-                    label: "Discard Draft",
-                    area: .draft,
-                    noteText: "Discarded the \(sym) draft.",
-                    undo: { @MainActor [weak self] in
-                        self?.parkOrderDraftDirectly(active)
-                    },
-                    redo: { @MainActor [weak self] in
-                        self?.removeT16ParkedDraft(key: active.contract.id)
-                    }
-                )
-                await refreshT16UndoAndWatchlists()
-            }
-            return true
+        let isOpen = activeOrderDraft.map { $0.contract.id == key || $0.contract.symbol == key } ?? false
+        guard let draft = isOpen
+            ? activeOrderDraft
+            : parkedOrderDraftsByKey[key] ?? parkedOrderDraftsByKey.values.first(where: { $0.contract.symbol == key }) else {
+            return act.no("no draft of this contract")
         }
-        guard let parked = parkedOrderDraftsByKey[key]
-            ?? parkedOrderDraftsByKey.values.first(where: { $0.contract.symbol == key }) else {
-            return act.no("let parked = parkedOrderDraftsByKey[key] ?? parkedOrderDraftsByKey.values.first(where: ...")
-        }
-        let actualKey = parkedOrderDraftsByKey[key] != nil ? key : parked.contract.id
-        removeT16ParkedDraft(key: actualKey)
-        let sym = parked.contract.symbol
-        await undoStack.record(
-            label: "Discard Draft",
-            area: .draft,
-            noteText: "Discarded the \(sym) draft.",
-            undo: { @MainActor [weak self] in
-                self?.parkOrderDraftDirectly(parked)
-            },
-            redo: { @MainActor [weak self] in
-                self?.removeT16ParkedDraft(key: actualKey)
-            }
-        )
-        await refreshT16UndoAndWatchlists()
-        return true
+        return act.said(await discardOrderDraft(contractId: draft.contract.id))
     }
 
     // MARK: - `MODK` Modify Popover & Two-Step `Cancel All`

@@ -5309,11 +5309,6 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    internal func removeT16ParkedDraft(key: String) {
-        parkedOrderDraftsByKey.removeValue(forKey: key)
-        bumpVersion()
-    }
-
     internal func openT16Popover(
         _ id: String,
         anchor: OverlayAnchorRect? = nil,
