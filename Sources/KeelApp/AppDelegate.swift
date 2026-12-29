@@ -173,7 +173,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let clock = customClock ?? rehearsal?.clock ?? SystemClock()
         let log = logWriter?.log ?? .silent
         if !choice.host.isEmpty { log.learn(.gateway(choice.host)) }
-        log.setBroker(.paper)
+        log.setBroker(.none)
         log.setKeelClock(clock)
         log.write(.gateway, "market", ["market": "gateway", "hasAddress": choice.place != nil, "viewOnly": choice.isReadOnly, "forced": isForcedToRead])
         // The file of the settings is read by the store; of it, only this has to be known now.

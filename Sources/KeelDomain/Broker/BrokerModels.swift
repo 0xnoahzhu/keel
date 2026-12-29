@@ -145,7 +145,7 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
             case .namedNoAccount: return "No account was named."
             case .serversAway: return "There is no connection to IBKR’s servers."
             case .clientNumberInUse: return "Another program is connected under the same client number."
-            case .notPaper: return "A live account is signed in. Keel has closed the connection."
+            case .notPaper: return "A live account is signed in. This copy of Keel has closed the connection."
             case .tooOld: return "This version of the program is too old for Keel."
             case .notInDollars: return "This account is not kept in US dollars. Keel works with accounts in US dollars only."
             }

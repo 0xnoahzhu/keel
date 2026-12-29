@@ -3929,7 +3929,7 @@
 "gateway.problem.endedAtOnce" = "TWS or IB Gateway ended the connection at once. Check that it allows this Mac to connect, in its API settings.";
 "gateway.problem.namedNoAccount" = "TWS or IB Gateway named no account. Check that it is signed in.";
 "gateway.problem.clientNumberInUse" = "Another program is connected under client ID %@. Quit it, or give Keel another number in Settings.";
-"gateway.problem.notPaper" = "Keel works with paper accounts only for now, and has closed the connection. A live account is signed in.";
+"gateway.problem.notPaper" = "This copy of Keel connects to paper accounts only. A live account is signed in, so it has closed the connection.";
 "gateway.problem.tooOld" = "This version of the program is too old for Keel. Install the current Stable version from IBKR, then connect again.";
 "gateway.problem.notInDollars" = "This account is not kept in US dollars. Keel works with accounts in US dollars only.";
 "gateway.fact.viewOnly" = "Keel is set to view only. Orders cannot be sent, changed or cancelled.";
@@ -3940,7 +3940,7 @@
 "gateway.fact.endedAtOnce" = "The connection was ended at once.";
 "gateway.fact.namedNoAccount" = "No account was named.";
 "gateway.fact.clientNumberInUse" = "Another program is connected under the same client number.";
-"gateway.fact.notPaper" = "A live account is signed in. Keel has closed the connection.";
+"gateway.fact.notPaper" = "A live account is signed in. This copy of Keel has closed the connection.";
 "gateway.fact.tooOld" = "This version of the program is too old for Keel.";
 "gateway.fact.notInDollars" = "This account is not kept in US dollars. Keel works with accounts in US dollars only.";
 "portfolio.ordersHidden" = "No orders are shown while Read-Only API is on.";
@@ -5349,7 +5349,7 @@
 "notice.connection.why.namedNoAccount" = "Nobody is signed in";
 "notice.connection.why.serversAway" = "IBKR is away · it comes back";
 "notice.connection.why.clientNumberInUse" = "The client ID is in use";
-"notice.connection.why.notPaper" = "Paper accounts only";
+"notice.connection.why.notPaper" = "Paper only in this copy";
 "notice.connection.why.tooOld" = "Program is too old";
 "notice.connection.why.notInDollars" = "US dollar accounts only";
 "notice.quotes.title" = "Quotes paused";

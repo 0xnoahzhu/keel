@@ -39,6 +39,7 @@ extension IBBroker {
 
     /// From here on everything is about `number`.
     func noteShown(_ number: AccountNumber, after former: AccountNumber?) {
+        log.setBroker(number.mode == .live ? .live : .paper)
         log.write(.gateway, "account-shown", ["account": number, "formerAccount": former])
     }
 

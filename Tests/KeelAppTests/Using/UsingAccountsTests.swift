@@ -59,7 +59,7 @@ struct UsingAccountsTests {
         try await AppUser.opensKeel(gateway: .refuses(.gatewayProblem(.notPaper)), likeGateway: true) { user in
             #expect(user.title.frame.width == 0 && user.title.tagView.isHidden && !user.title.isAccessibilityElement())
             #expect(!user.words.contains("PAPER") && !user.words.contains("Account:"))
-            #expect(user.capsule?.notice?.text == "Paper accounts only", "\(user.capsule?.notice?.spoken ?? "")")
+            #expect(user.capsule?.notice?.text == "Paper only in this copy", "\(user.capsule?.notice?.spoken ?? "")")
         }
     }
 

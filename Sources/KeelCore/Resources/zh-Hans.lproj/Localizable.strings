@@ -3929,7 +3929,7 @@
 "gateway.problem.endedAtOnce" = "TWS 或 IB Gateway 立即断开了连接。请在它的 API 设置中确认允许这台 Mac 连接。";
 "gateway.problem.namedNoAccount" = "TWS 或 IB Gateway 没有给出账户。请确认它已登录。";
 "gateway.problem.clientNumberInUse" = "另一个程序正以客户端 ID %@ 连接。请退出它，或在设置中为 Keel 换一个 ID。";
-"gateway.problem.notPaper" = "Keel 目前只支持模拟盘账户，已断开连接。当前登录的是实盘账户。";
+"gateway.problem.notPaper" = "这个 Keel 只连接模拟盘账户。当前登录的是实盘账户，已断开连接。";
 "gateway.problem.tooOld" = "这个程序的版本过旧，无法与 Keel 配合。请从 IBKR 安装当前的稳定版，然后重新连接。";
 "gateway.problem.notInDollars" = "此账户不以美元计价。Keel 只支持美元账户。";
 "gateway.fact.viewOnly" = "Keel 已设为仅查看，无法发送、修改或撤销订单。";
@@ -3940,7 +3940,7 @@
 "gateway.fact.endedAtOnce" = "连接立即被断开。";
 "gateway.fact.namedNoAccount" = "没有收到账户。";
 "gateway.fact.clientNumberInUse" = "另一个程序正以相同的客户端 ID 连接。";
-"gateway.fact.notPaper" = "当前登录的是实盘账户，Keel 已断开连接。";
+"gateway.fact.notPaper" = "当前登录的是实盘账户，这个 Keel 已断开连接。";
 "gateway.fact.tooOld" = "这个程序的版本过旧，无法与 Keel 配合。";
 "gateway.fact.notInDollars" = "此账户不以美元计价。Keel 只支持美元账户。";
 "portfolio.ordersHidden" = "只读 API 开启时不显示订单。";
@@ -5349,7 +5349,7 @@
 "notice.connection.why.namedNoAccount" = "没有登录";
 "notice.connection.why.serversAway" = "IBKR 暂不可用 · 会自动恢复";
 "notice.connection.why.clientNumberInUse" = "客户端 ID 已被占用";
-"notice.connection.why.notPaper" = "仅支持模拟盘";
+"notice.connection.why.notPaper" = "这个 Keel 只连模拟盘";
 "notice.connection.why.tooOld" = "程序版本过旧";
 "notice.connection.why.notInDollars" = "仅支持美元账户";
 "notice.quotes.title" = "报价已暂停";
