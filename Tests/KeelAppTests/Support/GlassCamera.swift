@@ -56,8 +56,13 @@ enum GlassStage {
         return try body()
     }
 
+    /// A test turns the run loop itself and has to come back from it: `EventDelivery` starts its endless loop only afterwards.
+    private(set) static var isPumping = false
+
     /// Pumps the run loop so AppKit layout, layer commits, and `NSGlassEffectView` setup complete.
     static func pass(_ seconds: Double) {
+        isPumping = true
+        defer { isPumping = false }
         let end = CACurrentMediaTime() + seconds
         repeat {
             let slice = min(0.004, max(0.001, end - CACurrentMediaTime()))

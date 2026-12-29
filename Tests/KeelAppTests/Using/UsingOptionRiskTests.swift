@@ -87,6 +87,8 @@ struct UsingOptionRiskTests {
             #expect(store.overlays.popover == nil)
             _ = await store.enterLockPINText("123456")
             await user.settle()
+            // Keys do nothing in the first second after a PIN (`A176`); on a quick Mac the level below is typed within it.
+            store.postPinKeyGuard.disarm()
 
             try await press(.watchAgain)
             #expect(rule()?.isEnabled == true)

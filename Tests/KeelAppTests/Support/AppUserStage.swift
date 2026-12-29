@@ -206,7 +206,14 @@ final class EventDelivery {
     static func startEventLoop() {
         guard !isEventLoopRequested else { return }
         isEventLoopRequested = true
+        beginEventLoop()
+    }
+
+    /// Inside the short run loop of another test the endless one would never let that test go on, and the whole process would stand still:
+    /// it waits for its next turn then.
+    private static func beginEventLoop() {
         enqueueOnRunLoop([.default]) {
+            guard !GlassStage.isPumping else { return beginEventLoop() }
             eventLoopDidStart()
             RunLoop.main.add(NSMachPort(), forMode: .default)
             while true { CFRunLoopRunInMode(.defaultMode, 60, false) }
