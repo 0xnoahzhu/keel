@@ -45,7 +45,7 @@ For the coordinator, with a hidden copy `real-1`, after all three steps are acce
 ## Later
 - A window for an order that opens while Keel may only read: it shows IBKR's preview, and only Confirm is dimmed (a second gate beside `TradeActionGate`).
 - A question to the Gateway right after the Mac wakes up, instead of waiting for the heartbeat to notice that the line is dead.
-- An account that is not a paper account. Before that: every line of the owner's list above is answered, first the offsets of TRAIL LIMIT and SNAP.
+- ~~An account that is not a paper account.~~ Let in on 2026-12-29 by the owner's word (`A223`), before every line of the owner's list above was answered. Still unknown on a real Gateway: the direction of the offsets of TRAIL LIMIT and SNAP. Copies opened for reading only (`KEEL_READ_ONLY=1`, the hidden hand) and rehearsals still take paper accounts only.
 - Changing the market without opening Keel again.
 - After 10197 only a live price ends "quotes paused", not a delayed one of an index (`IBClient.swift:2217`).
 - Keel's account summary goes when the trial shows 322 or 2100 with Tape beside it.
