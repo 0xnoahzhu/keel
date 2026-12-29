@@ -508,6 +508,30 @@ struct StopCancelledElsewhereA220Tests {
         }
     }
 
+    @Test("The last stop goes after a part had gone: the notice about the part is over, only the one that says there is none is left to act on")
+    func theLaterNoticeCounts() async throws {
+        try await run { store, day in
+            let original = try stop(store)
+            try await setNVDAHolding(120, store, day)
+            func placed(_ quantity: Int, _ price: Double) async throws -> Order {
+                try await store.placeOrder(BrokerOrderRequest(
+                    accountId: original.accountId, contract: original.contract, side: .sell, orderType: "STP", quantity: quantity, auxPrice: price
+                ))
+            }
+            let stop50 = try await placed(50, 165), stop70 = try await placed(70, 170)
+            await store.cancelAndTell(id: original.id)
+            for _ in 0..<3 { await day.broker.stepTick() }
+            await store.flushBrokerEvents()
+            try await goesElsewhere(stop70, store, day)
+            await passes(StopOfAFailedClose.secondsForThePosition, store, day)
+            #expect(partialWarnings(store).map(\.isOver) == [false])
+            try await goesElsewhere(stop50, store, day)
+            await passes(StopOfAFailedClose.secondsForThePosition, store, day)
+            #expect(warnings(store).map(\.isOver) == [false])
+            #expect(partialWarnings(store).map(\.isOver) == [true])
+        }
+    }
+
     @Test("Several stops: OCA group counts once with its largest, child-held stops count nothing, full cover is plain cancel")
     func severalStopsOcaAndChildAndFull() async throws {
         try await run { store, day in

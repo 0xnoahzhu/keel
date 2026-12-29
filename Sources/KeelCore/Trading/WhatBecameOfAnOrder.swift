@@ -146,12 +146,20 @@ extension KeelStore {
     }
 
     /// Called when positions or orders have changed: a notice that says the position has no stop is over when it has one, or is closed;
-    /// one that says stops cover a part is over when stops cover the whole position again, or the position is gone.
+    /// one that says stops cover a part is over when stops cover the whole position again, when the position is gone, or when a later notice
+    /// says how it stands now: two of them would contradict each other.
     func followStopsGone() async {
+        func isToldAnew(_ entry: StoredNotificationEntry, _ notice: OrderNotice) -> Bool {
+            notificationEntries.contains { later in
+                guard later.id != entry.id, !later.isOver, later.item.timestamp > entry.item.timestamp, let other = later.item.order,
+                      other.news == .leftWithoutStop || other.news == .stopsCoverPart else { return false }
+                return other.draft.side == notice.draft.side && other.draft.contract.holdingKey == notice.draft.contract.holdingKey
+            }
+        }
         let over = notificationEntries.filter { entry in
             guard !entry.isOver, entry.item.needsAction, let notice = entry.item.order else { return false }
             if notice.news == .stopsCoverPart {
-                return stopCoverage(of: notice.draft.contract, exit: notice.draft.side) == .covered
+                return stopCoverage(of: notice.draft.contract, exit: notice.draft.side) == .covered || isToldAnew(entry, notice)
             }
             guard let stop = notice.stopsGone?.first ?? (notice.news == .leftWithoutStop ? notice.draft : nil) else { return false }
             return isHeldWithoutStop(notice.draft.contract, exit: stop.side) == false

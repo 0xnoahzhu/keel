@@ -384,6 +384,7 @@ extension KeelStore {
             orderId: order.id
         )
         await sayLateEnd(of: order, isOfClosing: isOfClosing, coverage: coverage, isKnownCancelled: isKnownCancelled)
+        await followStopsGone()
     }
 
     /// What IBKR said about the end of an order, when it is more than that it was cancelled.
