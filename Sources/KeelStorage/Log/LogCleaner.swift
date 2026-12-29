@@ -331,7 +331,7 @@ final class LogCleaner: Sendable {
             let isNumberAtTheEnd = letters.count + digits == word.count
             var replaced: String?
             if accounts[word] != nil || isAccount
-                || (isNumberAtTheEnd && (5...10).contains(digits) && accountLetters.contains(String(letters))) {
+                || (isNumberAtTheEnd && digits >= 5 && accountLetters.contains(String(letters))) {
                 replaced = accounts.invented(for: word)
             } else if let inside = accounts.numbers.first(where: { word.contains($0) }), let invented = accounts[inside] {
                 replaced = word.replacingOccurrences(of: inside, with: invented)

@@ -52,7 +52,7 @@ extension IBBroker {
             ]
         )
         let rows: [IBScannerDataElement]
-        do { rows = try await client.runScannerSnapshot(subscription) } catch { throw Self.brokerError(error) }
+        do { rows = try await client.runScannerSnapshot(subscription, priority: .background) } catch { throw Self.brokerError(error) }
         if rows.contains(where: { $0.contract.conId.map(Int.init) == conId }) { return .named }
         return rows.count >= 50 ? .cutOff : .absent
     }

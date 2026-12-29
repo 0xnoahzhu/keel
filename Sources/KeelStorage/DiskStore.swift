@@ -1305,17 +1305,54 @@ public actor DiskStore {
         }
     }
 
-    /// Atomically writes `data` to `url` with `0o600` permissions, serialized on `DiskStore` (`A138`).
+    /// Atomically writes `data` to `url` with `0o600` permissions from the first byte, serialized on `DiskStore` (`A138`, `A233`).
     public func writeProtectedData(_ data: Data, to url: URL) -> Bool {
+        let folder = url.deletingLastPathComponent()
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: url, options: .atomic)
-            // Nobody else who uses this Mac reads the account numbers.
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path(percentEncoded: false))
-            return true
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
             return false
         }
+        // Nobody else who uses this Mac reads the account numbers, not even while the file is being written.
+        let tempURL = folder.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp", isDirectory: false)
+        let tempPath = tempURL.path(percentEncoded: false)
+        let destinationPath = url.path(percentEncoded: false)
+        let descriptor = Darwin.open(tempPath, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { return false }
+        var problem: Int32 = 0
+        data.withUnsafeBytes { rawBuffer in
+            guard let base = rawBuffer.baseAddress else { return }
+            var offset = 0
+            var remaining = rawBuffer.count
+            while remaining > 0 {
+                let written = Darwin.write(descriptor, base.advanced(by: offset), remaining)
+                if written < 0 {
+                    if errno == EINTR { continue }
+                    problem = errno
+                    return
+                }
+                if written == 0 {
+                    problem = ENOSPC
+                    return
+                }
+                offset += written
+                remaining -= written
+            }
+        }
+        if problem == 0, Darwin.fsync(descriptor) != 0 {
+            problem = errno
+        }
+        if Darwin.close(descriptor) != 0, problem == 0 {
+            problem = errno
+        }
+        if problem == 0, Darwin.rename(tempPath, destinationPath) != 0 {
+            problem = errno
+        }
+        guard problem == 0 else {
+            Darwin.unlink(tempPath)
+            return false
+        }
+        return true
     }
 
     internal static func makeJSONEncoder(prettyPrinted: Bool) -> JSONEncoder {

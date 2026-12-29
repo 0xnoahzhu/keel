@@ -17,6 +17,8 @@ struct LogAccounts {
     }
 
     static let digits = 7
+    /// The invented test account numbers that may stand in the log as they are (`A233`).
+    static let inventedTestNumbers: Set<String> = ["DU0000000"]
     /// Where the counting begins when the table of before cannot be read: its numbers must not be given a second time.
     private static let afterDamage = 100
 
@@ -37,26 +39,29 @@ struct LogAccounts {
     /// The invented number for `number`, a new one when it was not seen before. `number` is in capital letters.
     mutating func invented(for number: String) -> String {
         if let known = table[number] { return known }
-        // What already looks like an invented number is one, or it belongs to the simulated market: a text that is cleaned
-        // twice reads as after the first time.
+        // Already handed out by this table: a text that is cleaned twice reads as after the first time.
+        if taken.contains(number) { return number }
+        // Only the listed invented test numbers stay as they are; every other IBKR-shaped value is redacted (`A233`).
         if Self.looksInvented(number) {
-            if !taken.contains(number) { store(number, isInvented: true) }
+            store(number, isInvented: true)
             return number
         }
         store(number, isInvented: false)
-        return table[number] ?? Self.name(number.prefix { $0.isLetter }, 0)
+        return table[number] ?? nextName(for: number)
     }
 
     private func nextName(for number: String) -> String {
         let letters = number.prefix { $0.isLetter }
         var next = lowest
-        while taken.contains(Self.name(letters, next)) { next += 1 }
-        return Self.name(letters, next)
+        while true {
+            let candidate = Self.name(letters, next)
+            if !taken.contains(candidate), candidate != number { return candidate }
+            next += 1
+        }
     }
 
     static func looksInvented(_ number: String) -> Bool {
-        let numeral = number.drop { $0.isLetter }
-        return numeral.count == digits && (Int(numeral).map { $0 < 1_000 } ?? false)
+        inventedTestNumbers.contains(number.uppercased())
     }
 
     private static func name(_ letters: Substring, _ index: Int) -> String {

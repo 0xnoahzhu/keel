@@ -223,6 +223,19 @@ public struct IBLiveBarLineEntry: Sendable, Equatable, Hashable {
     }
 }
 
+/// Priority for one-shot scanner slots under `MarketDataBudget`'s scanner limit (`10`; `A233`).
+/// The person's own scans (watchlist scanners) always go ahead of background scans (A92 earnings searches).
+public enum IBScannerPriority: Int, Sendable, Hashable, Comparable {
+    /// Watchlist scanners and direct user-triggered scanner snapshots.
+    case foreground = 0
+    /// Background scans such as the A92 earnings bisection search.
+    case background = 1
+
+    public static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
 /// Active market scanner subscription entry (`<= 10` active scanners, `<= 50` rows).
 public struct IBScannerLineEntry: Sendable, Equatable, Hashable {
     public let key: String
@@ -372,6 +385,8 @@ public struct MarketDataBudget: Sendable {
     public private(set) var activeLiveBarLines: [IBLiveBarLineEntry] = []
     /// Active market scanner subscriptions in LRU (`oldest -> newest`) order (`<= 10`).
     public private(set) var activeScannerLines: [IBScannerLineEntry] = []
+    /// Active one-shot scanner snapshot request IDs (`<= scannersLimit` combined with `activeScannerLines`; not replayed across reconnects).
+    public private(set) var activeOneShotScannerReqIds: [Int32] = []
 
     /// Dynamic ceiling learned if IB Gateway reports error `101` below `softMarketDataLinesLimit` (because TWS is sharing lines).
     public private(set) var dynamicError101Ceiling: Int?
@@ -984,6 +999,33 @@ public struct MarketDataBudget: Sendable {
 
     // MARK: - Market Scanners (`<= 10` Active Scanners, `<= 50` Rows)
 
+    /// Total active scanner slots (standing subscriptions plus open one-shot snapshots).
+    public var activeScannerCount: Int {
+        activeScannerLines.count + activeOneShotScannerReqIds.count
+    }
+
+    /// True when a scanner slot is available under `configuration.scannersLimit`.
+    public var hasFreeScannerSlot: Bool {
+        activeScannerCount < configuration.scannersLimit
+    }
+
+    /// Reserves a scanner slot for a one-shot `runScannerSnapshot` query while open (`A233`).
+    @discardableResult
+    public mutating func acquireOneShotScanner(reqId: Int32) -> Bool {
+        if activeOneShotScannerReqIds.contains(reqId) { return true }
+        guard hasFreeScannerSlot else { return false }
+        activeOneShotScannerReqIds.append(reqId)
+        return true
+    }
+
+    /// Releases a one-shot scanner slot previously reserved via `acquireOneShotScanner(reqId:)` (`A233`).
+    @discardableResult
+    public mutating func releaseOneShotScanner(reqId: Int32) -> Bool {
+        guard let idx = activeOneShotScannerReqIds.firstIndex(of: reqId) else { return false }
+        activeOneShotScannerReqIds.remove(at: idx)
+        return true
+    }
+
     public mutating func acquireScanner(
         subscription rawSubscription: IBScannerSubscription,
         allocateReqId: () -> Int32
@@ -1001,7 +1043,7 @@ public struct MarketDataBudget: Sendable {
         }
 
         var wireRequests: [IBRequest] = []
-        while activeScannerLines.count >= configuration.scannersLimit {
+        while activeScannerCount >= configuration.scannersLimit, !activeScannerLines.isEmpty {
             let evicted = activeScannerLines.removeFirst()
             wireRequests.append(.cancelScannerSubscription(IBCancelScannerSubscriptionRequest(reqId: evicted.reqId)))
         }
@@ -1134,7 +1176,7 @@ public struct MarketDataBudget: Sendable {
             depthLinesLimit: configuration.depthLinesLimit,
             tickByTickStreamsUsed: activeTickByTickLines.count,
             tickByTickStreamsLimit: configuration.tickByTickStreamsLimit,
-            scannersUsed: activeScannerLines.count,
+            scannersUsed: activeScannerCount,
             scannersLimit: configuration.scannersLimit,
             scannerRowsLimit: configuration.scannerRowsLimit,
             historyRequestsLast10Min: historyRequestsLast10Min,
@@ -1159,6 +1201,7 @@ public struct MarketDataBudget: Sendable {
         activeTickByTickLines.removeAll()
         activeLiveBarLines.removeAll()
         activeScannerLines.removeAll()
+        activeOneShotScannerReqIds.removeAll()
         dynamicError101Ceiling = nil
     }
 

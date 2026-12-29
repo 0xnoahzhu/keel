@@ -20,8 +20,6 @@ final class ImportStatementSheet: KeelFlippedView, KeelThemeable {
 
     /// The panel of macOS that asks for a file. A test answers in its place.
     var chooseFile: @MainActor (NSWindow?) async -> URL? = ImportStatementSheet.askForFile
-    /// The browser of the person. A test only looks at the address.
-    var openInBrowser: @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) }
 
     let store: KeelStore
     let body: ImportStatementView
@@ -41,7 +39,7 @@ final class ImportStatementSheet: KeelFlippedView, KeelThemeable {
         overlay.onCancel = { [weak self] in self?.close() }
         body.cancelButton.onAction = { [weak self] in self?.close() }
         body.portalButton.onAction = { [weak self] in
-            guard let self, let address = Self.clientPortal, self.openInBrowser(address) else { return }
+            guard let self, let address = Self.clientPortal, self.store.effects.urlOpener.open(address) else { return }
             self.body.hasOpenedPortal = true
             self.reload()
         }

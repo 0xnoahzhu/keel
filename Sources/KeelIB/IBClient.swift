@@ -815,7 +815,14 @@ public actor IBClient {
     private var contractDetailsWaiters: [Int32: ContractDetailsWaiter] = [:]
     private var historicalScheduleWaiters: [Int32: CheckedContinuation<IBHistoricalScheduleEvent, any Error>] = [:]
     private var symbolSearchWaiters: [Int32: CheckedContinuation<[IBWireContractDescription], any Error>] = [:]
+    private struct ScannerSlotWaiter {
+        let id: UUID
+        let priority: IBScannerPriority
+        let continuation: CheckedContinuation<Int32, any Error>
+    }
+
     private var scannerSnapshotWaiters: [Int32: CheckedContinuation<[IBScannerDataElement], any Error>] = [:]
+    private var scannerSlotWaiters: [ScannerSlotWaiter] = []
     private var orderPreviewWaiters: [Int32: OrderPreviewAccumulator] = [:]
     /// The loss of IB's servers behind the connection with this number, until they are back.
     private var upstreamLoss: (generation: UInt64, at: Date, code: Int)?
@@ -1911,7 +1918,12 @@ public actor IBClient {
             subscription: subscription,
             allocateReqId: { self.allocateRequestId() }
         )
-        try await carryOut(requests) { marketDataBudget.releaseScanner(key: entry.key) }
+        do {
+            try await carryOut(requests) { marketDataBudget.releaseScanner(key: entry.key) }
+        } catch {
+            grantWaitingScannerSlots()
+            throw error
+        }
         await emitBudgetSnapshot()
         return entry
     }
@@ -1922,6 +1934,7 @@ public actor IBClient {
         if state.isConnectedToGateway, !requests.isEmpty {
             try await sendSequence(requests)
         }
+        grantWaitingScannerSlots()
         await emitBudgetSnapshot()
     }
 
@@ -2343,43 +2356,122 @@ public actor IBClient {
     }
 
     /// Executes a one-shot market scanner query, returning `[]` cleanly when IB Gateway answers with error `165` (`"no items retrieved"`; `ANSWERS.md`).
-    public func runScannerSnapshot(_ subscription: IBScannerSubscription) async throws -> [IBScannerDataElement] {
+    /// Acquires a slot in `MarketDataBudget`'s scanner limit (`10`) while open and gives it back when it ends, fails, or is cancelled (`A233`).
+    public func runScannerSnapshot(
+        _ subscription: IBScannerSubscription,
+        priority: IBScannerPriority = .foreground
+    ) async throws -> [IBScannerDataElement] {
         var clamped = subscription
         let maxRows = configuration.budget.scannerRowsLimit
         let requestedRows = Int(clamped.numberOfRows ?? Int32(maxRows))
         clamped.numberOfRows = Int32(max(1, min(requestedRows, maxRows)))
 
-        let reqId = allocateRequestId()
+        let reqId = try await acquireOneShotScannerSlot(priority: priority)
         waits.insert(.request(reqId))
-        defer { endWait(.request(reqId)) }
-        let rows: [IBScannerDataElement] = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                scannerSnapshotWaiters[reqId] = continuation
-                limits.sending[reqId] = Task {
-                    defer { self.limits.sending[reqId] = nil }
-                    do {
-                        try await self.send(
-                            .reqScannerSubscription(
-                                IBScannerSubscriptionRequest(reqId: reqId, subscription: clamped)
+        do {
+            try Task.checkCancellation()
+            guard state.isConnectedToGateway else {
+                throw IBClientError.notConnected
+            }
+            let rows: [IBScannerDataElement] = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    scannerSnapshotWaiters[reqId] = continuation
+                    limits.sending[reqId] = Task {
+                        defer { self.limits.sending[reqId] = nil }
+                        do {
+                            try await self.send(
+                                .reqScannerSubscription(
+                                    IBScannerSubscriptionRequest(reqId: reqId, subscription: clamped)
+                                )
                             )
-                        )
-                        self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
-                            // IBKR keeps a scan that nobody ends, ten at most (`JN4-L1`).
-                            Task { await client.cancelScannerSnapshotWaiter(reqId: reqId, error: late) }
+                            self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
+                                // IBKR keeps a scan that nobody ends, ten at most (`JN4-L1`).
+                                Task { await client.cancelScannerSnapshotWaiter(reqId: reqId, error: late) }
+                            }
+                        } catch {
+                            self.failScannerSnapshotWaiter(reqId: reqId, error: error)
                         }
-                    } catch {
-                        self.failScannerSnapshotWaiter(reqId: reqId, error: error)
                     }
                 }
+            } onCancel: {
+                Task { await self.cancelScannerSnapshotWaiter(reqId: reqId) }
+            }
+
+            if state.isConnectedToGateway {
+                if Task.isCancelled {
+                    await Task { try? await self.send(.cancelScannerSubscription(IBCancelScannerSubscriptionRequest(reqId: reqId))) }.value
+                } else {
+                    try? await send(.cancelScannerSubscription(IBCancelScannerSubscriptionRequest(reqId: reqId)))
+                }
+            }
+            endWait(.request(reqId))
+            await releaseOneShotScannerSlot(reqId: reqId)
+            return rows
+        } catch {
+            endWait(.request(reqId))
+            await releaseOneShotScannerSlot(reqId: reqId)
+            throw error
+        }
+    }
+
+    private func acquireOneShotScannerSlot(priority: IBScannerPriority) async throws -> Int32 {
+        try Task.checkCancellation()
+        guard state.isConnectedToGateway else {
+            throw IBClientError.notConnected
+        }
+        if marketDataBudget.hasFreeScannerSlot, !scannerSlotWaiters.contains(where: { $0.priority < priority }) {
+            let reqId = allocateRequestId()
+            _ = marketDataBudget.acquireOneShotScanner(reqId: reqId)
+            await emitBudgetSnapshot()
+            return reqId
+        }
+        let waiterId = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                guard state.isConnectedToGateway else {
+                    continuation.resume(throwing: IBClientError.notConnected)
+                    return
+                }
+                scannerSlotWaiters.append(ScannerSlotWaiter(id: waiterId, priority: priority, continuation: continuation))
             }
         } onCancel: {
-            Task { await self.cancelScannerSnapshotWaiter(reqId: reqId) }
+            Task { await self.cancelScannerSlotWaiter(id: waiterId) }
         }
+    }
 
-        if state.isConnectedToGateway {
-            try? await send(.cancelScannerSubscription(IBCancelScannerSubscriptionRequest(reqId: reqId)))
+    private func cancelScannerSlotWaiter(id: UUID) {
+        guard let idx = scannerSlotWaiters.firstIndex(where: { $0.id == id }) else { return }
+        let waiter = scannerSlotWaiters.remove(at: idx)
+        waiter.continuation.resume(throwing: CancellationError())
+        grantWaitingScannerSlots()
+    }
+
+    private func grantWaitingScannerSlots() {
+        guard state.isConnectedToGateway else { return }
+        while marketDataBudget.hasFreeScannerSlot, !scannerSlotWaiters.isEmpty {
+            var bestIdx = 0
+            for idx in scannerSlotWaiters.indices.dropFirst() {
+                if scannerSlotWaiters[idx].priority < scannerSlotWaiters[bestIdx].priority {
+                    bestIdx = idx
+                }
+            }
+            let waiter = scannerSlotWaiters.remove(at: bestIdx)
+            let reqId = allocateRequestId()
+            _ = marketDataBudget.acquireOneShotScanner(reqId: reqId)
+            waiter.continuation.resume(returning: reqId)
         }
-        return rows
+    }
+
+    private func releaseOneShotScannerSlot(reqId: Int32) async {
+        let released = marketDataBudget.releaseOneShotScanner(reqId: reqId)
+        grantWaitingScannerSlots()
+        if released {
+            await emitBudgetSnapshot()
+        }
     }
 
     /// Executes a what-if order preview (`whatIf = true`), waiting up to `3 s` for the margin-bearing `openOrder` frame in IB's two-step
@@ -3567,6 +3659,12 @@ public actor IBClient {
         symbolSearchWaiters.removeAll()
         for (_, cont) in searches {
             cont.resume(throwing: error)
+        }
+
+        let scannerSlots = scannerSlotWaiters
+        scannerSlotWaiters.removeAll()
+        for waiter in scannerSlots {
+            waiter.continuation.resume(throwing: error)
         }
 
         let scanners = scannerSnapshotWaiters

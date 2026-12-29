@@ -766,7 +766,7 @@ extension IBBroker {
             numberOfRows: Int32(clamping: min(limit, 50)), instrument: "STK", locationCode: "STK.US.MAJOR", scanCode: code
         )
         let found: [IBScannerDataElement]
-        do { found = try await client.runScannerSnapshot(subscription) } catch { throw Self.brokerError(error) }
+        do { found = try await client.runScannerSnapshot(subscription, priority: .foreground) } catch { throw Self.brokerError(error) }
         return found.sorted { $0.rank < $1.rank }.compactMap { element in
             guard let contract = try? book.resolve(element.contract), contract.kind != .option else { return nil }
             let quote = quoteLines.values.first { $0.contract.symbol == contract.symbol && $0.contract.kind != .option }?.published
