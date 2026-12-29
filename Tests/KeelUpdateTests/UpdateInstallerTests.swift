@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import KeelDomain
 import Synchronization
@@ -178,5 +179,58 @@ struct UpdateInstallerTests {
         await #expect(throws: ReleaseInstallError.refused(.notVerified, why: "no team")) { try await installer.handOver(try it.release()) }
         #expect(transport.calls.withLock { $0 } == 0)
         #expect(await (try it.installer(transport)).canInstall())
+    }
+
+    @Test("A229: an unwritable app in a writable folder, or an app on a read-only disk image, is refused before download")
+    func unwritableAppAndReadOnlyDiskImageRefused() async throws {
+        // 1. Writable parent folder, non-writable Keel.app (models another user's 0755 app inside group-writable /Applications).
+        let it = try Try()
+        let transport = HandedOver(it.archive)
+        let appPath = it.places.app.path(percentEncoded: false)
+        #expect(chmod(appPath, 0o555) == 0)
+        defer { chmod(appPath, 0o755) }
+        guard case .refused(.notAllowed, _) = await it.verdict(try it.installer(transport), try it.release()) else {
+            return #expect(Bool(false))
+        }
+        #expect(transport.calls.withLock { $0 } == 0)
+        chmod(appPath, 0o755)
+
+        // 2. Read-only UDZO disk image (models running directly from Keel-0.0.1.dmg or a read-only App Translocation mount).
+        var rootStat = stat(), tmpStat = stat()
+        let bootTemp = (stat("/", &rootStat) == 0 && stat(it.test.url.path(percentEncoded: false), &tmpStat) == 0 && rootStat.st_dev == tmpStat.st_dev)
+            ? it.test.url
+            : URL(filePath: "/tmp/keel-a229-dmg-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        let createdBootTemp = bootTemp != it.test.url
+        if createdBootTemp { try FileManager.default.createDirectory(at: bootTemp, withIntermediateDirectories: true) }
+        defer { if createdBootTemp { try? FileManager.default.removeItem(at: bootTemp) } }
+
+        let stage = bootTemp.appending(path: "dmg-stage", directoryHint: .isDirectory)
+        let mount = bootTemp.appending(path: "dmg-mount", directoryHint: .isDirectory)
+        let dmg = bootTemp.appending(path: "Keel.dmg")
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
+        _ = try InventedApp(version: "0.0.1").write(into: stage)
+        try InventedApp.run("/usr/bin/hdiutil", ["create", "-srcfolder", stage.path(percentEncoded: false), "-volname", "KeelReadOnly",
+                                                 "-fs", "HFS+", "-format", "UDZO", "-ov", dmg.path(percentEncoded: false)])
+        try InventedApp.run("/usr/bin/hdiutil", ["attach", dmg.path(percentEncoded: false), "-readonly", "-nobrowse", "-noautoopen",
+                                                 "-mountpoint", mount.path(percentEncoded: false)])
+        defer {
+            _ = try? InventedApp.run("/usr/bin/hdiutil", ["detach", mount.path(percentEncoded: false), "-force"])
+        }
+        let mountedApp = mount.appending(path: "Keel.app", directoryHint: .isDirectory)
+        let dmgTransport = HandedOver(it.archive)
+        let dmgInstaller = UpdateInstaller(
+            app: mountedApp, version: try version("0.0.1"), downloads: it.downloads,
+            transport: dmgTransport, prover: AppProver(code: InventedProof()), log: KeelLog(sink: it.log)
+        )
+        #expect(await dmgInstaller.canInstall())
+        do {
+            try await dmgInstaller.prepare(try it.release()) { _ in }
+            Issue.record("Expected read-only disk image to be refused")
+        } catch let error as ReleaseInstallError {
+            #expect(error == .refused(.notAllowed, why: "the place of Keel: not allowed (\(EROFS))"))
+        }
+        #expect(dmgTransport.calls.withLock { $0 } == 0)
+        #expect(!FileManager.default.fileExists(atPath: it.downloads.path(percentEncoded: false)))
     }
 }

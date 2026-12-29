@@ -1,4 +1,5 @@
 import CoreFoundation
+import Darwin
 import Foundation
 import KeelDomain
 import Testing
@@ -102,5 +103,24 @@ struct AppProverTests {
         #expect(text.contains("anchor apple generic") && text.contains("1.2.840.113635.100.6.2.6") && text.contains("1.2.840.113635.100.6.1.13"))
         #expect(refusal { _ = try CodeProof.requirement(identifier: AppProver.identifier, team: "A\" or true") } == "a team that cannot be")
         #expect(refusal { _ = try CodeProof.requirement(identifier: "x\" or anchor apple", team: "ABCDE12345") } == "an identifier that cannot be")
+    }
+
+    @Test("A229: real strict signature check accepts com.apple.quarantine and com.apple.provenance on a signed app")
+    func quarantineAndProvenanceAccepted() throws {
+        let test = try TestFolder()
+        let app = try InventedApp(version: "0.0.1").write(into: test.url)
+        let quarantine = "0081;69500000;Safari;11111111-2222-3333-4444-555555555555"
+        let provenance: [UInt8] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        let targets = [
+            app,
+            app.appending(path: "Contents/Info.plist"),
+            app.appending(path: "Contents/MacOS/KeelApp")
+        ]
+        for target in targets {
+            let path = target.path(percentEncoded: false)
+            #expect(quarantine.withCString { setxattr(path, "com.apple.quarantine", $0, strlen($0), 0, 0) } == 0)
+            #expect(setxattr(path, "com.apple.provenance", provenance, provenance.count, 0, 0) == 0)
+        }
+        #expect(refusal { try CodeProof.checkWhole(app, requirement: "identifier \"\(AppProver.identifier)\"") } == nil)
     }
 }

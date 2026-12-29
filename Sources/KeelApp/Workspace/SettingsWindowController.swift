@@ -85,6 +85,7 @@ public final class SettingsWindowController: NSWindowController {
             let highlight: SettingsRowHighlight?
             // A192
             let releaseUpdateState: ReleaseUpdateState
+            let releaseWillCloseOnUpdate: Bool
             let releaseCheckDay: TradeDate
             let unsentOrderDraftCount: Int
         }
@@ -124,6 +125,7 @@ public final class SettingsWindowController: NSWindowController {
                 firstConnection: s.firstConnection,
                 highlight: s.settingsHighlightRequest,
                 releaseUpdateState: s.releaseUpdate.state,
+                releaseWillCloseOnUpdate: s.releaseUpdate.willCloseOnUpdate,
                 releaseCheckDay: s.localizer.clock.wallTime(of: s.clock.now).date,
                 unsentOrderDraftCount: s.unsentOrderDraftCount
             )

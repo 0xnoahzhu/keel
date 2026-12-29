@@ -4740,6 +4740,7 @@ public final class KeelStore {
     /// Keel closed to put a new version in place (`A193`): it opens where the person was, whatever page the settings name for a start.
     private func returnAfterUpdate() {
         guard let place = releaseUpdate.takePlaceToReturnTo() else { return }
+        firstConnectionDesk.place = nil
         navigation.page = WorkspacePageId(rawValue: place.page) ?? navigation.page
         navigation.tradeSubView = TradeSubView(rawValue: place.tradeSubView) ?? navigation.tradeSubView
         guard let symbol = try? Contract.normalizeUSSymbol(place.symbol), symbol != navigation.activeSymbol else { return }

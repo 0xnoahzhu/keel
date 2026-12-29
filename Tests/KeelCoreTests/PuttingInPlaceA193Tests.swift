@@ -320,4 +320,83 @@ struct PuttingInPlaceA193Tests {
             #expect(page(store).statusText == "0.0.2 could not be verified")
         }
     }
+
+    @Test("A229: with an empty first start, returning to the first watchlist symbol survives held positions arriving on connect")
+    func afterwardsFirstWatchlistSymbolSurvivesPositions() async throws {
+        let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a229-place")
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            let clock = TestClock(), broker = SimulatedBroker(clock: clock)
+            let (store, _) = try await KeelStore.makeIsolated(
+                broker: broker, simulationControl: broker, clock: clock, rootDirectory: root, firstStart: .empty,
+                releaseTransport: Answers([try Self.answer("0.0.2")]), releaseInstaller: ScriptedInstaller()
+            )
+            await store.open()
+            await store.connect()
+            _ = try await store.watchlistStore.createList(name: "Mine", symbols: ["MSFT", "AAPL"])
+            await store.selectSymbol("MSFT", page: .trade, tradeSubView: .chart)
+            let quits = Quits()
+            store.releaseUpdate.quitKeel = { quits.count += 1 }
+            store.openSettings(pane: .about)
+            await store.releaseUpdate.checkNow(isManual: true)
+            _ = await Self.until { store.releaseUpdate.willCloseOnUpdate }
+            store.releaseUpdate.pressPrimaryAction()
+            #expect(await Self.until { quits.count == 1 })
+            await store.shutdown()
+        }
+        // Relaunch as 0.0.2 with firstStart: .empty (as real interactive Keel does with IB Gateway):
+        // pre-connection chooseFirstSymbol() picks "MSFT" from the saved watchlist, then connect() brings NVDA as the first position.
+        let clock = TestClock(), broker = SimulatedBroker(clock: clock)
+        let (store, _) = try await KeelStore.makeIsolated(
+            broker: broker, simulationControl: broker, clock: clock, rootDirectory: root, firstStart: .empty,
+            releaseTransport: Answers([try Self.answer("0.0.2")]), releaseInstaller: ScriptedInstaller(), currentAppVersion: "0.0.2"
+        )
+        await store.open()
+        #expect(store.navigation.page == .trade && store.navigation.activeSymbol == "MSFT")
+        await store.connect()
+        #expect(store.livePositions.first?.contract.symbol == "NVDA")
+        #expect(store.navigation.page == .trade && store.navigation.activeSymbol == "MSFT" && store.selection == .symbol("MSFT"))
+        await store.shutdown()
+    }
+
+    @Test("A229: with a PIN set, 0.0.2 launches locked, records arrival, and unlocks at the same page and symbol")
+    func afterwardsWithPINLaunchesLockedAndUnlocksToSamePlace() async throws {
+        let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a229-pin")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sharedEffects = SystemEffects.silent()
+        do {
+            let clock = TestClock(), broker = SimulatedBroker(clock: clock)
+            let (store, _) = try await KeelStore.makeIsolated(
+                broker: broker, simulationControl: broker, clock: clock, rootDirectory: root,
+                initialPIN: "123456", lockOnLaunch: false, effects: sharedEffects, firstStart: DemoContent.sampleDay,
+                releaseTransport: Answers([try Self.answer("0.0.2")]), releaseInstaller: ScriptedInstaller()
+            )
+            try await store.start()
+            await store.selectSymbol("MSFT", page: .trade, tradeSubView: .optionChain)
+            let quits = Quits()
+            store.releaseUpdate.quitKeel = { quits.count += 1 }
+            store.openSettings(pane: .about)
+            await store.releaseUpdate.checkNow(isManual: true)
+            _ = await Self.until { store.releaseUpdate.willCloseOnUpdate }
+            store.releaseUpdate.pressPrimaryAction()
+            #expect(await Self.until { quits.count == 1 })
+            await store.shutdown()
+        }
+        let clock = TestClock(), broker = SimulatedBroker(clock: clock)
+        let (store, _) = try await KeelStore.makeIsolated(
+            broker: broker, simulationControl: broker, clock: clock, rootDirectory: root,
+            initialPIN: nil, lockOnLaunch: false, effects: sharedEffects, firstStart: DemoContent.sampleDay,
+            releaseTransport: Answers([try Self.answer("0.0.2")]), releaseInstaller: ScriptedInstaller(), currentAppVersion: "0.0.2"
+        )
+        await store.open()
+        #expect(store.isLocked)
+        let (old, new) = (try #require(AppVersion(parsing: "0.0.1")), try #require(AppVersion(parsing: "0.0.2")))
+        store.releaseUpdate.arrived(ReleaseArrival(from: old, to: new, failure: nil, refusal: nil))
+        await store.connect()
+        #expect(store.isLocked)
+        _ = await store.enterLockPINText("123456")
+        #expect(!store.isLocked)
+        #expect(store.navigation.page == .trade && store.navigation.activeSymbol == "MSFT" && store.navigation.tradeSubView == .optionChain)
+        await store.shutdown()
+    }
 }

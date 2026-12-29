@@ -22,13 +22,13 @@ The workflow tries the certificate and the key of the notarization before it bui
 
 ## Every time
 
-1. **The number and changelog.** From 0.0.2 on, update `CFBundleShortVersionString` in `Sources/KeelApp/Resources/Info.plist`, `BundlePackagingCheckTests` and `AboutAndUpdateA192Tests`. Add a section `## 0.0.2 - YYYY-MM-DD` at the top of [`CHANGELOG.md`](../CHANGELOG.md), in English. The build number is the number of commits; the workflow counts it.
+1. **The number and changelog.** From 0.0.2 on, update `CFBundleShortVersionString` in `Sources/KeelApp/Resources/Info.plist` and the matching assertion in `Tests/KeelCoreTests/BundlePackagingCheckTests.swift` (leave `CFBundleVersion` at `1` in `Info.plist`; the workflow sets the build number to the commit count, and tests using `AppVersion.initial` — `AboutAndUpdateA192Tests`, `AboutPageA192Tests`, `WorkspaceAndLockTests` — keep `0.0.1`). Add a section `## 0.0.2 - YYYY-MM-DD` at the top of [`CHANGELOG.md`](../CHANGELOG.md), in English, listing only new features since the previous version.
 2. **The checks.** `zsh docs/dev/check.sh` passes, and the finished app was used by hand (`docs/dev/hand/README.md`). Nothing private is in the commits: the repository is public.
-3. **The release commit.** Every version is released from a commit of its own with subject `chore(release): 0.0.2`. It holds only `CHANGELOG.md` and, from 0.0.2 on, `Info.plist` and the tests that name the number. Run the check script, then run the `git commit` command it prints:
+3. **The release commit.** Every version is released from a commit of its own with subject `chore(release): 0.0.2`. It holds only `CHANGELOG.md` and, from 0.0.2 on, `Info.plist` and `BundlePackagingCheckTests.swift`. Run the check script, then run the `git commit` command it prints:
 
    ```
    python3 -I scripts/release-commit.py 0.0.2
-   git commit -m "chore(release): 0.0.2" -- CHANGELOG.md Sources/KeelApp/Resources/Info.plist Tests/KeelCoreTests/BundlePackagingCheckTests.swift Tests/KeelCoreTests/AboutAndUpdateA192Tests.swift
+   git commit -m "chore(release): 0.0.2" -- CHANGELOG.md Sources/KeelApp/Resources/Info.plist Tests/KeelCoreTests/BundlePackagingCheckTests.swift
    ```
 
    With `publish=true`, the workflow stops before building if the commit does not have this subject or `CHANGELOG.md` at that commit has no section for the version. A trial run only warns, so it can run on any commit of `main`.
@@ -59,7 +59,7 @@ The workflow tries the certificate and the key of the notarization before it bui
 7. **What the workflow packs and tries before upload:**
    - [`scripts/package-release.sh`](../scripts/package-release.sh) signs `KeelPlacer` first and then `Keel.app`, notarizes and staples `Keel.app`, and packs `Keel-<version>.zip` for Keel's own updater.
    - [`scripts/package-dmg.sh`](../scripts/package-dmg.sh) takes the already stapled `Keel.app` without changing it, stages `Keel.app`, a symlink `Applications` to `/Applications`, Keel's volume icon (`.VolumeIcon.icns`), and a Finder `.DS_Store` written by [`scripts/make-ds-store.py`](../scripts/make-ds-store.py) (large icons side by side, no toolbar or sidebar, system light/dark background), compresses it to a read-only `UDZO` image (`Keel-<version>.dmg`), signs, notarizes, staples and Gatekeeper-checks it, and mounts it read-only with `-nobrowse` to verify its contents, code seal, and byte-for-byte identity.
-   - **Real-signature update trial:** the workflow copies the signed app, bumps its version (`0.0.1` to `0.0.2`) and build number, signs it the same way (helper first), and packs a temporary zip that is never sent to Apple or GitHub. It then builds only `KeelUpdateTests` and runs `SignedUpdateA222Tests` against both zips using real `CodeProof`, `AppProver`, `PackageArchive`, `UpdateInstaller`, `UpdateHelper`, and the real signed `KeelPlacer` (standing in only for download and app launch so Keel is never started). Any failure stops the run before upload or publish.
+   - **Real-signature update trial:** the workflow copies the signed app, bumps its patch version (e.g. `0.0.2` to `0.0.3`) and build number, signs it the same way (helper first), and packs a temporary zip that is never sent to Apple or GitHub. It then builds only `KeelUpdateTests` and runs `SignedUpdateA222Tests` against both zips using real `CodeProof`, `AppProver`, `PackageArchive`, `UpdateInstaller`, `UpdateHelper`, and the real signed `KeelPlacer` (standing in only for download and app launch so Keel is never started). Any failure stops the run before upload or publish.
 8. **Publish.**
 
    ```

@@ -129,4 +129,32 @@ struct UsingAnUpdateA193Tests {
             await store.shutdown()
         }
     }
+
+    @Test("A229: lost-orders warning appears live on Settings › About when canInstall finishes after opening")
+    func lostOrdersWarningAppearsWhenCanInstallFinishes() async throws {
+        try await AppUser.opensKeel { user in
+            let desk = user.store.releaseUpdate
+            desk.installer = SlowInstaller()
+            desk.willCloseOnUpdate = false
+            _ = user.store.openOrderTicket(symbol: "NVDA", side: .buy, menuOrderType: .limit, quantity: 7)
+            var changed = try #require(user.store.activeOrderDraft)
+            changed.quantity = 8
+            user.store.updateOrderDraft(changed)
+            #expect(user.store.unsentOrderDraftCount == 1)
+            desk.setStateForPreview(.available(try Self.release()))
+
+            try await user.chooses("Keel", "About Keel")
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            await user.settle()
+            let about = try #require(user.controller.settingsWindowController.aboutView)
+            #expect(about.model.lostOrdersWarning == nil)
+
+            // Simulate background CodeProof check finishing while Settings › About is already open.
+            desk.willCloseOnUpdate = true
+            user.store.bumpVersion()
+            await user.settle()
+            #expect(about.model.lostOrdersWarning == "The order you were writing will be lost")
+            #expect(user.drawnTexts(in: about).contains { $0.text.contains("The order you were writing will be lost") })
+        }
+    }
 }
