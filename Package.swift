@@ -277,7 +277,7 @@ let package = Package(
         ),
         .testTarget(
             name: "KeelUpdateTests",
-            dependencies: ["KeelDomain", "KeelUpdate", "KeelUpdateRehearsalKit", "KeelPlacerRehearsal", "KeelPlacer", "KeelTestSupport"],
+            dependencies: ["KeelDomain", "KeelUpdate", "KeelUpdateRehearsalKit", "KeelPlacerRehearsal", "KeelPlacer", "KeelTestStart"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

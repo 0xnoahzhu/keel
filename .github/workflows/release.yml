@@ -1,4 +1,5 @@
-# Makes a release of Keel: builds main, signs it, has Apple notarize it, and puts it into the draft of this version on GitHub.
+# Makes a release of Keel: builds main, signs it, has Apple notarize both the app zip and the disk image,
+# tries an update with the real signature, and puts both files into the draft of this version on GitHub.
 # Only the very last step makes anything public, so a run that fails is repaired and started again with the same version.
 #
 # It is started by hand. Without "publish" it is a trial of everything but the last step.
@@ -114,11 +115,83 @@ jobs:
         run: |
           zsh scripts/package-release.sh --app "$RUNNER_TEMP/app/Keel.app" --version "$VERSION" --identity "$IDENTITY" --output "$RUNNER_TEMP/out" \
             --notary-key "$RUNNER_TEMP/notary.p8" --notary-key-id "$NOTARY_KEY_ID" --notary-issuer "$NOTARY_ISSUER_ID"
+          zsh scripts/package-dmg.sh --app "$RUNNER_TEMP/app/Keel.app" --version "$VERSION" --identity "$IDENTITY" --output "$RUNNER_TEMP/out" \
+            --notary-key "$RUNNER_TEMP/notary.p8" --notary-key-id "$NOTARY_KEY_ID" --notary-issuer "$NOTARY_ISSUER_ID"
 
-      - name: Put the file into the draft
+      - name: Try the update with the real signature
+        run: |
+          IFS=. read -r major minor patch <<< "$VERSION"
+          next_version="$major.$minor.$((patch + 1))"
+          trial="$RUNNER_TEMP/trial"
+          next_app="$trial/next/Keel.app"
+          next_zip="$trial/Keel-$next_version.zip"
+          mkdir -p "$trial/next"
+          /usr/bin/ditto --norsrc --noextattr --noqtn --noacl "$RUNNER_TEMP/app/Keel.app" "$next_app"
+          rm -f "$next_app/Contents/CodeResources"
+          next_plist="$next_app/Contents/Info.plist"
+          /usr/bin/plutil -replace CFBundleShortVersionString -string "$next_version" "$next_plist"
+          current_build="$(/usr/bin/plutil -extract CFBundleVersion raw "$next_plist")"
+          /usr/bin/plutil -replace CFBundleVersion -string "$((current_build + 1))" "$next_plist"
+          source scripts/release-common.sh
+          sign_keel_app "$next_app" "$IDENTITY"
+          verify_keel_requirement "$next_app"
+          pack_keel_zip "$next_app" "$next_zip"
+
+          swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --target KeelUpdateTests
+          bin_dir="$(swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --show-bin-path)"
+          swift_bin="$(xcrun --find swift-build)"
+          helper="$(dirname "$(dirname "$swift_bin")")/libexec/swift/pm/swiftpm-testing-helper"
+          platform="$(xcrun --sdk macosx --show-sdk-platform-path)/Developer"
+          bundle="$bin_dir/KeelUpdateTests.xctest/Contents/MacOS/KeelUpdateTests"
+          xml="$trial/signed-update-swift-testing.xml"
+          DYLD_FRAMEWORK_PATH="$platform/Library/Frameworks:$platform/Library/PrivateFrameworks" \
+          DYLD_LIBRARY_PATH="$bin_dir:$platform/usr/lib" \
+          SWIFT_TESTING_XCTEST_INTEROP_MODE=complete \
+          KEEL_SIGNED_OLD_ZIP="$RUNNER_TEMP/out/Keel-$VERSION.zip" \
+          KEEL_SIGNED_NEW_ZIP="$next_zip" \
+          "$helper" --test-bundle-path "$bundle" --filter 'KeelUpdateTests\.SignedUpdateA222Tests/' --xunit-output "$xml" "$bundle" --testing-library swift-testing
+          python3 - "$xml" <<'PY'
+          import os, sys, xml.etree.ElementTree as ET
+          path = sys.argv[1]
+          if not os.path.exists(path):
+              alt = path[:-4] + "-swift-testing.xml"
+              if os.path.exists(alt):
+                  path = alt
+          root = ET.parse(path).getroot()
+          cases = list(root.iter("testcase"))
+          skipped = [c.get("name") for c in cases if c.find("skipped") is not None]
+          failed = [c.get("name") for c in cases if c.find("failure") is not None or c.find("error") is not None]
+          if not cases or skipped or failed:
+              sys.exit(f"Signed update suite check failed: total={len(cases)}, skipped={skipped}, failed={failed}")
+          print(f"Signed update suite passed: {len(cases)} tests ran, 0 skipped, 0 failed")
+          PY
+
+      # A picture of the window that opens, kept beside a trial run. It can fail without harm.
+      - name: Look at the disk image as a person sees it
+        if: ${{ !inputs.publish }}
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/look"
+          volume="$(hdiutil attach "$RUNNER_TEMP/out/Keel-$VERSION.dmg" -readonly -plist | plutil -extract system-entities json -o - - |
+            python3 -c 'import json, sys; print(next(e["mount-point"] for e in json.load(sys.stdin) if e.get("mount-point")))')"
+          open "$volume"
+          sleep 10
+          screencapture -x "$RUNNER_TEMP/look/disk-image.png"
+          hdiutil detach "$volume" -force
+
+      - name: Keep the picture
+        if: ${{ !inputs.publish }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: disk-image
+          path: ${{ runner.temp }}/look/disk-image.png
+          retention-days: 3
+
+      - name: Put the files into the draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/github-release.py upload "$VERSION" "$RUNNER_TEMP/out/Keel-$VERSION.zip"
+        run: python3 scripts/github-release.py upload "$VERSION" "$RUNNER_TEMP/out/Keel-$VERSION.zip" "$RUNNER_TEMP/out/Keel-$VERSION.dmg"
 
       - name: Make it public
         if: inputs.publish
@@ -130,4 +203,5 @@ jobs:
         if: always()
         run: |
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2> /dev/null || true
+          rm -rf "$RUNNER_TEMP/trial"
           rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/notary.p8"

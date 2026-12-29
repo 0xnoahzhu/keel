@@ -138,7 +138,7 @@ struct UpdateFailure: Codable {
 extension UpdatePlaces {
     /// Called by a Keel that was opened with `--after-update`, once its window is there. The new version says that it stands, and the helper
     /// removes the old one; the old version, opened again, reads why, and removes what is left.
-    package func arrive(as version: AppVersion) -> ReleaseArrival? {
+    package func arrive(as version: AppVersion, process: pid_t = getpid()) -> ReleaseArrival? {
         func read<Value: Decodable>(_ file: URL, _: Value.Type) -> Value? {
             (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
         }
@@ -148,7 +148,7 @@ extension UpdatePlaces {
             if version == order.from { try? removeFolder() }
             return ReleaseArrival(from: order.from, to: order.to, failure: failure.why, refusal: failure.kind)
         }
-        guard version == order.to, let words = try? JSONEncoder().encode(UpdateStanding(process: getpid(), version: version)),
+        guard version == order.to, let words = try? JSONEncoder().encode(UpdateStanding(process: process, version: version)),
               (try? words.write(to: standingFile, options: .atomic)) != nil else { return nil }
         return ReleaseArrival(from: order.from, to: order.to, failure: nil, refusal: nil)
     }

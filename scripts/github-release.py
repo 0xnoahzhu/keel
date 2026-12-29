@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The part of a release that talks to GitHub, through `gh` (`.github/workflows/release.yml`).
 
-    github-release.py check <version> [--publish]   may this version be made now, and is its draft ready
-    github-release.py upload <version> <zip>        puts the file into the draft and compares GitHub's digest with the file
-    github-release.py publish <version> <commit>    the last step: makes the tag on this commit and the release public
+    github-release.py check <version> [--publish]           may this version be made now, and is its draft ready
+    github-release.py upload <version> <file> [<file> ...]  puts both release files into the draft and compares GitHub's digest with each
+    github-release.py publish <version> <commit>            the last step: makes the tag on this commit and the release public
 
 A release is a draft until the last step, so a run that fails leaves nothing public and the same version can be made again.
 `upload` and `publish` change only a draft: what is out is never touched.
@@ -26,6 +26,14 @@ MOST_ITEMS, LONGEST_ITEM = 5, 80
 
 def stop(why: str) -> None:
     sys.exit(f"::error::{why}" if os.environ.get("GITHUB_ACTIONS") else why)
+
+
+def warn(why: str) -> None:
+    print(f"::warning::{why}" if os.environ.get("GITHUB_ACTIONS") else f"Warning: {why}")
+
+
+def expected_assets(version: str) -> set:
+    return {f"Keel-{version}.zip", f"Keel-{version}.dmg"}
 
 
 def gh(*arguments: str) -> str:
@@ -78,7 +86,10 @@ def check(version: str, publish: bool) -> None:
     found = releases()
     out = [r["tag_name"].lstrip("v") for r in found if not r["draft"]]
     if version in out:
-        stop(f"{version} is out already: a version that people have is never replaced")
+        if publish:
+            stop(f"{version} is out already: a version that people have is never replaced")
+        warn(f"{version} is out already: trial run only, cannot be published")
+        return
     newest = max((v for v in out if VERSION.fullmatch(v)), key=numbers, default=None)
     if newest and numbers(version) < numbers(newest):
         stop(f"{version} is older than {newest}, which is out")
@@ -92,29 +103,49 @@ def check(version: str, publish: bool) -> None:
     print(f"{version} can be made" + (f"; before it is published: {problem}" if problem else "; its draft and its text are ready"))
 
 
-def upload(version: str, file: str) -> None:
-    name = os.path.basename(file)
-    if name != f"Keel-{version}.zip":
-        stop(f"{name} is not Keel-{version}.zip")
-    if not draft_of(version, releases()):
-        print(f"There is no draft of v{version}: the file is not kept, this was a trial")
+def sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as data:
+        for chunk in iter(lambda: data.read(1 << 20), b""):
+            digest.update(chunk)
+    return "sha256:" + digest.hexdigest()
+
+
+def upload(version: str, files: list) -> None:
+    expected = expected_assets(version)
+    names = [os.path.basename(path) for path in files]
+    if len(names) != len(expected) or set(names) != expected:
+        stop(f"Expected exactly {', '.join(sorted(expected))}; got {', '.join(names) or 'nothing'}")
+    for path in files:
+        if not os.path.isfile(path):
+            stop(f"File does not exist: {path}")
+    found = releases()
+    if any(not r["draft"] and r["tag_name"] == f"v{version}" for r in found):
+        print(f"{version} is out already: the files are not kept, this was a trial")
         return
-    gh("release", "upload", f"v{version}", file, "--clobber", "--repo", REPOSITORY)
-    with open(file, "rb") as data:
-        own = "sha256:" + hashlib.sha256(data.read()).hexdigest()
-    # Keel installs nothing without the digest that GitHub names.
+    if not draft_of(version, found):
+        print(f"There is no draft of v{version}: the files are not kept, this was a trial")
+        return
+    gh("release", "upload", f"v{version}", *files, "--clobber", "--repo", REPOSITORY)
+    local = {os.path.basename(path): (sha256_file(path), os.path.getsize(path)) for path in files}
+    # Keel installs nothing without the digest that GitHub names; check both files.
     for _ in range(10):
         assets = draft_of(version, releases()).get("assets", [])
-        others = [a["name"] for a in assets if a["name"] != name]
+        others = [a["name"] for a in assets if a["name"] not in expected]
         if others:
             stop(f"The draft holds other files too: {', '.join(others)}")
-        if assets and assets[0]["state"] == "uploaded" and assets[0].get("digest"):
-            if assets[0]["digest"] != own or assets[0]["size"] != os.path.getsize(file):
-                stop(f"GitHub has another file than the one that was sent: {assets[0]['digest']} instead of {own}")
-            print(f"{name} is in the draft, {own}")
+        by_name = {a["name"]: a for a in assets}
+        if set(by_name) == expected and all(a.get("state") == "uploaded" and a.get("digest") for a in by_name.values()):
+            for name in sorted(expected):
+                asset = by_name[name]
+                own_digest, own_size = local[name]
+                if asset["digest"] != own_digest or asset["size"] != own_size:
+                    stop(f"GitHub has another {name} than the one that was sent: {asset['digest']} instead of {own_digest}")
+            for name in sorted(expected):
+                print(f"{name} is in the draft, {local[name][0]}")
             return
         time.sleep(3)
-    stop("GitHub names no digest for the file")
+    stop("GitHub names no digest for all files")
 
 
 def publish(version: str, commit: str) -> None:
@@ -122,8 +153,12 @@ def publish(version: str, commit: str) -> None:
         stop("The commit is not named in full")
     check(version, publish=True)
     draft = draft_of(version, releases())
-    if [a["name"] for a in draft["assets"]] != [f"Keel-{version}.zip"]:
-        stop("The draft does not hold exactly the file of this version")
+    assets = draft.get("assets", [])
+    expected = sorted(expected_assets(version))
+    if sorted(a["name"] for a in assets) != expected:
+        stop(f"The draft does not hold exactly {', '.join(expected)}")
+    if any(a.get("state") != "uploaded" or not a.get("digest") for a in assets):
+        stop("Not every file in the draft is uploaded with a digest")
     gh("api", "--method", "PATCH", f"repos/{REPOSITORY}/releases/{draft['id']}", "-F", "draft=false", "-F", "prerelease=false",
        "-f", "make_latest=true", "-f", f"tag_name=v{version}", "-f", f"target_commitish={commit}")
     # What Keel will ask.
@@ -139,8 +174,8 @@ def publish(version: str, commit: str) -> None:
 def main(arguments: list) -> None:
     if len(arguments) >= 2 and arguments[0] == "check" and arguments[2:] in ([], ["--publish"]):
         check(arguments[1], publish=len(arguments) == 3)
-    elif len(arguments) == 3 and arguments[0] == "upload":
-        upload(arguments[1], arguments[2])
+    elif len(arguments) >= 3 and arguments[0] == "upload":
+        upload(arguments[1], arguments[2:])
     elif len(arguments) == 3 and arguments[0] == "publish":
         publish(arguments[1], arguments[2])
     else:

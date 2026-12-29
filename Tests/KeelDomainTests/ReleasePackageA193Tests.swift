@@ -28,6 +28,23 @@ struct ReleasePackageA193Tests {
         #expect(info.formattedSize == "18.4 MB")
     }
 
+    @Test("A release with both dmg and zip updates through the zip in either asset order, and shows the zip size")
+    func dmgAndZipInBothOrders() throws {
+        let dmg = asset("Keel-0.0.2.dmg", size: 24_500_000, digest: "sha256:" + String(repeating: "0b", count: 32))
+        let zip = asset("Keel-0.0.2.zip", size: 18_400_000, digest: "sha256:\(Self.digest)")
+
+        for pair in [[dmg, zip], [zip, dmg]] {
+            let info = try release(pair[0], pair[1])
+            let package = try #require(info.package)
+            #expect(package.name == "Keel-0.0.2.zip")
+            #expect(package.url.absoluteString == "https://github.com/0xnoahzhu/keel/releases/download/v0.0.2/Keel-0.0.2.zip")
+            #expect(package.size == 18_400_000)
+            #expect(package.sha256 == Self.digest)
+            #expect(info.sizeBytes == 18_400_000)
+            #expect(info.formattedSize == "18.4 MB")
+        }
+    }
+
     @Test("Of several archives only the one called after the version; two that nobody can tell apart are none")
     func several() throws {
         #expect(try release(asset("symbols.zip", size: 5), asset()).package?.size == 18_400_000)

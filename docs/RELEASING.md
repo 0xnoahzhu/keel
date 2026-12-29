@@ -1,8 +1,8 @@
 # Releasing a version of Keel
 
-How a version gets from `main` to the people who use it. Written on 2026-12-28 from what was really done for 0.0.1; the last section says what has not been tried yet.
+How a version gets from `main` to the people who use it. Written on 2026-12-28 from what was really done for 0.0.1 and updated for the disk image and the real-signature update trial; the last section says what has not been tried yet.
 
-The release is made by the workflow [`release.yml`](../.github/workflows/release.yml) on a Mac of GitHub. It is started by hand, builds `main`, signs it, has Apple notarize it, and puts one file, `Keel-<version>.zip`, into a draft release. Only its last step makes anything public.
+The release is made by the workflow [`release.yml`](../.github/workflows/release.yml) on a Mac of GitHub. It is started by hand, builds `main`, signs it, has Apple notarize and staple both `Keel.app` (packed as `Keel-<version>.zip` for updates inside Keel) and `Keel-<version>.dmg` (for first installation), tries the update with the real signature before anything is uploaded, and puts both files into a draft release. Only its last step makes anything public.
 
 In the commands below 0.0.2 stands for the new version.
 
@@ -43,12 +43,16 @@ The workflow tries the certificate and the key of the notarization before it bui
    ```
 
    The second command says whether the draft is ready. Directly after the first it can say that there is no draft: GitHub's list is a few seconds late, ask again.
-5. **A trial**, when the workflow, the packing or a secret has changed. It does everything but the last step. When the draft is there already, the file goes into it, and the next run replaces it.
+5. **A trial**, when the workflow, the packing or a secret has changed. It does everything but the last step, including building the disk image and running the real-signature update trial. Without `--publish`, `github-release.py check` lets a version that is already out pass with a warning so a trial run can run on the current version without touching the public release. A trial also keeps a picture of the opened disk image beside the run (`gh run download <id> -n disk-image`). When a draft for a new version exists, both files go into it and the next run replaces them.
 
    ```
    gh workflow run release.yml -f version=0.0.2
    ```
-6. **Publish.**
+6. **What the workflow packs and tries before upload:**
+   - [`scripts/package-release.sh`](../scripts/package-release.sh) signs `KeelPlacer` first and then `Keel.app`, notarizes and staples `Keel.app`, and packs `Keel-<version>.zip` for Keel's own updater.
+   - [`scripts/package-dmg.sh`](../scripts/package-dmg.sh) takes the already stapled `Keel.app` without changing it, stages `Keel.app`, a symlink `Applications` to `/Applications`, Keel's volume icon (`.VolumeIcon.icns`), and a Finder `.DS_Store` written by [`scripts/make-ds-store.py`](../scripts/make-ds-store.py) (large icons side by side, no toolbar or sidebar, system light/dark background), compresses it to a read-only `UDZO` image (`Keel-<version>.dmg`), signs, notarizes, staples and Gatekeeper-checks it, and mounts it read-only with `-nobrowse` to verify its contents, code seal, and byte-for-byte identity.
+   - **Real-signature update trial:** the workflow copies the signed app, bumps its version (`0.0.1` to `0.0.2`) and build number, signs it the same way (helper first), and packs a temporary zip that is never sent to Apple or GitHub. It then builds only `KeelUpdateTests` and runs `SignedUpdateA222Tests` against both zips using real `CodeProof`, `AppProver`, `PackageArchive`, `UpdateInstaller`, `UpdateHelper`, and the real signed `KeelPlacer` (standing in only for download and app launch so Keel is never started). Any failure stops the run before upload or publish.
+7. **Publish.**
 
    ```
    gh workflow run release.yml -f version=0.0.2 -f publish=true
@@ -56,29 +60,31 @@ The workflow tries the certificate and the key of the notarization before it bui
    gh run watch <id>
    ```
 
-   For 0.0.1 it took 27 minutes: 11 until GitHub gave a Mac and the first checks were done, 15 for the build, and one for signing, notarization and upload. It creates the tag on the commit that was built.
-7. **Look at what everybody sees**, without being signed in:
+   For 0.0.1 it took 27 minutes: 11 until GitHub gave a Mac and the first checks were done, 15 for the build, and one for signing, notarization and upload. Adding the disk image and `KeelUpdateTests` trial adds a few minutes before upload. It creates the tag on the commit that was built.
+8. **Look at what everybody sees**, without being signed in:
 
    ```
    curl -s https://api.github.com/repos/0xnoahzhu/keel/releases/latest
    ```
 
-   The tag is the new one, `draft` and `prerelease` are false, there is exactly one file, `Keel-0.0.2.zip`, and it has a `digest`: Keel installs nothing without it. In the log of the run stands `source=Notarized Developer ID`.
+   The tag is the new one, `draft` and `prerelease` are false, and there are exactly two files, `Keel-0.0.2.dmg` and `Keel-0.0.2.zip`, each with a `digest`: Keel updates from the `.zip` (ignoring the `.dmg` and showing the `.zip` size) and installs nothing without its digest. In the log of the run stand `source=Notarized Developer ID` for the app and `accepted` for the disk image.
 
 ## When a run fails
 
 The same number is repaired and released again; no number is skipped.
 
 - **"The job was not acquired by Runner"**, no step has begun: GitHub had no Mac free. Nothing is broken. `gh run rerun <id>`, a few minutes later if need be. On 2026-12-28 two attempts in a row ended like this and the third got one.
-- **A step failed:** nothing is public. Repair it, push, and start a new run (`rerun` would build the old commit). The draft stays; its file is replaced.
-- **"Make it public" failed:** look at the release first. The step also fails when the version is out and GitHub does not name it as the latest within half a minute. What is out is never replaced: the script refuses a version that is public.
+- **A step failed:** nothing is public. If the update trial fails, nothing is uploaded either. Repair it, push, and start a new run (`rerun` would build the old commit).
+- **"Make it public" failed:** look at the release first. The step also fails when the version is out and GitHub does not name it as the latest within half a minute. What is out is never replaced: `github-release.py check --publish` and `publish` refuse a version that is public.
 
 ## For the people who use it
 
-- **The first time:** download `Keel-0.0.1.zip` from the [release page](https://github.com/0xnoahzhu/keel/releases), open it, and drag Keel into the Applications folder.
-- **After that** Keel looks every four hours. The bell says once that there is a new version, and Settings › About updates.
+- **The first time:** download `Keel-<version>.dmg` from the [release page](https://github.com/0xnoahzhu/keel/releases), open it, and drag Keel into Applications.
+- **After that** Keel looks every four hours. The bell says once that there is a new version, and Settings › About updates using `Keel-<version>.zip`.
 
 ## Not tried yet
 
-- The update inside Keel from one signed version to the next. It needs a second release: try 0.0.1 to 0.0.2 first of all when 0.0.2 is out, and correct this page.
-- A run that fails after the file is in the draft.
+- Running the updated workflow on GitHub with the real Developer ID certificate and notarization key (`package-dmg.sh` notarization/stapling/`spctl`, `SignedUpdateA222Tests` passing with a real team, and uploading/publishing both assets).
+- The parts of an update that require starting a real signed `KeelApp` process: `CodeProof.proveRunning` on `KeelApp`, `KeelPlacer`'s parent-process match, and `WorkspaceOpener` launching the replaced app.
+- The full in-app update download over GitHub redirects from one published release to the next.
+- A run that fails after the files are in the draft.

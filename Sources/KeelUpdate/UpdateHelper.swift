@@ -61,12 +61,9 @@ package struct UpdateHelper: Sendable {
         let team: String
         let lock: FolderLock
         do {
-            guard try AppProver.version(of: places.app) == order.from else { throw UpdateRefusal("Keel is another version") }
-            team = try prover.team(of: places.app)
-            try prover.code.proveRunning(keel, identifier: AppProver.identifier, team: team)
-            lock = try places.lockFolder()
-            try prover.prove(places.waiting, is: order.to, after: order.from, team: team)
-            try JSONEncoder().encode(order).write(to: places.orderFile, options: .atomic)
+            (team, lock) = try prepareExchange(in: places, order: order) { team in
+                try prover.code.proveRunning(keel, identifier: AppProver.identifier, team: team)
+            }
         } catch {
             Words.say("refused \(Self.why(error))")
             return .refused
@@ -77,6 +74,24 @@ package struct UpdateHelper: Sendable {
         // Out of the group of Keel, which macOS may clear away behind it.
         _ = setsid()
 
+        return await completeExchange(in: places, order: order, team: team, lock: lock)
+    }
+
+    /// Proves the installed app and waiting update, locks the update folder, and records the order before Keel closes.
+    package func prepareExchange(
+        in places: UpdatePlaces, order: UpdateOrder, checkParent: (String) throws -> Void = { _ in }
+    ) throws -> (team: String, lock: FolderLock) {
+        guard try AppProver.version(of: places.app) == order.from else { throw UpdateRefusal("Keel is another version") }
+        let team = try prover.team(of: places.app)
+        try checkParent(team)
+        let lock = try places.lockFolder()
+        try prover.prove(places.waiting, is: order.to, after: order.from, team: team)
+        try JSONEncoder().encode(order).write(to: places.orderFile, options: .atomic)
+        return (team, lock)
+    }
+
+    /// Proves right before the exchange, swaps the two versions, proves at the final place, opens and waits for standing, or puts the old one back.
+    package func completeExchange(in places: UpdatePlaces, order: UpdateOrder, team: String, lock: FolderLock) async -> Outcome {
         do {
             // Nobody may have changed it while Keel was closing: it is proved again right before the exchange, and once more where it lies then.
             try prover.prove(places.waiting, is: order.to, after: order.from, team: team)
