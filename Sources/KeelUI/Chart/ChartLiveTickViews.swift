@@ -23,6 +23,7 @@ final class ChartLiveTickViews {
         let py: CGFloat
         let freeRects: [CGRect]
         let hitRects: [CGRect]
+        let intersectingTags: [ResolvedPlotLineOverlay]
         let hotSpot: ChartHotSpot?
         let pressed: ChartHotSpot?
         let theme: KeelTheme
@@ -35,6 +36,7 @@ final class ChartLiveTickViews {
         let prevBar: Bar?
         let lastAverageValues: [Double?]
         let lastPriceLineY: CGFloat?
+        let intersectingTags: [ResolvedPlotLineOverlay]
         let hotSpot: ChartHotSpot?
         let pressed: ChartHotSpot?
         let theme: KeelTheme
@@ -251,6 +253,14 @@ final class ChartLiveTickViews {
                 freeRects.append(CGRect(x: cursor, y: lineFrame.minY, width: lineFrame.maxX - cursor, height: lineFrame.height))
             }
 
+            let lineTags = plan.plotLineEntries.filter { entry in
+                if let pill = entry.pillRect {
+                    let pad: CGFloat = (entry.line.tone == .draftPegged || entry.line.isSelected) ? 4.0 : 2.0
+                    if pill.insetBy(dx: -pad, dy: -pad).intersects(lineFrame) { return true }
+                }
+                if let drop = entry.dropButtonRect, drop.insetBy(dx: -1.0, dy: -1.0).intersects(lineFrame) { return true }
+                return false
+            }
             let nextLineLook = LineLook(
                 frame: lineFrame,
                 plotMinX: plotRect.minX,
@@ -258,6 +268,7 @@ final class ChartLiveTickViews {
                 py: py,
                 freeRects: freeRects,
                 hitRects: hitRects,
+                intersectingTags: lineTags,
                 hotSpot: hitRects.isEmpty ? nil : hotSpot,
                 pressed: hitRects.isEmpty ? nil : pressed,
                 theme: theme
@@ -315,6 +326,14 @@ final class ChartLiveTickViews {
             lastBarFrame = barRect
             let toIdx = layout.frame.toIndex
             let prevIdx = max(layout.frame.fromIndex, toIdx - 1)
+            let barTags = plan.plotLineEntries.filter { entry in
+                if let pill = entry.pillRect {
+                    let pad: CGFloat = (entry.line.tone == .draftPegged || entry.line.isSelected) ? 4.0 : 2.0
+                    if pill.insetBy(dx: -pad, dy: -pad).intersects(barRect) { return true }
+                }
+                if let drop = entry.dropButtonRect, drop.insetBy(dx: -1.0, dy: -1.0).intersects(barRect) { return true }
+                return false
+            }
             let nextBarLook = LastBarLook(
                 frame: barRect,
                 toIndex: toIdx,
@@ -322,6 +341,7 @@ final class ChartLiveTickViews {
                 prevBar: prevIdx < model.bars.count ? model.bars[prevIdx] : nil,
                 lastAverageValues: layout.averages.map { $0.values.indices.contains(toIdx) ? $0.values[toIdx] : nil },
                 lastPriceLineY: plan.lastPriceLineY,
+                intersectingTags: barTags,
                 hotSpot: hotSpot,
                 pressed: pressed,
                 theme: theme

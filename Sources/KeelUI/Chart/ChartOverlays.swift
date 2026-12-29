@@ -73,6 +73,19 @@ public struct ChartOverlayPlan: Sendable, Hashable {
     internal let toolDrawing: ResolvedToolDrawing?
     internal let cornerNote: ChartWord?
     internal let lineObstructionRects: [CGRect]
+
+    /// The line whose × drop button contains `point` (topmost draw order wins).
+    internal func dropButtonLineId(at point: CGPoint) -> String? {
+        plotLineEntries.reversed().first { $0.dropButtonRect?.contains(point) == true }?.line.id
+    }
+
+    /// True when `point` sits in the 3 pt gap (or vertical margins around the ×) between a tag pill and its × button.
+    internal func isInDropGap(at point: CGPoint) -> Bool {
+        plotLineEntries.contains { entry in
+            guard let pill = entry.pillRect, let drop = entry.dropButtonRect else { return false }
+            return pill.union(drop).contains(point) && !pill.contains(point) && !drop.contains(point)
+        }
+    }
 }
 
 // MARK: - Internal Resolved Overlay Primitives
@@ -420,11 +433,16 @@ internal enum ChartOverlays {
                 }
 
                 let isActivelyDragged = activeDragPriceByLineId[line.id] != nil
-                let showGrip = line.isDraggable && (isActivelyDragged || hotSpot == .label(line.id)) && layout.style != .tile
+                let showGrip = line.isDraggable
+                    && (line.showsPendingDropButton || isActivelyDragged || hotSpot == .label(line.id))
+                    && layout.style != .tile
                 let prefix = placed.offRange == .above ? "\u{2191} " : (placed.offRange == .below ? "\u{2193} " : "")
                 let iconExtra: CGFloat = (line.showsBellIcon ? 16.0 : 0.0) + (showGrip ? 16.0 : 0.0)
-                let dropExtra: CGFloat = line.showsPendingDropButton ? 27.0 : 0.0
-                let maxPillW = max(36.0, plotRect.width - 12.0 - dropExtra)
+                let dropGap: CGFloat = 3.0
+                let dropSide: CGFloat = ChartButtonLook.miniHeight
+                let dropExtra: CGFloat = line.showsPendingDropButton ? (dropGap + dropSide) : 0.0
+                let plotAvailableForPill = max(0, plotRect.width - 8.0 - dropExtra)
+                let maxPillW = min(max(36.0, plotRect.width - 12.0 - dropExtra), plotAvailableForPill)
                 let maxTextW = max(0, maxPillW - 12.0 - iconExtra)
                 let (display, textW) = fittedPlotLineDisplayText(
                     prefix: prefix,
@@ -442,7 +460,12 @@ internal enum ChartOverlays {
                     height: tagHeight
                 )
                 let dropRect: CGRect? = line.showsPendingDropButton
-                    ? CGRect(x: pillRect.maxX + 3.0, y: pillRect.minY + (tagHeight - ChartButtonLook.miniHeight) * 0.5, width: 24.0, height: ChartButtonLook.miniHeight)
+                    ? CGRect(
+                        x: pillRect.maxX + dropGap,
+                        y: pillRect.minY + (tagHeight - dropSide) * 0.5,
+                        width: dropSide,
+                        height: dropSide
+                    )
                     : nil
                 let unionFrame = dropRect.map { pillRect.union($0) } ?? pillRect
 
@@ -2117,13 +2140,11 @@ internal enum ChartOverlays {
         KeelTypography.drawSingleLine(item.displayText, in: textRect, font: figure11, color: ink)
 
         if let dropRect = item.dropButtonRect {
-            // As round as the design has it, at the side of the tag; what takes the click is wider than what is seen.
-            let button = CGRect(x: dropRect.minX, y: dropRect.minY, width: dropRect.height, height: dropRect.height)
             ChartButtonLook.drawGround(
-                button, radius: ChartButtonLook.miniRadius, fill: theme.panel, isHovered: hotSpot == .drop(item.line.id),
+                dropRect, radius: ChartButtonLook.miniRadius, fill: theme.panel, isHovered: hotSpot == .drop(item.line.id),
                 isPressed: pressed == .drop(item.line.id), theme: theme
             )
-            KeelDrawing.drawIcon(.xmark, box: 13, in: button, color: theme.text)
+            KeelDrawing.drawIcon(.xmark, box: 13, in: dropRect, color: theme.text)
         }
     }
 
@@ -2784,7 +2805,7 @@ internal enum ChartOverlays {
     ) -> (text: String, width: CGFloat) {
         let full = prefix + label
         let fullW = KeelTypography.measureSingleLine(full, font: font).width
-        if fullW <= maxWidth || maxWidth <= 0 {
+        if fullW <= maxWidth {
             return (full, fullW)
         }
 

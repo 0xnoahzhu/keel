@@ -537,7 +537,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         }
         guard style != .tile, style != .lock, style != .stage, model.activeTool == nil,
               ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y)).isInsidePlot,
-              !current.plan.placedTags.contains(where: { $0.dropButtonFrame?.contains(point) == true }),
+              current.plan.dropButtonLineId(at: point) == nil,
+              !current.plan.isInDropGap(at: point),
               current.plan.toolResultCardRect?.contains(point) != true else { return false }
         if pinnedByClick, interaction.livePinnedBarIndex != nil {
             interaction.takeBackPin()
@@ -1028,7 +1029,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     public func toolTipText(at point: CGPoint) -> String? {
         let plan = cachedOverlayPlan ?? cachedPointerOverlayPlan ?? ensureLayoutAndPlan().plan
         if plan.toolClearButtonRect?.contains(point) == true { return model.clearToolTooltip }
-        if plan.placedTags.contains(where: { $0.dropButtonFrame?.contains(point) == true }) { return model.dropChangeTooltip }
+        if plan.dropButtonLineId(at: point) != nil { return model.dropChangeTooltip }
+        if plan.isInDropGap(at: point) { return nil }
         if let line = interaction.line(at: point, model: model, plan: plan) {
             return fullLineTooltip(for: line, plan: plan)
         }
@@ -1161,6 +1163,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             cachedLayoutSize = currentSize
             cachedStaticContent = nil
             needsLiveTickSync = true
+            needsFullLiveTickSync = true
             if !liveTickViews.isActive && !newModel.bars.isEmpty {
                 needsLayout = true
             }
@@ -1552,7 +1555,41 @@ public final class ChartCanvasView: NSView, KeelThemeable {
                     in: self
                 )
             )
+            if let dropRect = entry.dropButtonRect {
+                let dropLabel = (model.dropChangeTooltip?.isEmpty == false ? model.dropChangeTooltip : nil) ?? entry.line.label
+                let lineId = entry.line.id
+                kids.append(
+                    KeelChoiceElement.make(
+                        label: dropLabel,
+                        help: model.dropChangeTooltip,
+                        role: .button,
+                        rect: dropRect,
+                        in: self,
+                        isSelected: nil,
+                        onPress: { [weak self] in self?.onLinePendingDrop?(lineId) }
+                    )
+                )
+            }
         }
         return kids
+    }
+
+    override public func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? ChartCanvasView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    private func keelAccessibilityChild(at point: NSPoint) -> Any? {
+        guard let kids = accessibilityChildren() else { return nil }
+        for child in kids.reversed() {
+            if let el = child as? NSAccessibilityElement, el.accessibilityFrame().contains(point) { return el }
+            if let sub = child as? NSView,
+               !sub.isHidden,
+               sub.isAccessibilityElement() || !(sub.accessibilityChildren() ?? []).isEmpty,
+               sub.accessibilityFrame().contains(point) {
+                return sub.accessibilityHitTest(point) ?? sub
+            }
+        }
+        return nil
     }
 }

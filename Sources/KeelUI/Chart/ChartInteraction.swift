@@ -395,6 +395,9 @@ internal final class ChartInteractionController {
         // 2. The card with the result lies over the chart: a click on it does nothing to what is below
         if plan.toolResultCardRect?.contains(point) == true { return }
 
+        // 2b. A click in the 3 pt gap between a tag pill and its × button does nothing
+        if plan.isInDropGap(at: point) { return }
+
         // 3. `⌥`-click with price (`ALERTS2.md` quick alert / option-click price handler)
         if modifiers.contains(.option) {
             if let ev = makeContextPriceEvent(at: point, model: model, layout: layout) {
@@ -908,7 +911,7 @@ internal final class ChartInteractionController {
     private func button(at point: CGPoint, plan: ChartOverlayPlan) -> ChartHotSpot? {
         if plan.emptyStateActionRect?.contains(point) == true { return .emptyAction }
         if plan.toolClearButtonRect?.contains(point) == true { return .clearTool }
-        return plan.placedTags.first { $0.dropButtonFrame?.contains(point) == true }?.lineId.map(ChartHotSpot.drop)
+        return plan.dropButtonLineId(at: point).map(ChartHotSpot.drop)
     }
 
     /// The line whose label is at `point`; the label drawn last lies on top.
@@ -919,11 +922,14 @@ internal final class ChartInteractionController {
     ) -> ChartTaggedLine? {
         let linesById = Dictionary(uniqueKeysWithValues: model.lines.map { ($0.id, $0) })
 
-        // First check explicit tag pill bounds (in reverse draw order so topmost tag wins)
-        for tag in plan.placedTags.reversed() where tag.category == .plotLineTag || tag.category == .priceAxisTag {
-            if tag.frame.insetBy(dx: -1, dy: 0).contains(point),
-               let lineId = tag.lineId,
-               let line = linesById[lineId] {
+        // Check explicit drawn tag pill bounds (in reverse draw order so topmost tag wins).
+        for entry in plan.plotLineEntries.reversed() {
+            if let pillRect = entry.pillRect, pillRect.contains(point), let line = linesById[entry.line.id] {
+                return line
+            }
+        }
+        for pill in plan.priceAxisPills.reversed() {
+            if pill.rect.contains(point), let lineId = pill.lineId, let line = linesById[lineId] {
                 return line
             }
         }

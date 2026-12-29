@@ -516,6 +516,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         model.extendedHours = spec.barInterval.isIntraday
         model.fitPricesTitle = localizer.string("chart.fitPrices")
         model.fitPricesTooltip = localizer.string("chart.tip.fitPrices")
+        model.dropChangeTooltip = localizer.string("chart.tip.dropChange")
         missingTagRoom = lacksPrice ? Self.roomOfTag(in: model) : 0
         chartCanvasView.model = model.withDates(inLocale: localizer.language.localeIdentifier, clock: localizer.clock)
 

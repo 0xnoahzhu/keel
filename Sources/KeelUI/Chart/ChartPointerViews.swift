@@ -30,9 +30,11 @@ final class ChartPointerViews {
             hide()
             return
         }
-        // The labels at the price lines lie over the crosshair.
+        // The labels at the price lines and their × buttons lie over the crosshair.
         let beside = plan.priceAxisPills.map(\.rect).first { $0.midX < layout.priceAxisRect.minX }
-        let covered = plan.plotLineEntries.compactMap(\.pillRect) + (beside.map { [$0] } ?? [])
+        let covered = plan.plotLineEntries.compactMap(\.pillRect)
+            + plan.plotLineEntries.compactMap(\.dropButtonRect)
+            + (beside.map { [$0] } ?? [])
         vertical.show(at: x, from: topY, to: bottomY, except: covered, theme: theme, in: canvas)
         if let y {
             horizontal.show(at: y, from: minX, to: maxX, except: covered, theme: theme, in: canvas)
