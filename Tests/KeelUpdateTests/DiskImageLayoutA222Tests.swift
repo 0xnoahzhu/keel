@@ -469,4 +469,38 @@ struct DiskImageLayoutA222Tests {
         )
         #expect(withExtra.status != 0)
     }
+
+    @Test("Apple's answer about a file is read in zsh, in which the scripts run, and in bash, in which the workflow does", arguments: ["/bin/zsh", "/bin/bash"])
+    func appleAnswerIsRead(_ shell: String) throws {
+        let test = try TestFolder(), work = try test.folder("answer")
+        // Only a real certificate comes this way: nothing else on a Mac of ours would notice a fault in it.
+        let script = """
+        set -euo pipefail
+        source "$1"
+        function /usr/bin/xcrun {
+          if [ "$2" = submit ]; then echo "{\\"id\\":\\"x\\",\\"status\\":\\"$ANSWER\\",\\"message\\":\\"words of Apple\\"}"; fi
+        }
+        KEY=a; KEY_ID=b; ISSUER=c
+        notarize_file "$2/file.zip" "$2"
+        echo "went on"
+        """
+        for (answer, isAccepted) in [("Accepted", true), ("Invalid", false)] {
+            let process = Process(), output = Pipe()
+            process.executableURL = URL(filePath: shell)
+            process.arguments = [
+                "-c", script, "answer", Self.repoRoot.appending(path: "scripts/release-common.sh").path(percentEncoded: false),
+                work.path(percentEncoded: false)
+            ]
+            process.environment = ["PATH": "/usr/bin:/bin", "ANSWER": answer]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = output
+            process.standardError = output
+            try process.run()
+            let said = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            #expect((process.terminationStatus == 0) == isAccepted, "\(answer): \(said)")
+            #expect(said.contains("went on") == isAccepted, "\(answer): \(said)")
+            #expect(said.contains("Apple did not accept it: Invalid words of Apple") == !isAccepted, "\(answer): \(said)")
+        }
+    }
 }

@@ -95,11 +95,12 @@ notarize_file() {
   local -a notary
   notary=(--key "$KEY" --key-id "$KEY_ID" --issuer "$ISSUER")
   /usr/bin/xcrun notarytool submit "$artifact" "${notary[@]}" --wait --timeout 45m --output-format json > "$answer_file" || true
-  local status message submission_id
-  status="$(/usr/bin/plutil -extract status raw -o - "$answer_file" 2>/dev/null || true)"
-  if [ "$status" != "Accepted" ]; then
+  # Not "status": in zsh that is the read-only name of the last exit code.
+  local verdict message submission_id
+  verdict="$(/usr/bin/plutil -extract status raw -o - "$answer_file" 2>/dev/null || true)"
+  if [ "$verdict" != "Accepted" ]; then
     message="$(/usr/bin/plutil -extract message raw -o - "$answer_file" 2>/dev/null || true)"
-    echo "Apple did not accept it: $status $message" >&2
+    echo "Apple did not accept it: $verdict $message" >&2
     submission_id="$(/usr/bin/plutil -extract id raw -o - "$answer_file" 2>/dev/null || true)"
     if [ -n "$submission_id" ]; then
       /usr/bin/xcrun notarytool log "$submission_id" "${notary[@]}" >&2 || true
