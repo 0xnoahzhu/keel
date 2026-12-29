@@ -532,6 +532,20 @@ struct StopCancelledElsewhereA220Tests {
         }
     }
 
+    @Test("The orders still name the stop as working when its end is told: the new red notice stays to be acted on")
+    func theNewNoticeIsNotOverAtOnce() async throws {
+        try await run { store, day in
+            let stop = try stop(store)
+            #expect(store.liveOpenOrders.contains { $0.id == stop.id && $0.status.isWorking })
+            await store.deliverStopWarning(
+                order: stop, coverage: .none(position: 600), id: "ord-end-early", isOfClosing: false, isFromElsewhere: true,
+                isKnownCancelled: true, isUnseenAfterOutage: false, brokerWords: nil
+            )
+            #expect(warnings(store).map(\.isOver) == [false])
+            #expect(warnings(store).first?.activeNeedsAction == true)
+        }
+    }
+
     @Test("Several stops: OCA group counts once with its largest, child-held stops count nothing, full cover is plain cancel")
     func severalStopsOcaAndChildAndFull() async throws {
         try await run { store, day in

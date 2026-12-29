@@ -146,20 +146,12 @@ extension KeelStore {
     }
 
     /// Called when positions or orders have changed: a notice that says the position has no stop is over when it has one, or is closed;
-    /// one that says stops cover a part is over when stops cover the whole position again, when the position is gone, or when a later notice
-    /// says how it stands now: two of them would contradict each other.
+    /// one that says stops cover a part is over when stops cover the whole position again, or the position is gone.
     func followStopsGone() async {
-        func isToldAnew(_ entry: StoredNotificationEntry, _ notice: OrderNotice) -> Bool {
-            notificationEntries.contains { later in
-                guard later.id != entry.id, !later.isOver, later.item.timestamp > entry.item.timestamp, let other = later.item.order,
-                      other.news == .leftWithoutStop || other.news == .stopsCoverPart else { return false }
-                return other.draft.side == notice.draft.side && other.draft.contract.holdingKey == notice.draft.contract.holdingKey
-            }
-        }
         let over = notificationEntries.filter { entry in
             guard !entry.isOver, entry.item.needsAction, let notice = entry.item.order else { return false }
             if notice.news == .stopsCoverPart {
-                return stopCoverage(of: notice.draft.contract, exit: notice.draft.side) == .covered || isToldAnew(entry, notice)
+                return stopCoverage(of: notice.draft.contract, exit: notice.draft.side) == .covered
             }
             guard let stop = notice.stopsGone?.first ?? (notice.news == .leftWithoutStop ? notice.draft : nil) else { return false }
             return isHeldWithoutStop(notice.draft.contract, exit: stop.side) == false
@@ -167,6 +159,19 @@ extension KeelStore {
         guard !over.isEmpty else { return }
         let ids = Dictionary(over.map { ($0.id, true) }) { first, _ in first }
         await log.attempt("settle a notice about a stop that went") { try await notificationStore.setOver(ids, in: shownAccount) }
+        await refreshNotificationsAndUndoState()
+    }
+
+    /// A new notice about the stops of a position has been told: the earlier ones that said how much the stops cover are over, two of them
+    /// would contradict each other. Nothing else is judged here: the orders may still name the stop that has just gone as working.
+    func endEarlierCoverage(than id: String, of order: Order) async {
+        let over = notificationEntries.filter { entry in
+            guard entry.id != id, !entry.isOver, let notice = entry.item.order, notice.news == .stopsCoverPart else { return false }
+            return notice.draft.side == order.side && notice.draft.contract.holdingKey == order.contract.holdingKey
+        }
+        guard !over.isEmpty, notificationEntries.contains(where: { $0.id == id }) else { return }
+        let ids = Dictionary(over.map { ($0.id, true) }) { first, _ in first }
+        await log.attempt("settle an earlier notice about stops") { try await notificationStore.setOver(ids, in: shownAccount) }
         await refreshNotificationsAndUndoState()
     }
 
