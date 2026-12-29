@@ -64,6 +64,14 @@ struct IBOrderRegistry {
         case finished(CompletedOrder)
     }
 
+    /// An open order reported by IB that Keel does not show (`A230`), kept by `permId` per account.
+    struct UnshownEntry: Equatable {
+        var order: UnshownOrder
+        var clientId: Int32?
+        var orderId: Int32?
+        var timesMissing = 0
+    }
+
     /// `nil` before the Gateway has named an account.
     let accountId: AccountNumber?
     private let log: KeelLog
@@ -74,6 +82,8 @@ struct IBOrderRegistry {
     private var arrival: [String] = []
     private var idByPermId: [Int64: String] = [:]
     private var idByClientOrder: [ClientOrder: String] = [:]
+    private var unshownEntries: [Int64: UnshownEntry] = [:]
+    private var unshownPermByClientOrder: [ClientOrder: Int64] = [:]
 
     private struct ClientOrder: Hashable {
         let clientId: Int32
@@ -95,6 +105,14 @@ struct IBOrderRegistry {
 
     var open: [Order] {
         arrival.compactMap { id in entries[id].flatMap { $0.finished == nil && $0.status.isWorking ? $0.order : nil } }
+    }
+
+    /// Open orders reported by IB that Keel does not show, ordered deterministically by `permId` (`A230`).
+    var unshownOpen: [UnshownOrder] {
+        unshownEntries.keys.sorted().compactMap { permId in
+            guard let entry = unshownEntries[permId], entry.order.isWorking else { return nil }
+            return entry.order
+        }
     }
 
     /// The latest first.
@@ -296,14 +314,31 @@ struct IBOrderRegistry {
         // IB took the change: what it says later is about the order as it is now.
         if let change = entry.change, entry.status == .submitted || entry.status == .preSubmitted,
            !IBOrderMapper.isUnchanged(event.order, by: change) { entry.change = nil }
-        return store(&entry, book: book, now: now)
+        guard let order = understood(entry, book: book) else {
+            if let permId {
+                let resolvedStatus = event.orderState.status.flatMap(IBOrderStatus.init(rawValue:))
+                    ?? unshownEntries[permId]?.order.status ?? .submitted
+                recordUnshown(
+                    permId: permId, contract: event.contract, wire: event.order,
+                    clientId: clientId, orderId: event.orderId, status: resolvedStatus
+                )
+            }
+            return .none
+        }
+        if let permId = entry.permId { forgetUnshown(permId: permId) }
+        return store(&entry, order: order, now: now)
     }
 
     mutating func apply(_ event: IBOrderStatusEvent, ownClientId: Int32, at now: Date, book: IBContractBook) -> Change {
         let permId = event.permId.flatMap { $0 != 0 ? $0 : nil }
         cause = "orderStatus"
-        guard var entry = find(permId: permId, clientId: event.clientId ?? ownClientId, orderId: event.orderId) else {
-            sayUnknown(orderId: event.orderId, clientId: event.clientId ?? ownClientId, permId: permId, status: event.status)
+        let clientId = event.clientId ?? ownClientId
+        guard var entry = find(permId: permId, clientId: clientId, orderId: event.orderId) else {
+            if let unshownPermId = findUnshownPermId(permId: permId, clientId: clientId, orderId: event.orderId) {
+                applyUnshownStatus(event.status, permId: unshownPermId)
+                return .none
+            }
+            sayUnknown(orderId: event.orderId, clientId: clientId, permId: permId, status: event.status)
             return .none
         }
         if let status = IBOrderStatus(rawValue: event.status) { entry.status = status }
@@ -328,6 +363,11 @@ struct IBOrderRegistry {
         }
         guard let permId else {
             sayUnknown(orderId: event.order.orderId ?? 0, clientId: event.order.clientId ?? 0, permId: nil, status: event.orderState.status)
+            return .none
+        }
+        if unshownEntries[permId] != nil {
+            forgetUnshown(permId: permId)
+            log.write(.order, "unshown-ended", ["permId": permId, "by": cause, "status": event.orderState.status])
             return .none
         }
         let known = find(permId: permId, clientId: event.order.clientId, orderId: event.order.orderId)
@@ -414,6 +454,29 @@ struct IBOrderRegistry {
                 entries[id] = entry
             }
         }
+        let presentUnshown = Set(listed.compactMap { event -> Int64? in
+            guard event.order.whatIf != true, isOfThisAccount(event.order),
+                  let permId = event.order.permId, permId != 0 else { return nil }
+            return permId
+        })
+        for permId in unshownEntries.keys.sorted() {
+            guard var entry = unshownEntries[permId] else { continue }
+            if presentUnshown.contains(permId) {
+                entry.timesMissing = 0
+                unshownEntries[permId] = entry
+                continue
+            }
+            isMissing = true
+            entry.timesMissing += 1
+            cause = "missing from the list"
+            log.write(.order, "unshown-missing", ["permId": permId, "timesMissing": entry.timesMissing, "by": cause])
+            if entry.timesMissing >= 2 {
+                forgetUnshown(permId: permId)
+                log.write(.order, "unshown-ended", ["permId": permId, "by": cause])
+            } else {
+                unshownEntries[permId] = entry
+            }
+        }
         return (isMissing, gone)
     }
 
@@ -444,6 +507,10 @@ struct IBOrderRegistry {
 
     private mutating func store(_ entry: inout Entry, book: IBContractBook, now: Date) -> Change {
         guard let order = understood(entry, book: book) else { return .none }
+        return store(&entry, order: order, now: now)
+    }
+
+    private mutating func store(_ entry: inout Entry, order: Order, now: Date) -> Change {
         let isNews = order != entry.order
         entry.order = order
         if entry.status.isTerminal, entry.finished == nil {
@@ -456,6 +523,79 @@ struct IBOrderRegistry {
         if isNews || entries[entry.id]?.status != entry.status { say(entry, isNews ? "changed" : "same") }
         keep(entry)
         return isNews ? .updated(order) : .none
+    }
+
+    private func findUnshownPermId(permId: Int64?, clientId: Int32, orderId: Int32) -> Int64? {
+        if let permId, unshownEntries[permId] != nil { return permId }
+        guard orderId != 0,
+              let known = unshownPermByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)],
+              unshownEntries[known] != nil else { return nil }
+        if let permId, known != permId { return nil }
+        return known
+    }
+
+    private mutating func recordUnshown(
+        permId: Int64, contract: IBWireContract, wire: IBWireOrder, clientId: Int32, orderId: Int32, status: IBOrderStatus
+    ) {
+        guard let accountId else { return }
+        guard status.isWorking else {
+            if unshownEntries[permId] != nil {
+                forgetUnshown(permId: permId)
+                log.write(.order, "unshown-ended", ["permId": permId, "by": cause, "status": status])
+            }
+            return
+        }
+        let action = wire.action.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let side: OrderSide? = action.hasPrefix("B") ? .buy : action.hasPrefix("S") ? .sell : nil
+        let order = UnshownOrder(
+            permId: Int(permId),
+            accountId: accountId,
+            symbol: IBContractMapper.text(contract.symbol) ?? IBContractMapper.text(contract.localSymbol) ?? "",
+            localSymbol: IBContractMapper.text(contract.localSymbol),
+            currency: IBContractMapper.text(contract.currency)?.uppercased(),
+            contractKind: UnshownContractKind(ibSecType: contract.secType),
+            side: side,
+            totalQuantity: IBOrderMapper.quantity(wire.totalQuantity).flatMap { $0 > 0 ? $0 : nil },
+            cashQuantity: wire.cashQty.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
+            clientId: Int(clientId),
+            orderId: Int(orderId),
+            status: status
+        )
+        let previous = unshownEntries[permId]
+        unshownEntries[permId] = UnshownEntry(order: order, clientId: clientId, orderId: orderId, timesMissing: 0)
+        if orderId != 0 { unshownPermByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)] = permId }
+        if previous?.order != order {
+            log.writeWhenChanged(.order, "unshown", of: "perm-\(permId)", [
+                "permId": permId, "symbol": order.symbol, "secType": contract.secType, "currency": order.currency,
+                "side": order.side, "quantity": order.totalQuantity, "cashQty": order.cashQuantity,
+                "clientId": clientId, "orderId": orderId, "status": status, "by": cause
+            ])
+        }
+    }
+
+    private mutating func applyUnshownStatus(_ rawStatus: String, permId: Int64) {
+        guard var entry = unshownEntries[permId], let status = IBOrderStatus(rawValue: rawStatus) else { return }
+        if status.isWorking {
+            let updated = entry.order.withStatus(status)
+            let changed = updated != entry.order
+            entry.order = updated
+            entry.timesMissing = 0
+            unshownEntries[permId] = entry
+            if changed {
+                log.write(.order, "unshown-status", ["permId": permId, "status": status, "by": cause])
+            }
+        } else {
+            forgetUnshown(permId: permId)
+            log.write(.order, "unshown-ended", ["permId": permId, "status": status, "by": cause])
+        }
+    }
+
+    private mutating func forgetUnshown(permId: Int64) {
+        guard let removed = unshownEntries.removeValue(forKey: permId) else { return }
+        if let clientId = removed.clientId, let orderId = removed.orderId, orderId != 0,
+           unshownPermByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)] == permId {
+            unshownPermByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)] = nil
+        }
     }
 
     private func endWords(of entry: Entry) -> String {

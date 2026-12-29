@@ -28,6 +28,8 @@ public enum BrokerEvent: Sendable, Hashable, Codable {
     )
     case orderUpdated(Order)
     case ordersSnapshot(accountId: AccountNumber, open: [Order], completed: [CompletedOrder])
+    /// Open orders reported by IB Gateway that Keel does not show in Orders, separated by account (`A230`).
+    case unshownOrdersUpdated(accountId: AccountNumber, orders: [UnshownOrder])
     case orderRejected(accountId: AccountNumber, orderId: String, code: Int?, reason: String)
     /// IBKR refused a change after it had seemed to take it. The order works on as it was.
     case orderChangeRefused(accountId: AccountNumber, orderId: String, code: Int?, reason: String)
@@ -70,7 +72,8 @@ public enum BrokerEvent: Sendable, Hashable, Codable {
         case .orderUpdated(let order): order.accountId
         case .executionRecorded(let execution), .executionUpdated(let execution): execution.accountId
         case .accountPnLUpdated(let number, _), .positionsUpdated(let number, _), .positionPnLUpdated(let number, _, _, _, _, _),
-             .ordersSnapshot(let number, _, _), .orderRejected(let number, _, _, _), .orderChangeRefused(let number, _, _, _),
+             .ordersSnapshot(let number, _, _), .unshownOrdersUpdated(let number, _), .orderRejected(let number, _, _, _),
+             .orderChangeRefused(let number, _, _, _),
              .orderCancelRefused(let number, _, _, _), .orderNotice(let number, _, _, _, _), .marginWarning(let number, _, _),
              .sentOrderResolved(let number, _, _, _, _), .orderCancelled(let number, _, _, _),
              .exerciseAnswered(let number, _, _, _, _):

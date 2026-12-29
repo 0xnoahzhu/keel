@@ -558,6 +558,8 @@ public final class KeelStore {
     }
     public private(set) var livePositions: [Position] = [] { didSet { followSelection(gone: oldValue) } }
     public private(set) var liveOpenOrders: [Order] = [] { didSet { followSelection(gone: oldValue) } }
+    /// Open orders reported by IB Gateway that Keel does not show in Orders, separated by account (`A230`).
+    public private(set) var liveUnshownOpenOrders: [UnshownOrder] = []
     public private(set) var liveCompletedOrders: [CompletedOrder] = [] { didSet { followSelection() } }
     public private(set) var liveExecutions: [OrderExecution] = [] { didSet { dilutedCostDesk.fillsChanged(); followSelection() } }
     /// The selected order or position that has left the account's lists (`KeelStore+Selection.swift`).
@@ -1095,6 +1097,7 @@ public final class KeelStore {
         liveAccountPnL = nil
         livePositions = []
         liveOpenOrders = []
+        liveUnshownOpenOrders = []
         ordersCameAt = [:]
         liveCompletedOrders = []
         liveExecutions = []
@@ -3044,10 +3047,10 @@ public final class KeelStore {
     }
 
     @discardableResult
-    public func askCancelAllOrders() -> Bool { askCancelAllOrders(added: []) }
+    public func askCancelAllOrders() -> Bool { askCancelAllOrders(added: [], addedUnshown: [], unshownChanged: false) }
 
-    /// `added`: the orders that have come since the question was on show.
-    private func askCancelAllOrders(added: [Order]) -> Bool {
+    /// `added` / `addedUnshown`: orders that have come since the question was on show. `unshownChanged`: whether unshown open orders changed while open.
+    private func askCancelAllOrders(added: [Order], addedUnshown: [UnshownOrder], unshownChanged: Bool) -> Bool {
         let act = LoggedAct(log, "ask-cancel-all-orders"); defer { act.end() }
         let gate = tradeGate
         guard gate.isAllowed else {
@@ -3061,13 +3064,28 @@ public final class KeelStore {
             raiseTradeGateDeniedAlert(reason: localizer.string("review.cancelAlert.noneOfKeel"))
             return act.no("none was sent by Keel, and the login has several accounts")
         }
+        let unshown = unshownOrdersOfCancelAll
         trading.ordersInCancelAll = Set(ordersOfCancelAll.map(\.id))
+        trading.unshownOrdersInCancelAll = unshown
         overlays.confirmationAlert = CancelOrderAlerts.all(
-            count: workingCount - staying, staying: staying, orders: namesOfOrders(ordersOfCancelAll), added: namesOfOrders(added),
+            count: workingCount - staying,
+            staying: staying,
+            orders: namesOfOrders(ordersOfCancelAll),
+            added: namesOfOrders(added) + namesOfUnshownOrders(addedUnshown),
+            unshown: namesOfUnshownOrders(unshown),
+            unshownCount: unshown.count,
+            unshownChanged: unshownChanged,
             localizer: localizer
         )
         bumpVersion()
         return true
+    }
+
+    private static func sameUnshownOrders(_ lhs: [UnshownOrder], _ rhs: [UnshownOrder]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        let left = lhs.sorted { $0.permId < $1.permId }
+        let right = rhs.sorted { $0.permId < $1.permId }
+        return zip(left, right).allSatisfy { $0.hasSameDescription(as: $1) }
     }
 
     public func answerConfirmationAlert(id: UUID?, buttonIndex: Int) async {
@@ -3110,11 +3128,17 @@ public final class KeelStore {
             }
             await cancelAndTell(id: orderId)
         case .cancelAllOrders:
-            // An order that has come since is not among the names: nothing is cancelled, and the question names it too (A106).
-            guard trading.ordersInCancelAll.isSuperset(of: ordersOfCancelAll.map(\.id)) else {
-                act.no("an order has come since the question")
-                let known = trading.ordersInCancelAll
-                _ = askCancelAllOrders(added: ordersOfCancelAll.filter { !known.contains($0.id) })
+            // An order that has come since (or an unshown order that appeared, disappeared, or changed) is not among what was confirmed:
+            // nothing is cancelled, and the question asks again (A106, A230).
+            let currentShown = ordersOfCancelAll
+            let currentUnshown = unshownOrdersOfCancelAll
+            let shownAdded = currentShown.filter { !trading.ordersInCancelAll.contains($0.id) }
+            let unshownDiffers = !Self.sameUnshownOrders(trading.unshownOrdersInCancelAll, currentUnshown)
+            guard shownAdded.isEmpty, !unshownDiffers else {
+                act.no(shownAdded.isEmpty ? "unshown orders changed since the question" : "an order has come since the question")
+                let knownUnshownPermIds = Set(trading.unshownOrdersInCancelAll.map(\.permId))
+                let unshownAdded = currentUnshown.filter { !knownUnshownPermIds.contains($0.permId) }
+                _ = askCancelAllOrders(added: shownAdded, addedUnshown: unshownAdded, unshownChanged: unshownDiffers)
                 return
             }
             await cancelAllAndTell()
@@ -3749,6 +3773,7 @@ public final class KeelStore {
         liveAccountPnL = nil
         livePositions = []
         liveOpenOrders = []
+        liveUnshownOpenOrders = []
         ordersCameAt = [:]
         liveCompletedOrders = []
         liveExecutions = []
@@ -3844,6 +3869,7 @@ public final class KeelStore {
             let figures = await broker.accountFigures(of: account)
             let positions = await broker.positions(of: account)
             let open = await broker.openOrders(of: account)
+            let unshown = await broker.unshownOpenOrders(of: account)
             let completed = await broker.completedOrders(of: account)
             let executions = await broker.executions(of: account)
             guard account == shownAccount else { return logLateAnswer("readAccount", account: account) }
@@ -3851,6 +3877,7 @@ public final class KeelStore {
             liveAccount = figures
             livePositions = positions
             liveOpenOrders = open
+            liveUnshownOpenOrders = unshown
             liveCompletedOrders = completed
             liveExecutions = executions
             break
@@ -3870,6 +3897,7 @@ public final class KeelStore {
     func readOrders(of account: AccountNumber) async -> Bool {
         let completed = await broker.completedOrders(of: account)
         let open = await broker.openOrders(of: account)
+        let unshown = await broker.unshownOpenOrders(of: account)
         guard account == shownAccount else {
             logLateAnswer("readOrders", account: account)
             return false
@@ -3877,6 +3905,7 @@ public final class KeelStore {
         let previousOpenIds = Set(liveOpenOrders.map(\.id))
         liveCompletedOrders = completed
         liveOpenOrders = open
+        liveUnshownOpenOrders = unshown
         if areOrdersKnown {
             for ord in open where !previousOpenIds.contains(ord.id) && ordersCameAt[ord.id] == nil {
                 ordersCameAt[ord.id] = clock.now
@@ -4171,6 +4200,9 @@ public final class KeelStore {
             }
             rememberWorkingStops(among: open)
             await followWatchedStops()
+
+        case .unshownOrdersUpdated(_, let orders):
+            liveUnshownOpenOrders = orders
 
         case .orderRejected(let account, let orderId, let code, let reason):
             orderThreads.told("refused", orderId: orderId, ["by": "IBKR", "code": code, "why": reason])

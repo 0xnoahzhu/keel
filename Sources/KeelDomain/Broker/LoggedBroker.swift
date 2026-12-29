@@ -119,6 +119,12 @@ extension LoggingBroker {
         await told("openOrders", ["account": account], { ["orders": $0.map(\.orderId)] }) { await base.openOrders(of: account) }
     }
 
+    public func unshownOpenOrders(of account: AccountNumber) async -> [UnshownOrder] {
+        await told("unshownOpenOrders", ["account": account], { ["orders": $0.map(\.permId)] }) {
+            await base.unshownOpenOrders(of: account)
+        }
+    }
+
     public func completedOrders(of account: AccountNumber) async -> [CompletedOrder] {
         await told("completedOrders", ["account": account], { ["orders": $0.map(\.order.orderId)] }) {
             await base.completedOrders(of: account)

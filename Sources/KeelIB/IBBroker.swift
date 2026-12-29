@@ -210,6 +210,8 @@ public actor IBBroker: KeelBroker {
     // Orders
     var book = IBContractBook()
     var registry = IBOrderRegistry(accountId: nil)
+    /// Last unshown open orders published to the app for the active account (`A230`).
+    var lastUnshownOrders: [UnshownOrder] = []
     var orderWaiters: [Int32: [UUID: OrderWaiter]] = [:]
     var lostAnswers: [LostAnswer] = []
     /// Why IB did not cancel an order, in its words.
@@ -530,6 +532,7 @@ public actor IBBroker: KeelBroker {
             noteShown(accountId, after: former)
             positionBook = IBPositionBook(accountId: accountId)
             registry = IBOrderRegistry(accountId: accountId, log: log, clock: clock)
+            lastUnshownOrders = []
             lostAnswers = []
             // IBKR can still refuse those of the other accounts of this login. Another login has numbers of its own.
             exercises = exercises.filter { named.contains($0.value.request.accountId) }
@@ -687,6 +690,7 @@ public actor IBBroker: KeelBroker {
     private func publishEverything() {
         isAnnounced = true
         lastPositions = currentPositions()
+        lastUnshownOrders = registry.unshownOpen
         var events: [BrokerEvent] = [.connectionChanged(connection), .gatewayInfoUpdated(makeGatewayInfo())]
         if let figures = makeFigures() {
             lastFigures = figures
@@ -1072,6 +1076,7 @@ public actor IBBroker: KeelBroker {
                 noteExercise(event.orderId, permId: event.order.permId)
             } else {
                 publish(registry.apply(event, ownClientId: clientId, at: now, book: book))
+                publishUnshownIfChanged()
             }
             answerOrder(event.orderId, clientId: event.order.clientId ?? clientId, status: event.orderState.status, order: event.order)
         case .orderStatus(let event):
@@ -1080,11 +1085,13 @@ public actor IBBroker: KeelBroker {
                 noteExercise(event.orderId, permId: event.permId)
             } else {
                 publish(registry.apply(event, ownClientId: clientId, at: now, book: book))
+                publishUnshownIfChanged()
             }
             answerOrder(event.orderId, clientId: event.clientId ?? clientId, status: event.status)
         case .completedOrder(let event):
             guard !isExercise(event.order.orderId ?? 0, clientId: event.order.clientId), !isExercise(permId: event.order.permId) else { return }
             publish(registry.apply(event, at: now, book: book), isFromFinishedList: true)
+            publishUnshownIfChanged()
         case .executionDetails(let event): fillCame(event)
         case .commissionAndFeesReport(let event): commissionCame(event.report)
         case .newsBulletin(let event): bulletinCame(event)

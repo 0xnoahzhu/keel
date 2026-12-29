@@ -6086,3 +6086,22 @@
 "notifications.fact.sample.stopsCoverPart" = "%@ 的止损只盖住 %@ / %@";
 "peek.notice.short.stopsCoverPart" = "止损未盖全";
 "peek.notice.mark.stopsCoverPart" = "%@ 起止损未盖全";
+
+/* A230 */
+"cancelall.unshownOne" = "同时会撤销 1 笔 Keel 未显示的订单：%@。";
+"cancelall.unshown" = "同时会撤销 %@ 笔 Keel 未显示的订单：%@。";
+"cancelall.unshownChanged" = "自这个问题打开以来，Keel 未显示的订单已发生变化。";
+"cancelall.unshown.buy" = "买入";
+"cancelall.unshown.sell" = "卖出";
+"cancelall.unshown.kind.future" = "期货";
+"cancelall.unshown.kind.futureOption" = "期货期权";
+"cancelall.unshown.kind.forex" = "外汇";
+"cancelall.unshown.kind.bond" = "债券";
+"cancelall.unshown.kind.crypto" = "加密货币";
+"cancelall.unshown.kind.fund" = "基金";
+"cancelall.unshown.kind.option" = "期权";
+"cancelall.unshown.kind.combo" = "组合";
+"cancelall.unshown.kind.warrant" = "权证";
+"cancelall.unshown.kind.commodity" = "商品";
+"cancelall.unshown.kind.cfd" = "差价合约";
+"cancelall.unshown.unknownOrder" = "订单";

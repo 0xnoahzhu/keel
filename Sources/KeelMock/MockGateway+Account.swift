@@ -596,6 +596,41 @@ extension MockGateway {
         addForeignOrder(orderId: 0, clientId: 0, symbol, action, quantity, "LMT", limit: limit)
     }
 
+    /// An order on a contract or in a form outside Keel's scope (futures, FX, bonds, crypto, non-US stock, or cash quantity) (`A230`).
+    /// Returns its permanent number.
+    @discardableResult
+    public func addUnshownOrder(
+        orderId: Int = 0, clientId: Int = 0, account: String? = nil, conId: Int = 0,
+        symbol: String, localSymbol: String? = nil, secType: String, currency: String = "USD", exchange: String = "SMART",
+        action: String, totalQuantity: Decimal? = nil, cashQty: Double? = nil, orderType: String = "LMT",
+        limit: Double? = nil, tif: String = "DAY", status: String = "Submitted"
+    ) -> Int64? {
+        let known = Set(book.working.map(\.permId))
+        let contract = WireMessage("Contract", [
+            "conId": conId != 0 ? conId : nil,
+            "symbol": symbol,
+            "secType": secType,
+            "exchange": exchange,
+            "currency": currency,
+            "localSymbol": localSymbol
+        ])
+        let order = WireMessage("Order", [
+            "clientId": clientId,
+            "orderId": orderId,
+            "account": account ?? market.accountId,
+            "action": action,
+            "totalQuantity": totalQuantity ?? Decimal(0),
+            "cashQty": cashQty,
+            "orderType": orderType,
+            "lmtPrice": limit,
+            "tif": tif
+        ])
+        book.add(WireBookedOrder(
+            permId: 0, clientId: clientId, orderId: orderId, conId: conId, contract: contract, order: order, status: status
+        ))
+        return book.working.first { !known.contains($0.permId) }?.permId
+    }
+
     /// Cancels an order from outside: another program, a person at TWS, the exchange.
     public func cancelFromOutside(permId: Int64) {
         performDue()

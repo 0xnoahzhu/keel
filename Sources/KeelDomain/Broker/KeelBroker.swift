@@ -24,6 +24,8 @@ public protocol KeelBroker: Sendable {
     func accountFigures(of account: AccountNumber) async -> AccountFigures?
     func positions(of account: AccountNumber) async -> [Position]
     func openOrders(of account: AccountNumber) async -> [Order]
+    /// Open orders reported by IB Gateway that Keel does not show in Orders (`A230`).
+    func unshownOpenOrders(of account: AccountNumber) async -> [UnshownOrder]
     func completedOrders(of account: AccountNumber) async -> [CompletedOrder]
     /// The fills since midnight in New York. IB Gateway keeps no earlier ones.
     func executions(of account: AccountNumber) async -> [OrderExecution]
@@ -143,6 +145,11 @@ public struct BarAnswer: Sendable, Hashable {
 }
 
 extension KeelBroker {
+    public func unshownOpenOrders(of account: AccountNumber) async -> [UnshownOrder] {
+        _ = account
+        return []
+    }
+
     public func optionChainUpdates(underlying: String, expiryId: String) -> AsyncThrowingStream<OptionChainSnapshot, any Error> {
         AsyncThrowingStream { continuation in
             let question = Task {

@@ -419,6 +419,15 @@ extension KeelStore {
         return shown.map(name(of:)) + (rest == 0 ? [] : [localizer.format("review.cancelAlert.more", KeelFormat.integer(rest))])
     }
 
+    /// Short plain labels for open orders that Keel does not show (`A230`), capped so the confirmation alert stays readable.
+    func namesOfUnshownOrders(_ orders: [UnshownOrder]) -> [String] {
+        let most = 6
+        let shown = orders.count <= most ? orders : Array(orders.prefix(most - 1))
+        let rest = orders.count - shown.count
+        return shown.map { CancelOrderAlerts.unshownLabel(for: $0, localizer: localizer) }
+            + (rest == 0 ? [] : [localizer.format("review.cancelAlert.more", KeelFormat.integer(rest))])
+    }
+
     /// The orders whose cancel nobody has confirmed or refused yet.
     var ordersWithOpenCancel: [Order] {
         let ids = Set(trading.answers.questions.flatMap { question in question.orders.map(\.id).filter { question.reasons[$0] == nil } })

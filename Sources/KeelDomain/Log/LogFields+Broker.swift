@@ -129,6 +129,13 @@ extension KeelLog {
                 "open": open.map { ["orderId": $0.orderId, "status": $0.status, "filled": $0.filledQuantity] as LogFields },
                 "completed": completed.map { ["orderId": $0.order.orderId, "outcome": $0.outcome.rawValue] as LogFields }
             ])
+        case .unshownOrdersUpdated(let account, let orders):
+            write(.broker, "unshown-orders", [
+                "account": account,
+                "orders": orders.map {
+                    ["permId": $0.permId, "symbol": $0.symbol, "kind": String(describing: $0.contractKind), "status": $0.status] as LogFields
+                }
+            ])
         case .orderRejected(let account, let id, let code, let reason):
             write(.broker, "order-rejected", ["account": account, "id": id, "code": code, "reason": reason])
         case .orderChangeRefused(let account, let id, let code, let reason):

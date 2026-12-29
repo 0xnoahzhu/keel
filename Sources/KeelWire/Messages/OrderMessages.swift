@@ -555,6 +555,8 @@ public struct IBWireOrder: Sendable, Equatable, Hashable {
     public var conditionsCancelOrder: Bool?
     public var conditionsIgnoreRth: Bool?
     public var softDollarTier: IBWireSoftDollarTier?
+    /// Native cash-quantity amount (`Order.cashQty`, tag `106`, decoded for orders Keel does not show; never sent by Keel).
+    public var cashQty: Double?
     public var autoCancelDate: String?
     public var filledQuantity: Decimal?
     public var autoCancelParent: Bool?
@@ -624,6 +626,7 @@ public struct IBWireOrder: Sendable, Equatable, Hashable {
         conditionsCancelOrder: Bool? = nil,
         conditionsIgnoreRth: Bool? = nil,
         softDollarTier: IBWireSoftDollarTier? = nil,
+        cashQty: Double? = nil,
         autoCancelDate: String? = nil,
         filledQuantity: Decimal? = nil,
         autoCancelParent: Bool? = nil,
@@ -689,6 +692,7 @@ public struct IBWireOrder: Sendable, Equatable, Hashable {
         self.conditionsCancelOrder = conditionsCancelOrder
         self.conditionsIgnoreRth = conditionsIgnoreRth
         self.softDollarTier = (softDollarTier?.isEmpty == true) ? nil : softDollarTier
+        self.cashQty = IBWireSentinels.normalizeOptionalDouble(cashQty)
         self.autoCancelDate = Self.nonEmpty(autoCancelDate)
         self.filledQuantity = filledQuantity
         self.autoCancelParent = autoCancelParent
@@ -760,6 +764,7 @@ public struct IBWireOrder: Sendable, Equatable, Hashable {
         if let softDollarTier, !softDollarTier.isEmpty {
             writer.writeNestedMessage(fieldNumber: 105) { softDollarTier.encodeProto(into: &$0) }
         }
+        writer.writeDouble(fieldNumber: 106, cashQty)
         writer.writeNonEmptyString(fieldNumber: 114, autoCancelDate)
         writer.writeNonEmptyString(fieldNumber: 115, filledQuantity.map(IBWireSentinels.formatDecimal))
         writer.writeBool(fieldNumber: 117, autoCancelParent)
@@ -843,6 +848,7 @@ public struct IBWireOrder: Sendable, Equatable, Hashable {
                 var sub = try reader.readSubmessage()
                 let tier = try IBWireSoftDollarTier.decodeProto(from: &sub)
                 o.softDollarTier = tier.isEmpty ? nil : tier
+            case (106, .fixed64): o.cashQty = IBWireSentinels.normalizeOptionalDouble(try reader.readDouble())
             case (114, .lengthDelimited): o.autoCancelDate = nonEmpty(try reader.readString())
             case (115, .lengthDelimited): o.filledQuantity = IBWireSentinels.parseOptionalDecimal(try reader.readString())
             case (117, .varint): o.autoCancelParent = try reader.readBool()
@@ -1599,7 +1605,7 @@ public struct IBPlaceOrderRequest: Sendable, Equatable, Hashable {
         try writer.writeString("") // extOperator
         try writer.writeString(order.softDollarTier?.name ?? "")
         try writer.writeString(order.softDollarTier?.value ?? "")
-        writer.writeOptionalDouble(nil) // cashQty
+        writer.writeOptionalDouble(order.cashQty) // cashQty
         try writer.writeString("") // mifid2DecisionMaker
         try writer.writeString("") // mifid2DecisionAlgo
         try writer.writeString("") // mifid2ExecutionTrader
@@ -1836,7 +1842,7 @@ public struct IBPlaceOrderRequest: Sendable, Equatable, Hashable {
         if sdName != nil || sdVal != nil {
             order.softDollarTier = IBWireSoftDollarTier(name: sdName, value: sdVal)
         }
-        _ = try reader.readOptionalDouble() // cashQty
+        order.cashQty = try reader.readOptionalDouble() // cashQty
         _ = try reader.readString()
         _ = try reader.readString()
         _ = try reader.readString()
@@ -2643,7 +2649,7 @@ public struct IBOpenOrderEvent: Sendable, Equatable, Hashable {
         try writer.writeString(order.softDollarTier?.name ?? "")
         try writer.writeString(order.softDollarTier?.value ?? "")
         try writer.writeString(order.softDollarTier?.displayName ?? "")
-        writer.writeOptionalDouble(nil) // cashQty
+        writer.writeOptionalDouble(order.cashQty) // cashQty
         writer.writeBool(false) // dontUseAutoPriceForHedge
         writer.writeBool(false) // isOmsContainer
         writer.writeBool(false) // discretionaryUpToLimitPrice
@@ -2937,7 +2943,7 @@ public struct IBOpenOrderEvent: Sendable, Equatable, Hashable {
         let tier = IBWireSoftDollarTier(name: sdName, value: sdVal, displayName: sdDisp)
         order.softDollarTier = tier.isEmpty ? nil : tier
 
-        _ = try reader.readOptionalDouble() // cashQty
+        order.cashQty = try reader.readOptionalDouble() // cashQty
         _ = try reader.readBool() // dontUseAutoPriceForHedge
         _ = try reader.readBool() // isOmsContainer
         _ = try reader.readBool() // discretionaryUpToLimitPrice
@@ -3144,7 +3150,7 @@ public struct IBCompletedOrderEvent: Sendable, Equatable, Hashable {
 
         writer.writeOptionalDouble(order.trailStopPrice)
         writer.writeOptionalDouble(order.lmtPriceOffset)
-        writer.writeOptionalDouble(nil) // cashQty
+        writer.writeOptionalDouble(order.cashQty) // cashQty
         writer.writeBool(false) // dontUseAutoPriceForHedge
         writer.writeBool(false) // isOmsContainer
         try writer.writeString(order.autoCancelDate ?? "")
@@ -3346,7 +3352,7 @@ public struct IBCompletedOrderEvent: Sendable, Equatable, Hashable {
         let secondTrail = try reader.readOptionalDouble()
         order.trailStopPrice = secondTrail ?? firstTrail
         order.lmtPriceOffset = try reader.readOptionalDouble()
-        _ = try reader.readOptionalDouble() // cashQty
+        order.cashQty = try reader.readOptionalDouble() // cashQty
         _ = try reader.readBool() // dontUseAutoPriceForHedge
         _ = try reader.readBool() // isOmsContainer
         order.autoCancelDate = try reader.readOptionalString()

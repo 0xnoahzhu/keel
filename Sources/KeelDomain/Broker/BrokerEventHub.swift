@@ -13,6 +13,7 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
     /// The account that `positions` and the orders belong to.
     public var accountId: AccountNumber? { connection.accountId ?? account?.accountId ?? gatewayInfo?.accountId }
     public var openOrders: [Order]?
+    public var unshownOpenOrders: [UnshownOrder]?
     public var completedOrders: [CompletedOrder]?
 
     public init(
@@ -21,6 +22,7 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
         account: AccountFigures? = nil,
         positions: [Position]? = nil,
         openOrders: [Order]? = nil,
+        unshownOpenOrders: [UnshownOrder]? = nil,
         completedOrders: [CompletedOrder]? = nil
     ) {
         self.connection = connection
@@ -28,6 +30,7 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
         self.account = account
         self.positions = positions
         self.openOrders = openOrders
+        self.unshownOpenOrders = unshownOpenOrders
         self.completedOrders = completedOrders
     }
 
@@ -53,13 +56,16 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
                 )
             )
         }
+        if let unshownOpenOrders {
+            out.append(.unshownOrdersUpdated(accountId: accountId, orders: unshownOpenOrders))
+        }
         return out
     }
 
     /// Another account is named: nothing of the one before stays.
     private mutating func forgetAccount(unlessIt next: AccountNumber?) {
         guard let next, next != accountId else { return }
-        (account, positions, openOrders, completedOrders) = (nil, nil, nil, nil)
+        (account, positions, openOrders, unshownOpenOrders, completedOrders) = (nil, nil, nil, nil, nil)
     }
 
     /// Folds an outgoing `BrokerEvent` into this cached snapshot so late subscribers observe the newest state.
@@ -146,6 +152,9 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
         case .ordersSnapshot(_, let open, let completed):
             openOrders = open
             completedOrders = completed
+
+        case .unshownOrdersUpdated(_, let orders):
+            unshownOpenOrders = orders
 
         case .orderUpdated(let updatedOrder):
             var open = openOrders ?? []

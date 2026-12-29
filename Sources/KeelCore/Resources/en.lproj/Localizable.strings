@@ -6086,3 +6086,22 @@
 "notifications.fact.sample.stopsCoverPart" = "%@: stops cover %@ of %@";
 "peek.notice.short.stopsCoverPart" = "Stops cover part";
 "peek.notice.mark.stopsCoverPart" = "Partial stop %@";
+
+/* A230 */
+"cancelall.unshownOne" = "Also cancels 1 order that Keel does not show: %@.";
+"cancelall.unshown" = "Also cancels %@ orders that Keel does not show: %@.";
+"cancelall.unshownChanged" = "Since you opened this question, the orders that Keel does not show have changed.";
+"cancelall.unshown.buy" = "buy";
+"cancelall.unshown.sell" = "sell";
+"cancelall.unshown.kind.future" = "futures";
+"cancelall.unshown.kind.futureOption" = "futures option";
+"cancelall.unshown.kind.forex" = "FX";
+"cancelall.unshown.kind.bond" = "bond";
+"cancelall.unshown.kind.crypto" = "crypto";
+"cancelall.unshown.kind.fund" = "fund";
+"cancelall.unshown.kind.option" = "option";
+"cancelall.unshown.kind.combo" = "combo";
+"cancelall.unshown.kind.warrant" = "warrant";
+"cancelall.unshown.kind.commodity" = "commodity";
+"cancelall.unshown.kind.cfd" = "CFD";
+"cancelall.unshown.unknownOrder" = "order";

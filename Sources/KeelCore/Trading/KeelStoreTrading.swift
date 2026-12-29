@@ -141,6 +141,8 @@ public struct TradingWorkspace: Sendable {
     var toldEnds: Set<String> = []
     /// The orders that the question of Cancel All on the screen names.
     var ordersInCancelAll: Set<String> = []
+    /// The unshown open orders that the question of Cancel All on the screen names (`A230`).
+    var unshownOrdersInCancelAll: [UnshownOrder] = []
     /// When Keel learned last that an order of its own never reached IBKR (A114).
     var lastNotArrivedAt: Date?
     /// The closing orders that wait for their cancels, those that were not sent and have an open cancel, and those of an earlier run that
@@ -339,6 +341,13 @@ extension KeelStore {
         let working = liveOpenOrders.filter(\.status.isWorking)
         guard accountDesk.login.count > 1 else { return working }
         return working.filter { $0.isPlacedByKeel(clientId: gatewayInfo?.clientId ?? 0) }
+    }
+
+    /// Open orders the Gateway reported that Keel does not show and that Cancel All will cancel (`reqGlobalCancel` runs only on a
+    /// single-account login; `A230`).
+    var unshownOrdersOfCancelAll: [UnshownOrder] {
+        guard accountDesk.login.count <= 1 else { return [] }
+        return liveUnshownOpenOrders.filter(\.isWorking)
     }
 
     /// Leaves the change that is being written on its order, where its row and its line on the chart show it. Nothing is sent.

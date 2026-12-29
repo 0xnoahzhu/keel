@@ -209,6 +209,9 @@ public enum IBOrderMapper {
     static func order(
         from wire: IBWireOrder, contract wireContract: IBWireContract, context: Context, book: IBContractBook
     ) throws -> Order {
+        if let cashQty = wire.cashQty, cashQty > 0, (quantity(wire.totalQuantity) ?? 0) <= 0 {
+            throw DomainScopeError.invalidQuantity("Cash-quantity orders are not supported.")
+        }
         let contract = try book.resolve(wireContract)
         let type = OrderMenuEntryId.canonicalAPIOrderType(wire.orderType)
         let side: OrderSide = wire.action.uppercased().hasPrefix("B") ? .buy : .sell

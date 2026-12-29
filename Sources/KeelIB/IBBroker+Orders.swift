@@ -8,13 +8,31 @@ extension IBBroker {
 
     public func openOrders(of number: AccountNumber) async -> [Order] { number == account?.accountId ? registry.open : [] }
 
+    public func unshownOpenOrders(of number: AccountNumber) async -> [UnshownOrder] {
+        number == account?.accountId ? registry.unshownOpen : []
+    }
+
     public func completedOrders(of number: AccountNumber) async -> [CompletedOrder] {
         number == account?.accountId ? registry.finished : []
     }
 
     /// The lists of orders as the app is told them. Nothing before the account is known.
     var orderLists: [BrokerEvent] {
-        account.map { [.ordersSnapshot(accountId: $0.accountId, open: registry.open, completed: registry.finished)] } ?? []
+        account.map {
+            [
+                .ordersSnapshot(accountId: $0.accountId, open: registry.open, completed: registry.finished),
+                .unshownOrdersUpdated(accountId: $0.accountId, orders: registry.unshownOpen)
+            ]
+        } ?? []
+    }
+
+    /// Publishes the current unshown open orders whenever the active account's set changes (`A230`).
+    func publishUnshownIfChanged() {
+        guard isLoaded, let accountId = account?.accountId else { return }
+        let current = registry.unshownOpen
+        guard current != lastUnshownOrders else { return }
+        lastUnshownOrders = current
+        hub.publish(.unshownOrdersUpdated(accountId: accountId, orders: current))
     }
 
     public func executions(of number: AccountNumber) async -> [OrderExecution] {
@@ -207,6 +225,7 @@ extension IBBroker {
         await catchUp()
         let listed = answer.compactMap { event -> IBOpenOrderEvent? in if case .openOrder(let order) = event { order } else { nil } }
         let result = registry.sweep(listed: listed, ownClientId: clientId, at: clock.now, book: book)
+        publishUnshownIfChanged()
         if isLoaded, listed.contains(where: { (try? book.isGuess(book.resolve($0.contract))) == true }) { later(.positions) }
         if result.isMissing, isLoaded {
             await readFinishedOrders()

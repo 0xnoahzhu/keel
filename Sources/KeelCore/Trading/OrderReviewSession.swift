@@ -314,21 +314,124 @@ public enum CancelOrderAlerts {
         )
     }
 
+    /// Plain short label for an unshown open order (`A230`), for example `ES futures buy 1`, `EUR.USD sell 20,000`, `AAPL buy $5,000`.
+    public static func unshownLabel(for order: UnshownOrder, localizer: Localizer) -> String {
+        let rawSymbol = !order.symbol.isEmpty ? order.symbol : (order.localSymbol ?? "")
+        let currency = order.currency?.isEmpty == false ? order.currency : nil
+        let subject: String
+        switch order.contractKind {
+        case .forex:
+            if !rawSymbol.isEmpty, let currency, !rawSymbol.contains(".") {
+                subject = "\(rawSymbol).\(currency)"
+            } else if !rawSymbol.isEmpty {
+                subject = rawSymbol.contains(".") ? rawSymbol : "\(rawSymbol) \(localizer.string("cancelall.unshown.kind.forex"))"
+            } else {
+                subject = localizer.string("cancelall.unshown.kind.forex")
+            }
+        case .stock:
+            let base = rawSymbol.isEmpty ? localizer.string("cancelall.unshown.unknownOrder") : rawSymbol
+            if let currency, currency != "USD" {
+                subject = "\(base) \(currency)"
+            } else {
+                subject = base
+            }
+        case .option:
+            let kind = localizer.string("cancelall.unshown.kind.option")
+            let base = rawSymbol.isEmpty ? kind : "\(rawSymbol) \(kind)"
+            if let currency, currency != "USD" {
+                subject = "\(base) \(currency)"
+            } else {
+                subject = base
+            }
+        case .combo:
+            let kind = localizer.string("cancelall.unshown.kind.combo")
+            subject = rawSymbol.isEmpty ? kind : "\(rawSymbol) \(kind)"
+        case .future:
+            let kind = localizer.string("cancelall.unshown.kind.future")
+            subject = rawSymbol.isEmpty ? kind : "\(rawSymbol) \(kind)"
+        case .futureOption:
+            let kind = localizer.string("cancelall.unshown.kind.futureOption")
+            subject = rawSymbol.isEmpty ? kind : "\(rawSymbol) \(kind)"
+        case .bond:
+            let kind = localizer.string("cancelall.unshown.kind.bond")
+            subject = rawSymbol.isEmpty ? kind : "\(rawSymbol) \(kind)"
+        case .crypto:
+            let kind = localizer.string("cancelall.unshown.kind.crypto")
+            subject = rawSymbol.isEmpty ? kind : "\(rawSymbol) \(kind)"
+        case .fund:
+            let kind = localizer.string("cancelall.unshown.kind.fund")
+            subject = rawSymbol.isEmpty ? kind : "\(rawSymbol) \(kind)"
+        case .warrant:
+            let kind = localizer.string("cancelall.unshown.kind.warrant")
+            subject = rawSymbol.isEmpty ? kind : "\(rawSymbol) \(kind)"
+        case .commodity:
+            let kind = localizer.string("cancelall.unshown.kind.commodity")
+            subject = rawSymbol.isEmpty ? kind : "\(rawSymbol) \(kind)"
+        case .cfd:
+            let kind = localizer.string("cancelall.unshown.kind.cfd")
+            subject = rawSymbol.isEmpty ? kind : "\(rawSymbol) \(kind)"
+        case .other(let raw):
+            if !rawSymbol.isEmpty, !raw.isEmpty {
+                subject = "\(rawSymbol) \(raw)"
+            } else if !rawSymbol.isEmpty {
+                subject = rawSymbol
+            } else if !raw.isEmpty {
+                subject = raw
+            } else {
+                subject = localizer.string("cancelall.unshown.unknownOrder")
+            }
+        }
+
+        var parts: [String] = [subject]
+        if let side = order.side {
+            parts.append(localizer.string(side == .buy ? "cancelall.unshown.buy" : "cancelall.unshown.sell"))
+        }
+        if let qty = order.totalQuantity, qty > 0 {
+            parts.append(KeelFormat.quantity(qty))
+        } else if let cash = order.cashQuantity, cash.isFinite, cash > 0 {
+            let isWhole = abs(cash - cash.rounded()) < 0.005
+            let decimals = isWhole ? 0 : 2
+            if currency == nil || currency == "USD" {
+                parts.append(KeelFormat.usd(cash, decimals: decimals))
+            } else if let currency {
+                parts.append("\(KeelFormat.decimal(cash, decimals: decimals)) \(currency)")
+            }
+        }
+        return parts.joined(separator: " ")
+    }
+
     /// `staying`: the orders of other programs that this does not reach. `orders`: the names of those that it does.
-    public static func all(count: Int, staying: Int = 0, orders: [String] = [], added: [String] = [], localizer: Localizer) -> ConfirmationAlertOverlay {
+    public static func all(
+        count: Int,
+        staying: Int = 0,
+        orders: [String] = [],
+        added: [String] = [],
+        unshown: [String] = [],
+        unshownCount: Int? = nil,
+        unshownChanged: Bool = false,
+        localizer: Localizer
+    ) -> ConfirmationAlertOverlay {
         let whatHappens = staying == 0 ? localizer.string("review.cancelAlert.allMessage")
             : staying == 1 ? localizer.string("review.cancelAlert.ownMessageOne")
             : localizer.format("review.cancelAlert.ownMessage", KeelFormat.integer(staying))
-        let isNew: String? = added.isEmpty ? nil
-            : added.count == 1 ? localizer.format("cancelall.isNewOne", added[0])
-            : localizer.format("cancelall.isNew", added.joined(separator: localizer.string("phrase.list.semicolon")))
+        let isNew: String? = !added.isEmpty
+            ? (added.count == 1
+                ? localizer.format("cancelall.isNewOne", added[0])
+                : localizer.format("cancelall.isNew", added.joined(separator: localizer.string("phrase.list.semicolon"))))
+            : (unshownChanged ? localizer.string("cancelall.unshownChanged") : nil)
         let list = orders.isEmpty ? nil : orders.joined(separator: "\n")
+        let totalUnshown = unshownCount ?? unshown.count
+        let unshownLine: String? = (totalUnshown > 0 && !unshown.isEmpty)
+            ? (totalUnshown == 1
+                ? localizer.format("cancelall.unshownOne", unshown[0])
+                : localizer.format("cancelall.unshown", KeelFormat.integer(totalUnshown), localizer.list(unshown)))
+            : nil
         return ConfirmationAlertOverlay(
             kind: .cancelAllOrders,
             title: count == 1
                 ? localizer.string(staying > 0 ? "review.cancelAlert.ownTitleOne" : "review.cancelAlert.allTitleOne")
                 : localizer.format(staying > 0 ? "review.cancelAlert.ownTitle" : "review.cancelAlert.allTitle", KeelFormat.integer(count)),
-            message: [isNew, list, whatHappens].compactMap(\.self).joined(separator: "\n\n"),
+            message: [isNew, list, unshownLine, whatHappens].compactMap(\.self).joined(separator: "\n\n"),
             buttons: [
                 AlertButtonSpec(
                     id: "keep",
