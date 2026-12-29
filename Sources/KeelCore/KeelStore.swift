@@ -1046,6 +1046,10 @@ public final class KeelStore {
 
         midnightTask?.cancel()
         quietPrices.watch?.cancel()
+        trading.stopWatch?.cancel()
+        trading.stopWatch = nil
+        trading.watchedStopsTask?.cancel()
+        trading.watchedStopsTask = nil
         midnightTask = nil
         eventStreamTask?.cancel()
         eventStreamTask = nil
@@ -3158,24 +3162,40 @@ public final class KeelStore {
             id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told,
             cancelled: replaced.isEmpty ? nil : replaced, clientId: clientId
         ) }
+        trading.cancelsSent.formUnion(request.cancelsWorkingOrderIds)
         let (number, start) = (orderThreads.placing(request), ContinuousClock.now)
         defer { orderThreads.answered(number) }
-        let placed = try await logged(number, "place") {
-            try await sending(in: request.accountId) {
-                do {
-                    return try await writingDown(slip) { try await broker.placeOrder(request) }
-                } catch BrokerError.answerUnknown(let id, let isChange, let cancelled) {
-                    await keepQuestion(OrderQuestion(
-                        id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told,
-                        cancelled: cancelled.isEmpty ? nil : cancelled, clientId: clientId
-                    ))
-                    throw BrokerError.answerUnknown(id: id, isChange: isChange, cancelled: cancelled)
+        let placed: Order
+        do {
+            placed = try await logged(number, "place") {
+                try await sending(in: request.accountId) {
+                    do {
+                        return try await writingDown(slip) { try await broker.placeOrder(request) }
+                    } catch BrokerError.answerUnknown(let id, let isChange, let cancelled) {
+                        await keepQuestion(OrderQuestion(
+                            id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told,
+                            cancelled: cancelled.isEmpty ? nil : cancelled, clientId: clientId
+                        ))
+                        throw BrokerError.answerUnknown(id: id, isChange: isChange, cancelled: cancelled)
+                    }
                 }
             }
+        } catch {
+            if case .answerUnknown? = error as? BrokerError {
+                // Keep cancelsSent: the closing order may have cancelled them.
+            } else if case .closeStopped(_, let reason, let cancelled)? = error as? BrokerError {
+                if reason != nil {
+                    trading.cancelsSent.subtract(Set(request.cancelsWorkingOrderIds).subtracting(cancelled.map(\.id)))
+                }
+            } else {
+                trading.cancelsSent.subtract(request.cancelsWorkingOrderIds)
+            }
+            throw error
         }
         orderThreads.sent(placed, number: number, tookSince: start)
         if placed.accountId == shownAccount { upsertOpenOrder(placed) }
         await orderWasAnswered(placed, slip)
+        await syncWatchedStops()
         bumpVersion()
         return placed
     }
@@ -3223,6 +3243,7 @@ public final class KeelStore {
         if let slip { await strikeOut(slip) }
         if patch.quantity != nil { watchParts(of: id, in: account) }
         await keepClosing(modified)
+        await syncWatchedStops()
         bumpVersion()
         return modified
     }
@@ -3238,7 +3259,21 @@ public final class KeelStore {
         let number = orderThreads.sending("cancelling", contract: order?.contract, id: id, [
             "status": order?.status, "filled": order?.filledQuantity
         ])
-        try await logged(number, "cancel") { try await sending(in: account) { try await broker.cancelOrder(id: id, in: account) } }
+        trading.cancelsSent.insert(id)
+        if let order, order.status.isWorking { await noteHandCancelAsked(for: [order]) }
+        do {
+            try await logged(number, "cancel") { try await sending(in: account) { try await broker.cancelOrder(id: id, in: account) } }
+        } catch {
+            let mayHaveLeft = switch error as? BrokerError {
+            case .notConnected?, .anotherAccount?: true
+            default: !connectionState.isConnected
+            }
+            if !mayHaveLeft {
+                trading.cancelsSent.remove(id)
+                await unmarkHandCancelAsked(for: [id])
+            }
+            throw error
+        }
         bumpVersion()
     }
 
@@ -3249,10 +3284,26 @@ public final class KeelStore {
             orderThreads.refused("cancel all", number: (orderThreads.reviewed?.number ?? 0), by: "the trade gate", ["why": gate.reason])
             throw KeelStoreOrderGateError.blocked(gate)
         }
-        for order in liveOpenOrders where order.status.isWorking {
+        let targets = ordersOfCancelAll
+        for order in targets {
+            trading.cancelsSent.insert(order.id)
             _ = orderThreads.sending("cancelling", contract: order.contract, id: order.id, ["all": true, "status": order.status])
         }
-        try await logged(0, "cancel all") { try await sending(in: account) { try await broker.cancelAllOrders(in: account) } }
+        await noteHandCancelAsked(for: targets)
+        do {
+            try await logged(0, "cancel all") { try await sending(in: account) { try await broker.cancelAllOrders(in: account) } }
+        } catch {
+            let mayHaveLeft = switch error as? BrokerError {
+            case .notConnected?, .anotherAccount?: true
+            default: !connectionState.isConnected
+            }
+            if !mayHaveLeft {
+                let ids = Set(targets.map(\.id))
+                trading.cancelsSent.subtract(ids)
+                await unmarkHandCancelAsked(for: ids)
+            }
+            throw error
+        }
         bumpVersion()
     }
 
@@ -3811,6 +3862,7 @@ public final class KeelStore {
         (alertWatch.havePositionsCome, alertWatch.haveOrdersCome) = (true, true)
         ordersCame()
         positionsCame()
+        rememberWorkingStops()
     }
 
     /// The lists of orders as they are now, for an answer that is faster than its events. `false` when Keel has gone to another account
@@ -3965,10 +4017,15 @@ public final class KeelStore {
             let previous = gatewayInfo
             gatewayInfo = info
             dataBudget = info.budget
-            if listsMayBeWhole() {
+            let listsChanged = listsMayBeWhole()
+            if listsChanged {
+                await followStopsThatMayGo()
                 await runLiveAlertEvaluation()
                 // The list itself comes right after the word that it is whole: until then no notice is over (`JN4-S-X1`).
                 if previous?.knowsPositions != false || !info.knowsPositions { _ = await optionRisksMayHaveChanged() }
+            }
+            if listsChanged || previous?.knowsFinishedOrders != info.knowsFinishedOrders {
+                await followWatchedStops()
             }
             let onlyBudgetChanged: Bool
             if let previous {
@@ -3996,6 +4053,7 @@ public final class KeelStore {
                     showsOrders: info.showsOrders,
                     knowsPositions: info.knowsPositions,
                     knowsOrders: info.knowsOrders,
+                    knowsFinishedOrders: info.knowsFinishedOrders,
                     dataSeen: info.dataSeen
                 )
                 onlyBudgetChanged = (normalizedInfo == previous)
@@ -4032,6 +4090,8 @@ public final class KeelStore {
             positionsCame()
             await followStopsGone()
             await followStopsThatMayGo()
+            await forgetSettledClosings()
+            await followWatchedStops()
             if !trading.watchedEntries.isEmpty { await followPartsOfAnotherSize() }
             for pos in positions {
                 registerContract(pos.contract)
@@ -4074,13 +4134,16 @@ public final class KeelStore {
         case .orderUpdated(let order):
             registerContract(order.contract)
             upsertOpenOrder(order)
+            if order.status.isWorking, order.isProtectiveStopOrder { rememberWorkingStops(among: [order]) }
             orderThreads.statusCame(order)
             await followSentOrder(update: order)
+            await followWatchedStops()
 
         case .ordersSnapshot(_, let open, let completed):
             for ord in open { registerContract(ord.contract) }
             for comp in completed { registerContract(comp.order.contract) }
-            let previousOpenIds = Set(liveOpenOrders.map(\.id))
+            let previousOpen = liveOpenOrders
+            let previousOpenIds = Set(previousOpen.map(\.id))
             let wereOrdersKnown = areOrdersKnown
             liveOpenOrders = open
             if wereOrdersKnown {
@@ -4094,6 +4157,20 @@ public final class KeelStore {
             ordersCame()
             for order in open + completed.map(\.order) { orderThreads.statusCame(order) }
             await followSentOrder()
+            // A working protective stop that disappeared across an outage or snapshot into completed cancelled orders (A220).
+            func sameOrder(_ a: Order, _ b: Order) -> Bool {
+                if let p = a.permId, let q = b.permId { return p == q }
+                return a.id == b.id
+            }
+            for prev in previousOpen where prev.status.isWorking && prev.isProtectiveStopOrder
+                && !open.contains(where: { sameOrder(prev, $0) && $0.status.isWorking }) {
+                if let ended = completed.first(where: { sameOrder(prev, $0.order) && $0.outcome == .cancelled }) {
+                    let stopsBefore = workingStopIds(for: prev.contract, side: prev.side, besides: [prev.id, ended.order.id], among: previousOpen)
+                    await notifyEndOfOrder(id: ended.order.id, stopsBefore: stopsBefore)
+                }
+            }
+            rememberWorkingStops(among: open)
+            await followWatchedStops()
 
         case .orderRejected(let account, let orderId, let code, let reason):
             orderThreads.told("refused", orderId: orderId, ["by": "IBKR", "code": code, "why": reason])
@@ -4204,7 +4281,8 @@ public final class KeelStore {
             await resolveUnansweredOrder(id: orderId, isChange: isChange, hasArrived: hasArrived, order: order)
 
         case .orderCancelled(let account, let orderId, let reason, let at):
-            orderThreads.told("cancelled", orderId: orderId, ["why": reason, "at": at])
+            let logReason = reason == CompletedOrder.endedUnseenText ? "ended unseen" : reason
+            orderThreads.told("cancelled", orderId: orderId, ["why": logReason, "at": at])
             guard await readOrders(of: account) else { return }
             await followSentOrder()
             await notifyEndOfOrder(id: orderId)

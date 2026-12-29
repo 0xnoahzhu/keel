@@ -44,6 +44,58 @@ struct OrderTally: Sendable, Hashable {
 // MARK: - The Stop That Went
 
 extension KeelStore {
+    /// How much of a held position working protective stops cover (A220).
+    enum StopCoverageState: Sendable, Equatable {
+        /// Not held on the opposite side of `exit`, or working protective stops cover all of the held position.
+        case covered
+        /// Held, with no working protective stop covering any of it.
+        case none(position: Decimal)
+        /// Held, with working protective stops covering `covered` of `position` (`0 < covered < position`).
+        case partial(covered: Decimal, position: Decimal)
+
+        var coveredQuantity: Decimal {
+            switch self {
+            case .covered: .greatestFiniteMagnitude
+            case .none: 0
+            case .partial(let covered, _): covered
+            }
+        }
+    }
+
+    /// Adds up the working protective stops on `(contract, exit)`: `remaining(side, of:)`; stops of one OCA group count once with the largest;
+    /// those held for an entry count nothing (A220). `nil` until connected with complete positions and orders.
+    func stopCoverage(of contract: Contract, exit side: OrderSide, besides ids: [String] = []) -> StopCoverageState? {
+        guard connectionState.isConnected, alertWatch.hasLivePositions, alertWatch.hasLiveOrders else { return nil }
+        let raw = livePositions.filter { $0.contract.holdingKey == contract.holdingKey }.reduce(Decimal.zero) { $0 + $1.quantity }
+        let position: Decimal = switch side {
+        case .sell: raw > 0 ? raw : 0
+        case .buy: raw < 0 ? -raw : 0
+        }
+        guard position > 0 else { return .covered }
+        let covered = Self.stopCoverageSum(
+            among: liveOpenOrders.filter { !ids.contains($0.id) }, contract: contract, exit: side
+        )
+        if covered >= position { return .covered }
+        if covered <= 0 { return .none(position: position) }
+        return .partial(covered: covered, position: position)
+    }
+
+    /// Sums working protective stop sizes on `(contract, exit)` with the OCA-group max rule and excluding child-held stops.
+    static func stopCoverageSum(among orders: [Order], contract: Contract, exit side: OrderSide) -> Decimal {
+        var standalone = Decimal.zero
+        var byGroup: [String: Decimal] = [:]
+        for order in orders where order.isProtectiveStopOrder && !OrderWaitingReason.hasChildHold(order.whyHeld) {
+            let remaining = order.remaining(side, of: contract)
+            guard remaining > 0 else { continue }
+            if let group = order.ocaGroup, !group.isEmpty {
+                byGroup[group] = max(byGroup[group] ?? 0, remaining)
+            } else {
+                standalone += remaining
+            }
+        }
+        return standalone + byGroup.values.reduce(Decimal.zero, +)
+    }
+
     /// Whether the account holds what an order on this side would close, and no stop works for it. `nil` as long as the positions or the
     /// orders are not known: after the start and after an outage they come one after the other.
     func isHeldWithoutStop(_ contract: Contract, exit side: OrderSide, besides ids: [String] = []) -> Bool? {
@@ -93,11 +145,15 @@ extension KeelStore {
         )
     }
 
-    /// Called when positions or orders have changed: a notice that says the position has no stop is over when it has one, or is closed.
+    /// Called when positions or orders have changed: a notice that says the position has no stop is over when it has one, or is closed;
+    /// one that says stops cover a part is over when stops cover the whole position again, or the position is gone.
     func followStopsGone() async {
         let over = notificationEntries.filter { entry in
-            guard !entry.isOver, entry.item.needsAction, let notice = entry.item.order,
-                  let stop = notice.stopsGone?.first ?? (notice.news == .leftWithoutStop ? notice.draft : nil) else { return false }
+            guard !entry.isOver, entry.item.needsAction, let notice = entry.item.order else { return false }
+            if notice.news == .stopsCoverPart {
+                return stopCoverage(of: notice.draft.contract, exit: notice.draft.side) == .covered
+            }
+            guard let stop = notice.stopsGone?.first ?? (notice.news == .leftWithoutStop ? notice.draft : nil) else { return false }
             return isHeldWithoutStop(notice.draft.contract, exit: stop.side) == false
         }
         guard !over.isEmpty else { return }
@@ -173,7 +229,7 @@ extension KeelStore {
                 case .filled: _ = await takeReplaced(by: ended.order.id)
                 case .cancelled, .expired: await notifyEndOfOrder(id: ended.order.id)
                 case .rejected:
-                    let reason = ended.order.rejectReason ?? ended.statusText
+                    let reason = ended.order.rejectReason ?? ended.displayStatusText
                     await tellEnd(
                         ended.order, as: .rejected, detail: reason.isEmpty ? "" : "IBKR: \(TradingPhrases.withStop(reason))",
                         replaced: await takeReplaced(by: ended.order.id)

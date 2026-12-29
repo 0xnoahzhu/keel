@@ -110,13 +110,19 @@ extension ComboReviewSubject {
 // MARK: - A Stop Whose End Came Too Late
 
 /// An order whose cancel had left for a closing order when Keel stopped waiting: the closing order was not sent (JN3-C3). Also a stop whose
-/// cancel somebody asked for, and of which Keel has said that it still works (A216).
+/// cancel somebody asked for, and of which Keel has said that it still works (A216), and one that was cancelled without Keel (A220).
 struct StopOfAFailedClose: Sendable {
     let order: Order
     /// `false`: the cancel was a wish of its own, and there is no closing order to speak of.
     var isOfClosing = true
     /// Keel has said that it still works. Whoever has read that counts on it.
     var wasSaidToWork = false
+    /// Somebody at TWS has cancelled it, or IBKR: nobody has asked Keel for it, and nobody here has read that it goes.
+    var isFromElsewhere = false
+    /// Whether partial stop coverage counts as uncovered (`stopsCoverPart`, A220). `false` for A105/A106/A216 closing orders.
+    var checksFullCoverage = false
+    /// Working protective stop ids on the same contract and side that were already open before this stop ended (detects cancel-and-replace).
+    var stopsAlreadyWorking: Set<String> = []
     /// It has ended, and it is not clear yet what that means: the positions or the orders are not known, or the position may just be going.
     var end: (completed: CompletedOrder, entryId: String, since: Date)?
     /// Since when it is in none of the lists.
@@ -172,36 +178,137 @@ extension KeelStore {
         followCancel(of: left)
     }
 
-    /// Tells the end of such an order as what it is: the closing order was not sent, and the position has no stop. `false` for every other one.
+    /// Working protective stop ids currently on `(contract, side)` (excluding `ids` and child-held stops).
+    func workingStopIds(for contract: Contract, side: OrderSide, besides ids: [String] = [], among orders: [Order]? = nil) -> Set<String> {
+        Set((orders ?? liveOpenOrders).filter {
+            !ids.contains($0.id) && $0.isProtectiveStopOrder && !OrderWaitingReason.hasChildHold($0.whyHeld)
+                && $0.remaining(side, of: contract) > 0
+        }.map(\.id))
+    }
+
+    private static func matchesStop(_ a: Order, _ b: Order) -> Bool {
+        if let p = a.permId, let q = b.permId { return p == q }
+        return a.id == b.id
+    }
+
+    /// A stop that worked was cancelled, and not by Keel: at TWS, by another program or by IBKR (A220). Its position may have none now
+    /// or only a part covered, which is told like the end of a stop that Keel had said to work.
+    func followIfCancelledElsewhere(_ ended: CompletedOrder, stopsBefore: Set<String>? = nil) {
+        let order = ended.order
+        guard ended.outcome == .cancelled, order.isProtectiveStopOrder,
+              !trading.stopsOfFailedClose.values.contains(where: { Self.matchesStop($0.order, order) }),
+              !isCancelledByKeel(order), !wentWithAnother(ended) else { return }
+        // A DAY/GTD stop whose own time ran out overnight (e.g. Mac slept over the close and neither list names it) is no alarm (5a).
+        if (ended.isEndedUnseen || ended.statusText == "Cancelled" || ended.statusText.isEmpty), hasStopRunOut(order) { return }
+        let existing = stopsBefore ?? workingStopIds(for: order.contract, side: order.side, besides: [order.id])
+        trading.stopsOfFailedClose[order.id] = StopOfAFailedClose(
+            order: order, isOfClosing: false, wasSaidToWork: true, isFromElsewhere: true, checksFullCoverage: true,
+            stopsAlreadyWorking: existing
+        )
+    }
+
+    /// Whether Keel has sent the cancel itself, in this run or, for a closing order that still works, in an earlier one.
+    private func isCancelledByKeel(_ order: Order) -> Bool {
+        trading.cancelsSent.contains(order.id) || trading.replacedOrders.values.joined().contains { replaced in
+            if let permId = replaced.permId, let own = order.permId { return permId == own }
+            return replaced.id == order.id
+        }
+    }
+
+    /// Whether IBKR cancelled this stop because another order ended: its entry, which has a word of its own (`followPartsOfAnotherSize`), or
+    /// the target beside it, which filled. A stop whose entry has not filled protected nothing yet.
+    func wentWithAnother(_ ended: CompletedOrder) -> Bool {
+        let order = ended.order
+        if let group = order.ocaGroup, !group.isEmpty,
+           liveCompletedOrders.contains(where: { $0.order.id != order.id && $0.outcome == .filled && $0.order.ocaGroup == group }) { return true }
+        // A filled sibling sharing the same parent entry (bracket target even without an OCA group name).
+        if liveCompletedOrders.contains(where: { other in
+            guard other.order.id != order.id, other.outcome == .filled,
+                  other.order.contract.holdingKey == order.contract.holdingKey, other.order.side == order.side else { return false }
+            if let p = order.parentPermId, let q = other.order.parentPermId { return p == q }
+            if let p = order.parentId, p != 0, other.order.parentId == p, other.order.clientId == order.clientId { return true }
+            return false
+        }) { return true }
+        if let entry = liveOpenOrders.first(where: { $0.status.isWorking && Self.isPart(order, of: $0) }) { return entry.filledQuantity == 0 }
+        guard let entry = liveCompletedOrders.first(where: { Self.isPart(order, of: $0.order) }) else { return false }
+        guard entry.order.filledQuantity > 0 else { return true }
+        // Its parts were looked at already, and the stop worked on.
+        guard entry.outcome != .filled, !trading.judgedEntries.contains(entry.order.id), let its = ended.completedAt, let the = entry.completedAt else { return false }
+        return abs(its.timeIntervalSince(the)) <= Self.secondsWithTheEntry
+    }
+
+    /// Tells the end of such an order as what it is: the closing order was not sent, and the position has no stop (or stops cover a part).
+    /// `false` for every other one.
     func tellEndAfterFailedClose(_ ended: CompletedOrder, id: String) async -> Bool {
-        guard let stop = trading.stopsOfFailedClose[ended.id] else { return false }
+        let trackedKey = trading.stopsOfFailedClose[ended.id] != nil
+            ? ended.id
+            : trading.stopsOfFailedClose.first { Self.matchesStop($0.value.order, ended.order) }?.key
+        guard let trackedKey, let stop = trading.stopsOfFailedClose[trackedKey] else { return false }
         let order = ended.order
         if stop.isStop, stop.end == nil {
-            let isWithout = isHeldWithoutStop(order.contract, exit: order.side, besides: [order.id])
+            let needsWait: Bool
+            if stop.checksFullCoverage {
+                let coverage = stopCoverage(of: order.contract, exit: order.side, besides: [order.id])
+                needsWait = coverage == nil || (coverage != .covered && stop.wasSaidToWork)
+            } else {
+                let isWithout = isHeldWithoutStop(order.contract, exit: order.side, besides: [order.id])
+                needsWait = isWithout == nil || (isWithout == true && stop.wasSaidToWork)
+            }
             // After an outage the lists come one after the other. `followStopsThatMayGo` tells it when it is clear.
-            if isWithout == nil || (isWithout == true && stop.wasSaidToWork) {
-                trading.stopsOfFailedClose[ended.id]?.end = (ended, id, clock.now)
+            if needsWait {
+                trading.stopsOfFailedClose[trackedKey]?.end = (ended, id, clock.now)
                 lookAgainAtStops()
                 return true
             }
         }
-        trading.stopsOfFailedClose[ended.id] = nil
-        // One that worked on until its own time was over did what it was to do.
-        let hasRunOut = ended.outcome == .expired && stop.wasSaidToWork
-        let isUnprotected = stop.isStop && !hasRunOut && isLeftWithoutStop([order])
+        trading.stopsOfFailedClose[trackedKey] = nil
+        // One that worked on until its own time was over did what it was to do (including DAY/GTD after sleep, 5a).
+        let hasRunOut = stop.wasSaidToWork && (
+            ended.outcome == .expired
+                || (ended.outcome == .cancelled && (ended.isEndedUnseen || ended.statusText == "Cancelled" || ended.statusText.isEmpty) && hasStopRunOut(order))
+        )
+        let isReplaced = stop.isFromElsewhere
+            && !workingStopIds(for: order.contract, side: order.side, besides: [order.id]).subtracting(stop.stopsAlreadyWorking).isEmpty
+        let isAsExpected = stop.isFromElsewhere && (isCancelledByKeel(order) || wentWithAnother(ended) || isReplaced)
+        let coverage: StopCoverageState?
+        if stop.isStop && !hasRunOut && !isAsExpected {
+            if stop.checksFullCoverage {
+                coverage = stopCoverage(of: order.contract, exit: order.side, besides: [order.id])
+            } else {
+                coverage = isLeftWithoutStop([order]) ? .none(position: 0) : .covered
+            }
+        } else {
+            coverage = .covered
+        }
+        let isUnprotected = coverage != nil && coverage != .covered
         // It worked on, and its end takes nothing away: an end like any other, unless the sheet still waits for it.
         if stop.wasSaidToWork, !isUnprotected, !(stop.isOfClosing && trading.review?.review.waitsForEnd(of: order.id) == true) { return false }
+        if isUnprotected, let coverage {
+            let isKnownCancelled = !ended.isEndedUnseen
+            let tellsElsewhere = stop.isFromElsewhere && isKnownCancelled
+            await deliverStopWarning(
+                order: order,
+                coverage: coverage,
+                id: id,
+                isOfClosing: stop.isOfClosing,
+                isFromElsewhere: tellsElsewhere,
+                isKnownCancelled: isKnownCancelled,
+                isUnseenAfterOutage: ended.isEndedUnseen && !stop.isFromElsewhere,
+                brokerWords: tellsElsewhere ? Self.reasonOfEnd(ended) : nil
+            )
+            return true
+        }
         let english = Localizer.english
         let detail = [
             stop.isOfClosing ? english.string("close.fact.notSentThen") : nil,
-            ended.statusText == Self.endedUnseen ? english.string("became.fact.unseen") : nil,
-            isUnprotected ? english.string("close.fact.noStopNow") : nil
+            ended.isEndedUnseen ? english.string("became.fact.unseen") : nil
         ].compactMap(\.self).joined(separator: " ")
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
-        let notice = OrderNotice(
-            isUnprotected ? .leftWithoutStop : ended.outcome == .expired ? .expired : .cancelled, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract),
+        var notice = OrderNotice(
+            ended.outcome == .expired ? .expired : .cancelled, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract),
             detail: detail, orderQuantity: order.totalQuantity
         )
+        notice.take(OrderTally(order))
         await deliverCategoryNotification(
             preferenceKind: .reject,
             soundCue: .reject,
@@ -222,12 +329,69 @@ extension KeelStore {
             ),
             orderId: order.id
         )
-        await sayLateEnd(of: order, isOfClosing: stop.isOfClosing)
+        await sayLateEnd(of: order, isOfClosing: stop.isOfClosing, coverage: .covered, isKnownCancelled: !ended.isEndedUnseen)
         return true
     }
 
-    /// Stands in for IBKR's words about an order that is in none of its lists any more.
-    static let endedUnseen = "keel.ended-unseen"
+    /// Delivers the red warning notice (`leftWithoutStop` or `stopsCoverPart`) at the bell and on the page behind it (A109, A216, A220).
+    func deliverStopWarning(
+        order: Order,
+        coverage: StopCoverageState,
+        id: String,
+        isOfClosing: Bool,
+        isFromElsewhere: Bool,
+        isKnownCancelled: Bool,
+        isUnseenAfterOutage: Bool,
+        brokerWords: String?
+    ) async {
+        let english = Localizer.english
+        let isPartial: Bool
+        if case .partial = coverage { isPartial = true } else { isPartial = false }
+        let detail = [
+            isOfClosing ? english.string("close.fact.notSentThen") : nil,
+            isFromElsewhere ? english.string("close.fact.elsewhere") : nil,
+            isUnseenAfterOutage ? english.string("became.fact.unseen") : nil,
+            isPartial ? nil : english.string("close.fact.noStopNow")
+        ].compactMap(\.self).joined(separator: " ")
+        let phrases = TradingPhrases(localizer: .english, now: clock.now)
+        var notice = OrderNotice(
+            isPartial ? .stopsCoverPart : .leftWithoutStop, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract),
+            detail: detail, orderQuantity: order.totalQuantity, brokerWords: brokerWords
+        )
+        if case .partial(let covered, let position) = coverage {
+            notice.stopsCover = covered
+            notice.positionSize = position
+        }
+        notice.take(OrderTally(order))
+        await deliverCategoryNotification(
+            preferenceKind: .reject,
+            soundCue: .reject,
+            owner: .account(order.accountId),
+            item: NotificationItem(
+                id: id,
+                timestamp: clock.now,
+                kind: .order,
+                symbol: order.contract.symbol,
+                title: phrases.title(of: notice),
+                body: phrases.body(of: notice, at: clock.now),
+                destination: "orders",
+                actionLabel: "Show in Orders",
+                facts: Self.orderIdFacts(order),
+                needsAction: true,
+                isUnread: true,
+                order: notice
+            ),
+            orderId: order.id
+        )
+        await sayLateEnd(of: order, isOfClosing: isOfClosing, coverage: coverage, isKnownCancelled: isKnownCancelled)
+    }
+
+    /// What IBKR said about the end of an order, when it is more than that it was cancelled.
+    static func reasonOfEnd(_ ended: CompletedOrder) -> String? {
+        guard !ended.isEndedUnseen else { return nil }
+        let words = ended.statusText
+        return ["", "Cancelled", "Cancelled by Trader", "Expired"].contains(words) ? nil : words
+    }
 
     /// Called after every message. A stop that a closing order was to take the place of is followed until it is clear what became of it,
     /// however often it was said to work on: IBKR can confirm a cancel at any time (A216). Its record goes when the position is gone, when
@@ -245,25 +409,31 @@ extension KeelStore {
             if let end = stop.end {
                 guard !stop.wasSaidToWork || clock.now.timeIntervalSince(end.since) >= StopOfAFailedClose.secondsForThePosition else { continue }
                 if await !tellEndAfterFailedClose(end.completed, id: end.entryId) {
-                    await tellEnd(end.completed.order, as: end.completed.outcome == .expired ? .expired : .cancelled, id: end.entryId, detail: "", replaced: [])
+                    let why = stop.isFromElsewhere ? Self.reasonOfEnd(end.completed).map(TradingPhrases.withStop) : nil
+                    await tellEnd(
+                        end.completed.order, as: end.completed.outcome == .expired ? .expired : .cancelled, id: end.entryId, detail: why ?? "", replaced: []
+                    )
                 }
                 continue
             }
-            if liveOpenOrders.contains(where: { $0.id == id && $0.status.isWorking }) {
+            if liveOpenOrders.contains(where: { Self.matchesStop(stop.order, $0) && $0.status.isWorking }) {
                 trading.stopsOfFailedClose[id]?.missingSince = nil
                 if stop.wasSaidToWork, !isHeld(stop.order.contract, exit: stop.order.side) { trading.stopsOfFailedClose[id] = nil }
-            } else if let ended = liveCompletedOrders.first(where: { $0.order.id == id }) {
+            } else if let ended = liveCompletedOrders.first(where: { Self.matchesStop(stop.order, $0.order) }) {
                 switch ended.outcome {
                 case .cancelled, .expired:
-                    await notifyEndOfOrder(id: id)
+                    await notifyEndOfOrder(id: ended.order.id)
                     if trading.stopsOfFailedClose[id]?.end == nil { trading.stopsOfFailedClose[id] = nil }
                 // Both have a message of their own.
                 case .filled, .rejected: trading.stopsOfFailedClose[id] = nil
                 }
             } else if let since = stop.missingSince {
                 guard clock.now.timeIntervalSince(since) >= OrderAnswers.patience else { continue }
-                let unseen = CompletedOrder(order: stop.order, completedAt: clock.now, outcome: .cancelled, statusText: Self.endedUnseen)
-                if isLeftWithoutStop([stop.order]) {
+                let unseen = CompletedOrder(order: stop.order, completedAt: clock.now, outcome: .cancelled, statusText: CompletedOrder.endedUnseenText)
+                let needsNotice = stop.checksFullCoverage
+                    ? stopCoverage(of: stop.order.contract, exit: stop.order.side, besides: [stop.order.id]).map { $0 != .covered } == true
+                    : isLeftWithoutStop([stop.order])
+                if needsNotice {
                     trading.stopsOfFailedClose[id]?.end = (unseen, "ord-end-\(id)-unseen", since)
                     _ = await tellEndAfterFailedClose(unseen, id: "ord-end-\(id)-unseen")
                 }
@@ -312,6 +482,7 @@ extension KeelStore {
                 if isMissing { _ = await readOrders(of: account) }
                 await followStopsThatMayGo()
                 await forgetSettledClosings()
+                await syncWatchedStops()
                 bumpVersion()
             }
             guard !Task.isCancelled else { return }
@@ -332,22 +503,37 @@ extension KeelStore {
     /// The same where the user looks: in the sheet that is still open, with `Review Again`, and on the page behind it (`PRF-orders-8`).
     /// The orders of one closing order can end one after the other: the words name all of them, so that the end of a limit order does not
     /// take the place of the word that the stop is gone.
-    private func sayLateEnd(of order: Order, isOfClosing: Bool) async {
+    private func sayLateEnd(of order: Order, isOfClosing: Bool, coverage: StopCoverageState, isKnownCancelled: Bool) async {
         guard order.accountId == shownAccount else { return }
         if isOfClosing { trading.goneOfFailedClose.append(order) }
         let gone = isOfClosing ? trading.goneOfFailedClose.filter { $0.contract.holdingKey == order.contract.holdingKey } : [order]
-        let isUnprotected = isLeftWithoutStop(gone)
         let phrases = TradingPhrases(localizer: localizer, now: clock.now)
         let label = phrases.contractLabel(order.contract)
+        let stateLine: String?
+        let isWarning: Bool
+        switch coverage {
+        case .partial(let covered, let position):
+            isWarning = true
+            let head = localizer.format(
+                "notifications.fact.sample.stopsCoverPart", label, KeelFormat.quantity(covered), KeelFormat.quantity(position)
+            )
+            stateLine = localizer.format("notifications.order.sentence", head)
+        case .none:
+            isWarning = true
+            stateLine = localizer.format("late.noStop", label)
+        case .covered:
+            isWarning = isOfClosing ? isLeftWithoutStop(gone) : false
+            stateLine = isWarning ? localizer.format("late.noStop", label) : nil
+        }
         let text = phrases.together([
-            localizer.format("late.cancelledNow", localizer.list(gone.map { OrderReviewViewModel.name(of: $0, phrases: phrases) })),
+            isKnownCancelled ? localizer.format("late.cancelledNow", localizer.list(gone.map { OrderReviewViewModel.name(of: $0, phrases: phrases) })) : nil,
             isOfClosing ? localizer.string("close.fact.notSentThen") : nil,
-            isUnprotected ? localizer.format("late.noStop", label) : nil
+            stateLine
         ].compactMap(\.self), isFullWidth: localizer.language == .simplifiedChinese)
         let isLast = !liveOpenOrders.contains { trading.stopsOfFailedClose[$0.id] != nil && $0.status.isWorking && $0.works(on: order.contract) }
         if isOfClosing { trading.review?.replacedOrderEnded(order.id, text: text, isLast: isLast) }
         // Behind the sheet: it stands there when the sheet closes, whatever else the page had to say before.
-        await undoStack.postNote(in: Self.orderNotes, text: text, kind: isUnprotected ? .warning : .info, atBell: .already)
+        await undoStack.postNote(in: Self.orderNotes, text: text, kind: isWarning ? .warning : .info, atBell: .already)
         await refreshTradingNotes()
     }
 }

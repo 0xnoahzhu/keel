@@ -527,7 +527,7 @@ public final class ReplayHistorySource: ReplayDataSource {
         let price = (order.relevantLimitPrice ?? order.relevantStopPrice ?? order.relevantTriggerPrice)
             .map { " \(KeelFormat.price($0, isOption: completed.order.contract.kind == .option))" } ?? ""
         let type = orderTypeWords[order.orderType] ?? order.orderType
-        return "\(completed.statusText) \u{00B7} \(order.side.label) \(type)\(price) \u{00D7} \(KeelFormat.quantity(order.totalQuantity)) \(order.contract.symbol)"
+        return "\(completed.displayStatusText) \u{00B7} \(order.side.label) \(type)\(price) \u{00D7} \(KeelFormat.quantity(order.totalQuantity)) \(order.contract.symbol)"
     }
 }
 
@@ -585,7 +585,7 @@ extension KeelStore {
             text = HistoryWords(localizer: localizer).sentence(trade)
         } else if let completed = liveCompletedOrders.first(where: { $0.id == event.referenceId }) {
             let order = completed.order
-            text = "\(phrases.reason(completed.statusText)) \u{00B7} "
+            text = "\(phrases.reason(completed.displayStatusText)) \u{00B7} "
                 + "\(phrases.title(of: OrderTicketViewModel.draft(for: order))) \u{00D7} \(KeelFormat.quantity(order.totalQuantity)) \(order.contract.symbol)"
         } else {
             text = phrases.line(phrases.withDays(ofContractsIn: event.text))

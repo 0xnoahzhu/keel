@@ -6080,3 +6080,9 @@
 "cards.drawn.flat.8.k2" = "平静";
 "cards.drawn.flat.8.k6" = "图：海面平静，今日无事。";
 "cards.drawn.flat.12.k0" = "平静";
+
+/* A220 */
+"close.fact.elsewhere" = "不是在 Keel 里撤的单。";
+"notifications.fact.sample.stopsCoverPart" = "%@ 的止损只盖住 %@ / %@";
+"peek.notice.short.stopsCoverPart" = "止损未盖全";
+"peek.notice.mark.stopsCoverPart" = "%@ 起止损未盖全";

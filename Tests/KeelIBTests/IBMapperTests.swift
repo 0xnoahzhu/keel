@@ -231,9 +231,37 @@ struct IBMapperTests {
         #expect(first.isMissing && first.gone.isEmpty && registry.open.count == 2)
         let second = registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book)
         #expect(second.gone.map(\.outcome) == [.cancelled] && registry.open.count == 1)
+        #expect(second.gone.first?.isEndedUnseen == true && second.gone.first?.statusText == CompletedOrder.endedUnseenText)
+        #expect(second.gone.first?.displayStatusText == "Cancelled")
         registry.doubtUnanswered(book: book)
         _ = registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book)
         #expect(registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book).gone.first?.statusText.contains("does not know") == true)
+    }
+
+    @Test("A220 5a: an order missing from both lists twice is marked endedUnseen, distinct from an explicit cancel by IBKR")
+    func endedUnseenDistinctFromExplicitCancel() throws {
+        var registry = IBOrderRegistry(accountId: "DU0000000")
+        let book = IBContractBook()
+        _ = registry.apply(Self.event(900, orderId: 5), ownClientId: 0, at: Self.now, book: book)
+        _ = registry.apply(Self.event(901, orderId: 6), ownClientId: 0, at: Self.now, book: book)
+
+        // Explicit cancel via orderStatus keeps "Cancelled" (not endedUnseen).
+        let explicitStatus = IBOrderStatusEvent(
+            orderId: 6, status: "Cancelled", filled: 0, remaining: 10, avgFillPrice: 0,
+            permId: 901, parentId: 0, lastFillPrice: 0, clientId: 0, whyHeld: nil, mktCapPrice: nil
+        )
+        guard case .finished(let explicit) = registry.apply(explicitStatus, ownClientId: 0, at: Self.now, book: book) else {
+            Issue.record("Expected explicit cancel to finish order 901"); return
+        }
+        #expect(!explicit.isEndedUnseen && explicit.statusText == "Cancelled" && explicit.displayStatusText == "Cancelled")
+
+        // Missing from open orders twice without any completedOrder entry marks endedUnseen.
+        let first = registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book)
+        #expect(first.isMissing && first.gone.isEmpty)
+        let second = registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book)
+        let unseen = try #require(second.gone.first)
+        #expect(unseen.outcome == .cancelled && unseen.isEndedUnseen && unseen.statusText == CompletedOrder.endedUnseenText)
+        #expect(unseen.displayStatusText == "Cancelled")
     }
 
     @Test("A preview answers like an order and is none")

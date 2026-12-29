@@ -1136,7 +1136,7 @@ public final class NotificationsViewModel {
         }
         return rejected.first { completed in
             (item.symbol == nil || completed.order.contract.symbol == item.symbol)
-                && item.body == "IBKR: \(completed.order.rejectReason ?? completed.statusText)."
+                && item.body == "IBKR: \(completed.order.rejectReason ?? completed.displayStatusText)."
         }?.order
     }
 

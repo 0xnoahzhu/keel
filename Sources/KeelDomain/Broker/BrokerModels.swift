@@ -481,6 +481,8 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
     public let knowsPositions: Bool
     /// The same for its open orders.
     public let knowsOrders: Bool
+    /// The same for its finished orders (`reqCompletedOrders` / `completedOrdersEnd`, A220).
+    public let knowsFinishedOrders: Bool
     /// What IBKR has sent for indexes and order books since Keel connected.
     public let dataSeen: BrokerDataSeen
 
@@ -509,6 +511,7 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         showsOrders: Bool = true,
         knowsPositions: Bool = true,
         knowsOrders: Bool = true,
+        knowsFinishedOrders: Bool = true,
         dataSeen: BrokerDataSeen = BrokerDataSeen()
     ) {
         _ = accountMode
@@ -559,6 +562,7 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         self.showsOrders = showsOrders
         self.knowsPositions = knowsPositions
         self.knowsOrders = knowsOrders
+        self.knowsFinishedOrders = knowsFinishedOrders
         self.dataSeen = dataSeen
     }
 
@@ -589,6 +593,7 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
             showsOrders: try container.decodeIfPresent(Bool.self, forKey: .showsOrders) ?? true,
             knowsPositions: try container.decodeIfPresent(Bool.self, forKey: .knowsPositions) ?? true,
             knowsOrders: try container.decodeIfPresent(Bool.self, forKey: .knowsOrders) ?? true,
+            knowsFinishedOrders: try container.decodeIfPresent(Bool.self, forKey: .knowsFinishedOrders) ?? true,
             dataSeen: try container.decodeIfPresent(BrokerDataSeen.self, forKey: .dataSeen) ?? BrokerDataSeen()
         )
     }

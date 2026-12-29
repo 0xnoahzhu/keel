@@ -128,4 +128,72 @@ struct WhatBecameOverTheWireTests {
         #expect(notices("parts-filled-", next).count == 1 && notices("stop-gone-", next).count == 1, "\(next.notificationEntries.map(\.id))")
         await second.performGracefulQuit()
     }
+
+    @Test("A220: a protective stop is cancelled from outside while Keel is closed: Run 2 tells it once, Run 3 tells nothing even after dismissing")
+    func stopCancelledWhileClosedOverTheWire() async throws {
+        let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a220-closed-wire")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let start = try #require(Rehearsal.start(from: "2026-12-22T10:30"))
+        let gateway = MockGateway(WireScenarioBuilder.rehearsalDay(at: start.shown, clientId: 41), clock: Rehearsal.clock(from: start), timing: .recorded)
+        await gateway.startLiving()
+        let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
+        let life = Task { while (try? await Task.sleep(for: .milliseconds(100))) != nil { await gateway.live() } }
+        let disk = try DiskStore(rootDirectory: root)
+        try await disk.saveGatewayChoice(GatewayChoice(host: SocketListener.host, port: listener.port, isReadOnly: false))
+        let words = ["KEEL_HAND": "/hand", "KEEL_TEST_REHEARSAL": "\(listener.port) orders", "KEEL_TEST_CLOCK": Rehearsal.word(for: start)]
+        var failure: (any Error)?
+        do {
+            // Run 1: hold MSFT (120 shares) and protect it with a stop, then quit.
+            let first = app(root: root, words: words)
+            await first.bootstrapWorkspace()
+            let store1 = try #require(first.store)
+            try await comes("may send") { store1.tradeGate.isAllowed }
+            try await comes("MSFT held") { store1.livePositions.contains { $0.contract.id == "stock:MSFT" } }
+            let msft = try #require(store1.livePositions.first { $0.contract.id == "stock:MSFT" })
+            let size = Int(truncating: msft.quantity as NSDecimalNumber)
+            let stop = try await store1.placeOrder(BrokerOrderRequest(
+                accountId: msft.accountId, contract: msft.contract, side: .sell, orderType: "STP", quantity: size, auxPrice: 11
+            ))
+            try await comes("stop works with permId") {
+                store1.liveOpenOrders.first { $0.id == stop.id && $0.status.isWorking }?.permId != nil
+            }
+            let permId = try #require(store1.liveOpenOrders.first { $0.id == stop.id }?.permId)
+            // Let the stop be written down before quitting.
+            try await Task.sleep(for: .milliseconds(200))
+            await first.performGracefulQuit()
+
+            // Cancelled outside Keel while Keel is closed.
+            await gateway.cancelFromOutside(permId: Int64(permId))
+
+            // Run 2: tells once, red, unread, Needs Action, with "Cancelled outside Keel.".
+            let second = app(root: root, words: words)
+            await second.bootstrapWorkspace()
+            let store2 = try #require(second.store)
+            try await comes("told in run 2") {
+                store2.notificationEntries.contains {
+                    $0.item.title == "MSFT has no stop" && $0.item.isUnread && $0.activeNeedsAction && $0.item.sign == .reject
+                }
+            }
+            try await Task.sleep(for: .seconds(3))
+            let warned = store2.notificationEntries.filter { $0.item.title == "MSFT has no stop" }
+            #expect(warned.count == 1, "\(warned.map(\.id))")
+            #expect(warned.first?.item.body.contains("Cancelled outside Keel.") == true, "\(warned.first?.item.body ?? "")")
+            // Dismiss the notice before quitting: Run 3 must still not tell again.
+            if let id = warned.first?.id { await store2.deleteNotification(id: id) }
+            await second.performGracefulQuit()
+
+            // Run 3: tells nothing.
+            let third = app(root: root, words: words)
+            await third.bootstrapWorkspace()
+            let store3 = try #require(third.store)
+            try await comes("run 3 connected with positions and orders") { store3.arePositionsKnown && store3.areOrdersKnown }
+            try await Task.sleep(for: .seconds(4))
+            #expect(!store3.notificationEntries.contains { $0.item.title == "MSFT has no stop" })
+            await third.performGracefulQuit()
+        } catch { failure = error }
+        life.cancel()
+        await listener.end()
+        await gateway.shutDown()
+        if let failure { throw failure }
+    }
 }

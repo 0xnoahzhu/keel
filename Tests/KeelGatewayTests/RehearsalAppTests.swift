@@ -300,6 +300,100 @@ struct RehearsalAppTests {
         }
     }
 
+    @Test("A220: the stop of a held stock is cancelled from outside, live: one red entry at the bell, never two")
+    func stopCancelledFromOutsideLive() async throws {
+        try await opens(orders: true) { _, store, gateway in
+            await comes("may send") { store.tradeGate.isAllowed }
+            await comes("the shares") { store.effectivePositions.contains { $0.contract.id == "stock:MSFT" } }
+            let msft = try #require(store.livePositions.first { $0.contract.id == "stock:MSFT" })
+            let stop = try await store.placeOrder(BrokerOrderRequest(
+                accountId: msft.accountId, contract: msft.contract, side: .sell, orderType: "STP", quantity: msft.quantity.wholeShares, auxPrice: 11
+            ))
+            await comes("the stop works with a permId") {
+                store.liveOpenOrders.first { $0.id == stop.id && $0.status.isWorking }?.permId != nil
+            }
+            let permId = try #require(store.liveOpenOrders.first { $0.id == stop.id }?.permId)
+            await gateway.cancelFromOutside(permId: Int64(permId))
+            await comes("told at the bell") {
+                store.notificationEntries.contains {
+                    $0.item.title == "MSFT has no stop" && $0.item.isUnread && $0.activeNeedsAction && $0.item.sign == .reject
+                }
+            }
+            // Wait past another poll cycle to confirm no duplicate entry appears.
+            try await Task.sleep(for: .seconds(4))
+            let forStop = store.notificationEntries.filter { $0.id.hasPrefix("ord-end-\(stop.id)-") }
+            #expect(forStop.count == 1, "\(forStop.map { ($0.id, $0.item.title) })")
+            #expect(store.notificationEntries.count { $0.item.title == "MSFT has no stop" } == 1)
+            #expect(forStop.first?.item.body.contains("Cancelled outside Keel.") == true, "\(forStop.first?.item.body ?? "")")
+        }
+    }
+
+    @Test("A220: the stop of a held stock is cancelled from outside during an outage: one red entry at the bell when back, never two")
+    func stopCancelledFromOutsideDuringOutage() async throws {
+        try await opens(orders: true) { _, store, gateway in
+            await comes("may send") { store.tradeGate.isAllowed }
+            await comes("the shares") { store.effectivePositions.contains { $0.contract.id == "stock:MSFT" } }
+            let msft = try #require(store.livePositions.first { $0.contract.id == "stock:MSFT" })
+            let stop = try await store.placeOrder(BrokerOrderRequest(
+                accountId: msft.accountId, contract: msft.contract, side: .sell, orderType: "STP", quantity: msft.quantity.wholeShares, auxPrice: 11
+            ))
+            await comes("the stop works with a permId") {
+                store.liveOpenOrders.first { $0.id == stop.id && $0.status.isWorking }?.permId != nil
+            }
+            let permId = try #require(store.liveOpenOrders.first { $0.id == stop.id }?.permId)
+            await gateway.failConnections(with: .connectionRefused("away"))
+            await gateway.dropConnections()
+            await comes("socket is gone") { !store.connectionState.isConnected }
+            await gateway.cancelFromOutside(permId: Int64(permId))
+            await gateway.failConnections(with: nil)
+            await comes("connection is back") { store.connectionState.isConnected }
+            await comes("told at the bell") {
+                store.notificationEntries.contains {
+                    $0.item.title == "MSFT has no stop" && $0.item.isUnread && $0.activeNeedsAction && $0.item.sign == .reject
+                }
+            }
+            try await Task.sleep(for: .seconds(4))
+            let forStop = store.notificationEntries.filter { $0.id.hasPrefix("ord-end-\(stop.id)-") }
+            #expect(forStop.count == 1, "\(forStop.map { ($0.id, $0.item.title) })")
+            #expect(store.notificationEntries.count { $0.item.title == "MSFT has no stop" } == 1)
+            #expect(forStop.first?.item.body.contains("Cancelled outside Keel.") == true, "\(forStop.first?.item.body ?? "")")
+        }
+    }
+
+    @Test("A220 5a: a GTC stop missing from both IBKR lists over the wire tells once without guessing the reason and never leaks the internal marker")
+    func stopMissingFromBothListsOverTheWire() async throws {
+        try await opens(orders: true) { _, store, gateway in
+            await comes("may send") { store.tradeGate.isAllowed }
+            await comes("the shares") { store.effectivePositions.contains { $0.contract.id == "stock:MSFT" } }
+            let msft = try #require(store.livePositions.first { $0.contract.id == "stock:MSFT" })
+            let stop = try await store.placeOrder(BrokerOrderRequest(
+                accountId: msft.accountId, contract: msft.contract, side: .sell, orderType: "STP",
+                quantity: msft.quantity.wholeShares, auxPrice: 11, tif: .gtc
+            ))
+            await comes("the stop works with a permId") {
+                store.liveOpenOrders.first { $0.id == stop.id && $0.status.isWorking }?.permId != nil
+            }
+            // Fresh scenario for the same account without this stop in either open or finished orders.
+            let start = try #require(Rehearsal.start(from: "2026-12-22T10:30"))
+            let withoutStop = WireScenarioBuilder.rehearsalDay(at: start.shown, clientId: 41)
+            await gateway.signIn(to: withoutStop)
+            await comes("reconnected and swept unseen stop") {
+                store.notificationEntries.contains {
+                    $0.item.title == "MSFT has no stop" && $0.item.isUnread && $0.activeNeedsAction && $0.item.sign == .reject
+                }
+            }
+            try await Task.sleep(for: .seconds(4))
+            let notices = store.notificationEntries.filter { $0.item.title == "MSFT has no stop" }
+            #expect(notices.count == 1, "\(notices.map { ($0.id, $0.item.body) })")
+            let body = try #require(notices.first?.item.body)
+            #expect(!body.contains("Cancelled outside Keel."), "\(body)")
+            #expect(!body.contains("Cancelled") && !body.lowercased().contains("expired"), "\(body)")
+            #expect(!body.contains(CompletedOrder.endedUnseenText))
+            let cancelledRow = await store.portfolioViewModel().cancelledTab.rows.first { $0.orderId == stop.id }
+            #expect(cancelledRow?.reasonText == "Cancelled", "\(String(describing: cancelledRow?.reasonText))")
+        }
+    }
+
     @Test("A109: the held spread of the rehearsal: sold as one order it closes in the builder, the review and the row; sold without its short leg, the sold calls are named")
     func closingTheHeldSpread() async throws {
         try await opens(orders: true) { _, store, _ in

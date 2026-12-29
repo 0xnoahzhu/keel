@@ -518,7 +518,7 @@ extension KeelStore {
             tell(.warning, "exclamationmark.triangle", localizer.string("notice.order.cancelRefused"), sentence.0, goal: goal, key: key)
         default:
             // A position without its stop, an answer that was lost and what else is rare: the head says it, the entry tells it.
-            guard order.stopsGone != nil || order.news == .stopGone || order.news == .leftWithoutStop else {
+            guard order.stopsGone != nil || order.news == .stopGone || order.news == .leftWithoutStop || order.news == .stopsCoverPart else {
                 // These entries begin with the whole order in English: too long for a head.
                 let head = switch order.news {
                 case .endedUnseen: localizer.string("notice.order.endedUnseen")
@@ -529,6 +529,17 @@ extension KeelStore {
                 return tell(
                     item.needsAction ? .warning : .info, Self.symbol(of: item), head,
                     pieces(ofSentence: Self.firstSentence(of: body)).joined(separator: " \u{00B7} "), goal: goal, key: key
+                )
+            }
+            if order.news == .stopsCoverPart {
+                let covered = KeelFormat.quantity(order.stopsCover ?? 0)
+                let position = KeelFormat.quantity(order.positionSize ?? order.quantity)
+                let shorter = order.draft.contract.option == nil ? [] : tradingPhrases.contractNameForms(order.draft.contract).dropFirst().map {
+                    localizer.format("notifications.fact.sample.stopsCoverPart", $0, covered, position)
+                }
+                return tell(
+                    .error, "xmark.octagon", title, "", shorter: "", shorterTitles: shorter, goal: goal, key: key,
+                    fact: key == nil ? nil : Self.withoutStopFact
                 )
             }
             let head = localizer.format("notice.order.noStop", tradingPhrases.contractLabel(order.draft.contract))

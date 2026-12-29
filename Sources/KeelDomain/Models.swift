@@ -239,6 +239,8 @@ public struct OrderNotice: Sendable, Hashable, Codable {
         case stopGone, endedUnseen
         /// A stop was cancelled for a closing order that did not leave: the position has none (A109).
         case leftWithoutStop
+        /// Remaining working stops cover only a part of the position after a stop went (A220).
+        case stopsCoverPart
     }
 
     public let news: News
@@ -263,6 +265,9 @@ public struct OrderNotice: Sendable, Hashable, Codable {
     public var permId: Int?
     /// The stops that went for this order or with it: the position has none.
     public var stopsGone: [OrderDraft]?
+    /// How much of the position the remaining working stops still cover, and how large the position is (A220).
+    public var stopsCover: Decimal?
+    public var positionSize: Decimal?
 
     public init(
         _ news: News,
@@ -295,7 +300,7 @@ public struct OrderNotice: Sendable, Hashable, Codable {
 
     /// Whether it says that a position stands without its stop. No switch of the settings is about that.
     public var tellsOfNoStop: Bool {
-        news == .leftWithoutStop || news == .stopGone || stopsGone?.isEmpty == false
+        news == .leftWithoutStop || news == .stopsCoverPart || news == .stopGone || stopsGone?.isEmpty == false
             || cancelledBefore.contains { $0.side == draft.side && Self.stopTypes.contains($0.orderType.uppercased()) }
     }
 
@@ -312,7 +317,8 @@ extension NotificationItem {
     /// The sign it is drawn with. A position that a failed closing order left without its stop is as red as a refusal, though nothing was
     /// refused.
     public var sign: NotificationKind {
-        guard kind == .order, let order, order.news == .leftWithoutStop || order.isClosingNotSent else { return kind }
+        guard kind == .order, let order,
+              order.news == .leftWithoutStop || order.news == .stopsCoverPart || order.isClosingNotSent else { return kind }
         return .reject
     }
 }

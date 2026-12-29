@@ -3528,7 +3528,7 @@ extension KeelStore {
                         priceText: pxStr,
                         summaryLine: "\(compTitle) \(qtyStr) \(compInst)\(atSuffix)",
                         stateLabel: compState,
-                        stateDetail: [comp.statusText.isEmpty ? compState : phrases.reason(comp.statusText), tally.hadFilled(localizer)]
+                        stateDetail: [comp.displayStatusText.isEmpty ? compState : phrases.reason(comp.displayStatusText), tally.hadFilled(localizer)]
                             .compactMap(\.self).joined(separator: " \u{00B7} "),
                         timeLabel: comp.completedAt.map { localizer.formattedTime(of: $0, relativeTo: currentReferenceTradeDate()) },
                         happenedAt: comp.completedAt,
@@ -3556,7 +3556,7 @@ extension KeelStore {
                 pxStr = px.map { KeelFormat.price($0, isOption: rej.contract.kind == .option) } ?? KeelFormat.emDash
             }
             let qtyStr = KeelFormat.quantity(rej.totalQuantity)
-            let words = rej.rejectReason ?? refused.statusText
+            let words = rej.rejectReason ?? refused.displayStatusText
             let reason = words.isEmpty || words == "Rejected by IBKR"
                 ? localizer.string("portfolio.rejectedByIBKR")
                 : localizer.format("portfolio.rejectedByIBKRFor", phrases.reason(words.hasSuffix(".") ? String(words.dropLast()) : words))
@@ -3838,7 +3838,7 @@ extension KeelStore {
                 orderSummaryText: summary,
                 quantityText: tally.quantityText,
                 tifText: ord.tif.rawValue,
-                reasonText: [phrases.reason(comp.statusText), tally.hadFilled(localizer)].compactMap(\.self).joined(separator: " \u{00B7} "),
+                reasonText: [phrases.reason(comp.displayStatusText), tally.hadFilled(localizer)].compactMap(\.self).joined(separator: " \u{00B7} "),
                 happenedAt: comp.completedAt,
                 isSelected: selection == .cancelledOrder(id: ord.id),
                 contextMenuItems: buildCancelledOrderContextMenu(comp)
@@ -4442,12 +4442,12 @@ extension KeelStore {
                             PortfolioGalleryTileLineViewModel(
                                 id: "pk-t-\(ord.id)-why",
                                 timePrefix: nil,
-                                text: comp.statusText.isEmpty ? localizer.string("portfolio.noReasonFromIBKR") : phrases.reason(comp.statusText),
+                                text: comp.displayStatusText.isEmpty ? localizer.string("portfolio.noReasonFromIBKR") : phrases.reason(comp.displayStatusText),
                                 rightValueText: nil,
                                 tone: .neutral,
                                 hasOrderMarker: false,
                                 isStopMarker: false,
-                                tooltip: comp.statusText.isEmpty ? nil : phrases.reason(comp.statusText)
+                                tooltip: comp.displayStatusText.isEmpty ? nil : phrases.reason(comp.displayStatusText)
                             )
                         ],
                         footerLeftText: localizer.string("phrase.ibGateway"),

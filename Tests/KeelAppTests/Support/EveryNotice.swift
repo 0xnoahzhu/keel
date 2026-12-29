@@ -192,6 +192,7 @@ final class EveryNotice {
 
     private func tellOfOrder(_ news: OrderNotice.News, _ draft: OrderDraft, detail: String = "", brokerWords: String? = nil, withoutStop: Bool = false, _ origin: Origin = .keel) {
         var notice = OrderNotice(news, draft, detail: detail, orderQuantity: 1_200, brokerWords: brokerWords)
+        if news == .stopsCoverPart { (notice.stopsCover, notice.positionSize) = (500, 1_200) }
         if withoutStop { notice.stopsGone = [draft] }
         let english = TradingPhrases(localizer: .english, now: store.clock.now), before = store.toldNotices.last?.id
         number += 1

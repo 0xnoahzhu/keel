@@ -151,7 +151,7 @@ extension KeelStore {
                 $0.side == order.side && $0.isProtectiveStopOrder && end(of: $0)?.outcome != .expired && end(of: $0)?.outcome != .filled
             }
             if isWithoutStop, let stop {
-                let words = end(of: stop) == nil ? Self.endedUnseen : ""
+                let words = end(of: stop) == nil ? CompletedOrder.endedUnseenText : ""
                 let ended = CompletedOrder(order: stop, completedAt: clock.now, outcome: .cancelled, statusText: words)
                 trading.stopsOfFailedClose[stop.id] = StopOfAFailedClose(order: stop, wasSaidToWork: true, end: (ended, "ord-end-\(closing.id)", clock.now))
                 _ = await tellEndAfterFailedClose(ended, id: "ord-end-\(closing.id)")

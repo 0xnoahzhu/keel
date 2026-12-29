@@ -241,6 +241,8 @@ struct StopThatGoesLaterA216Tests {
             try await newsOfAnother(store, days)
             let followed = store.trading.stopsOfFailedClose
             store.trading.stopsOfFailedClose = [:]
+            // As when the closing order leaves: the cancel is Keel's own.
+            store.trading.cancelsSent = [stop.id]
             if wentMeanwhile { try await cancels(stop, store, days) }
             #expect(warnings(store).isEmpty)
             await store.followAgain(followed)

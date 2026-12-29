@@ -234,6 +234,7 @@ extension IBBroker {
             } catch {}
             await catchUp()
             registry.explainSiblings()
+            if isRead { noteFinishedOrdersAreRead() }
         }
         publishEnds()
         return isRead

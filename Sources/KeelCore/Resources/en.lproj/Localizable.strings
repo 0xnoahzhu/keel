@@ -6080,3 +6080,9 @@
 "cards.drawn.flat.8.k2" = "Calm";
 "cards.drawn.flat.8.k6" = "Photo: calm sea, nothing to report.";
 "cards.drawn.flat.12.k0" = "CALM SEA";
+
+/* A220 */
+"close.fact.elsewhere" = "Cancelled outside Keel.";
+"notifications.fact.sample.stopsCoverPart" = "%@: stops cover %@ of %@";
+"peek.notice.short.stopsCoverPart" = "Stops cover part";
+"peek.notice.mark.stopsCoverPart" = "Partial stop %@";

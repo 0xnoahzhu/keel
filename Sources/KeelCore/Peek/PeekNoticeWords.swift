@@ -101,7 +101,7 @@ extension NotificationItem {
             guard let order, !order.draft.isCombo, order.draft.contract.kind != .option else { return nil }
             // An order that is gone or never came stands nowhere.
             switch order.news {
-            case .cancelled, .expired, .endedUnseen, .stopGone, .leftWithoutStop, .notArrived, .rejected: return nil
+            case .cancelled, .expired, .endedUnseen, .stopGone, .leftWithoutStop, .stopsCoverPart, .notArrived, .rejected: return nil
             default: break
             }
             switch order.draft.orderType.uppercased() {

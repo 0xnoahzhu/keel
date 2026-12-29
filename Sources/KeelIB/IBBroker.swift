@@ -223,6 +223,8 @@ public actor IBBroker: KeelBroker {
     var canReadOrders = true
     /// Whether IBKR's list of open orders has come to its end on this connection (`A107`).
     var hasReadOrders = false
+    /// Whether IBKR's list of finished orders has come to its end on this connection (`A220`).
+    var hasReadFinishedOrders = false
 
     // Lines
     var quoteLines: [String: QuoteLine] = [:]
@@ -485,6 +487,7 @@ public actor IBBroker: KeelBroker {
         isPausedByCompetingSession = snapshot.isPausedByCompetingSession
         canReadOrders = true
         hasReadOrders = false
+        hasReadFinishedOrders = false
         // Keel gave up in the middle of an outage, and somebody has connected anew: it is the same outage.
         if outage == nil, var unfinished = unfinishedOutage {
             (unfinished.isUnloaded, unfinished.hasNoLines) = (false, true)
@@ -708,7 +711,7 @@ public actor IBBroker: KeelBroker {
             usOptionsPermission: permission(of: .options),
             delayedSymbols: delayedSymbols.sorted(), farms: farms, budget: budget,
             unreadMessages: skippedMessages, readOnlyReasons: readOnlyReasons, problem: problem, showsOrders: canReadOrders,
-            knowsPositions: hasReached(.positions), knowsOrders: hasReadOrders,
+            knowsPositions: hasReached(.positions), knowsOrders: hasReadOrders, knowsFinishedOrders: hasReadFinishedOrders,
             dataSeen: connection.isConnected ? dataSeen.forSettings : BrokerDataSeen()
         )
     }
@@ -732,6 +735,7 @@ public actor IBBroker: KeelBroker {
         forget(.positions)
         forget(.account)
         hasReadOrders = false
+        hasReadFinishedOrders = false
         poller?.cancel()
         poller = nil
         loseOrderAnswers()

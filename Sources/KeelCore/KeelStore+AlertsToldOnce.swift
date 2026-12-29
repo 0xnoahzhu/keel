@@ -209,6 +209,9 @@ extension KeelStore {
     /// Whether IBKR has sent its list of open orders on this connection, and IB Gateway shows orders at all. Without it no stop is missing.
     public var areOrdersKnown: Bool { alertWatch.hasLiveOrders }
 
+    /// Whether IBKR has also sent its list of finished orders on this connection (`A220`).
+    public var areFinishedOrdersKnown: Bool { areOrdersKnown && gatewayInfo?.knowsFinishedOrders != false }
+
     /// Positions have come, or the broker has said that its list is whole: the one place that answers `arePositionsKnown`.
     func positionsCame() {
         alertWatch.hasLivePositions = connectionState.isConnected && gatewayInfo?.knowsPositions != false && alertWatch.havePositionsCome

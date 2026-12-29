@@ -14,22 +14,25 @@ struct WatchedEntry: Sendable {
 }
 
 extension KeelStore {
+    /// A stop that ends within this time of its entry has gone with it.
+    static let secondsWithTheEntry = 60.0
     private static let partsPrefix = "parts-"
     private static let partsFilledPrefix = "parts-filled-"
     private static let stopGonePrefix = "stop-gone-"
 
+    /// Whether an order is the stop or the target of this entry. The finished orders of IBKR name their entry by its permanent number only.
+    static func isPart(_ order: Order, of entry: Order) -> Bool {
+        guard order.contract.holdingKey == entry.contract.holdingKey else { return false }
+        if let parent = order.parentPermId, let own = entry.permId { return parent == own }
+        return entry.orderId != 0 && order.parentId == entry.orderId && order.clientId == entry.clientId
+    }
+
     /// Every order that hangs on this entry, also one that has ended.
     private func family(of entry: Order) -> [CompletedOrder] {
-        // The finished orders of IBKR name their entry by its permanent number only.
-        func isPart(_ order: Order) -> Bool {
-            guard order.contract.holdingKey == entry.contract.holdingKey else { return false }
-            if let parent = order.parentPermId, let own = entry.permId { return parent == own }
-            return entry.orderId != 0 && order.parentId == entry.orderId && order.clientId == entry.clientId
-        }
-        let open = liveOpenOrders.filter { isPart($0) && $0.status.isWorking }
+        let open = liveOpenOrders.filter { Self.isPart($0, of: entry) && $0.status.isWorking }
         // The outcome of an open one is never asked.
         return open.map { CompletedOrder(order: $0) } + liveCompletedOrders.filter { ended in
-            isPart(ended.order) && !open.contains { $0.id == ended.order.id }
+            Self.isPart(ended.order, of: entry) && !open.contains { $0.id == ended.order.id }
         }
     }
 
@@ -111,7 +114,7 @@ extension KeelStore {
         let stops = family(of: entry).filter { part in
             guard part.order.isProtectiveStopOrder, !part.order.status.isWorking, part.outcome != .filled, part.order.filledQuantity == 0,
                   let its = part.completedAt, let the = ended.completedAt else { return false }
-            return abs(its.timeIntervalSince(the)) <= 60
+            return abs(its.timeIntervalSince(the)) <= Self.secondsWithTheEntry
         }
         guard let stop = stops.first?.order, isHeldWithoutStop(entry.contract, exit: stop.side) == true,
               // Whoever has heard that the sizes differ has seen to the parts since, perhaps before a start of Keel.

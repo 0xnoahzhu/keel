@@ -2070,7 +2070,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         for idx in workingEntries.indices {
             guard workingEntries[idx].order.status.isWorking,
                   !workingEntries[idx].isHeldForParent,
-                  workingEntries[idx].cancelRequestedTick == nil else {
+                  workingEntries[idx].cancelRequestedTick == nil,
+                  login.count <= 1 || workingEntries[idx].order.isPlacedByKeel(clientId: clientId) else {
                 continue
             }
             let id = workingEntries[idx].order.id

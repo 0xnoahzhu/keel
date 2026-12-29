@@ -1877,8 +1877,8 @@ extension KeelStore {
                 ? OrderDescriber.describe(ord, context: OrderDescriptionContext(now: refNow)).title
                 : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: equityOrIndexQuote(forSymbol: ord.contract.symbol))
             // Keel's own sentence, or IBKR's words letter for letter (`A108`).
-            let reason = !comp.statusText.isEmpty
-                ? TradingPhrases(localizer: localizer, now: clock.now).reason(comp.statusText)
+            let reason = !comp.displayStatusText.isEmpty
+                ? TradingPhrases(localizer: localizer, now: clock.now).reason(comp.displayStatusText)
                 : localizer.string(comp.outcome == .expired ? "tradeDetail.activity.expired" : "tradeDetail.activity.cancelled")
             entries.append(
                 RawActivityEntry(

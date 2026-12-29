@@ -145,6 +145,8 @@ extension KeelStore {
             if let first = question.orders.first, !question.isAll { await tellAlreadyEnded(id: first.id) }
             return
         }
+        trading.cancelsSent.subtract(left.map(\.id))
+        await unmarkHandCancelAsked(for: Set(left.map(\.id)))
         await postCancelNote(about: question, left: left, because: words(for: error))
     }
 
@@ -179,7 +181,11 @@ extension KeelStore {
             trading.stopsOfFailedClose[order.id] = StopOfAFailedClose(order: order, isOfClosing: false)
         }
         trading.stopsOfFailedClose[order.id]?.wasSaidToWork = true
+        trading.cancelsSent.remove(order.id)
         for (id, closing) in trading.closingsOnTheDisk where closing.replaced.contains(order.id) { await noteQuestionWasTold(id, of: closing.account) }
+        if order.isProtectiveStopOrder, !trading.closingsOnTheDisk.values.contains(where: { $0.replaced.contains(order.id) }) {
+            await noteHandCancelAsked(for: [order])
+        }
         let english = Localizer.english
         await notify(
             .cancelRefused, order, tellsOrder: false,
@@ -208,6 +214,7 @@ extension KeelStore {
         await followClosingOrders(listsAreNew: listsAreNew)
         await followStopsGone()
         await forgetSettledClosings()
+        await followWatchedStops()
         dropChangesInForce()
         await followPartsOfAnotherSize()
         if !trading.answers.notices.isEmpty {

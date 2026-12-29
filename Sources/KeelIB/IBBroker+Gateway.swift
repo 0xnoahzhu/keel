@@ -49,6 +49,13 @@ extension IBBroker: BrokerGatewayControl {
         if isLoaded, connection.isConnected { hub.publish([.gatewayInfoUpdated(makeGatewayInfo())] + orderLists) }
     }
 
+    /// The first whole list of finished orders on this connection (`A220`).
+    func noteFinishedOrdersAreRead() {
+        guard !hasReadFinishedOrders else { return }
+        hasReadFinishedOrders = true
+        if isLoaded, connection.isConnected { hub.publish([.gatewayInfoUpdated(makeGatewayInfo())] + orderLists) }
+    }
+
     // MARK: - The place
 
     public func use(_ place: GatewayPlace) async throws {

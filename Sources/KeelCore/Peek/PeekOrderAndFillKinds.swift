@@ -1208,7 +1208,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         )
 
         // Keel's own sentence, or IBKR's words letter for letter.
-        let reasonWords = completed.statusText.isEmpty ? context.phrases.line("IBKR gave no reason") : context.phrases.reason(completed.statusText)
+        let reasonWords = completed.displayStatusText.isEmpty ? context.phrases.line("IBKR gave no reason") : context.phrases.reason(completed.displayStatusText)
         var reasonRow = PeekStageBuilder.textFact(id: "dh-reason", label: "Reason", value: reasonWords, isWide: true)
         reasonRow.isValueWorded = true
         let sourceLabel = todaysSource
@@ -1249,12 +1249,12 @@ public enum PeekOrderAndFillKinds: Sendable {
         let tabRow = context.makeTabRow(tabs: tabs, chartTabs: [.overview], rangeMode: .chartRange(selected: range))
 
         let ansPxSuffix = priceText.map { " @ \($0)" } ?? ""
-        let shortReason = completed.statusText.isEmpty ? "Cancelled" : completed.statusText
+        let shortReason = completed.displayStatusText.isEmpty ? "Cancelled" : completed.displayStatusText
         let tally = OrderTally(ord)
         let part = tally.isInPart ? "\(KeelFormat.quantity(tally.filled)) of \(KeelFormat.quantity(tally.total)) filled \u{00B7} " : ""
         let includeSourceInSay = (shortReason.count + part.count + sourceLabel.count) <= 36
         let sayRest = "\(part)\(whenText)\(includeSourceInSay ? " \u{00B7} \(sourceLabel)" : "")"
-        let sayLine = (completed.statusText.isEmpty ? context.phrases.line(shortReason) : context.phrases.reason(shortReason))
+        let sayLine = (completed.displayStatusText.isEmpty ? context.phrases.line(shortReason) : context.phrases.reason(shortReason))
             + " \u{00B7} " + context.phrases.line(sayRest)
 
         let head = context.makeHead(

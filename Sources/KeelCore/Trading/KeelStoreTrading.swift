@@ -112,6 +112,8 @@ public struct TradingWorkspace: Sendable {
     var failedClose: FailedClose?
     /// The orders whose cancel had left for a closing order that was not sent then, by order id: their end says so (A105).
     var stopsOfFailedClose: [String: StopOfAFailedClose] = [:]
+    /// The orders whose cancel Keel has sent itself, by hand or for a closing order: that they go is what somebody here wanted (A220).
+    var cancelsSent: Set<String> = []
     /// Those of them that have ended since, and those that had ended before the closing order was given up (A109).
     var goneOfFailedClose: [Order] = []
     /// The contract whose closing is being prepared: its price is asked for before the sheet is there.
@@ -148,6 +150,16 @@ public struct TradingWorkspace: Sendable {
     var closingsLookedFor: Set<String> = []
     /// Looks at the stops of `stopsOfFailedClose` until it is clear what became of each (A216).
     var stopWatch: Task<Void, Never>?
+    /// Protective stops last seen working for this account, kept across runs (A220 points 3 and 4).
+    var loadedWatchedStops: [WatchedStop]?
+    var hasJudgedWatchedStops = false
+    var isJudgingWatchedStops = false
+    var lastSavedWatchedStops: [WatchedStop]?
+    var watchedStopsReadySince: Date?
+    var watchedStopsTask: Task<Void, Never>?
+    var handCancelledStops: Set<String> = []
+    /// Since when each protective stop has been seen at work with the time in force it has, by permanent number and by order id (A220).
+    var stopsSeenSince: [String: StopSeenSince] = [:]
 }
 
 struct FailedClose: Sendable {
@@ -997,12 +1009,14 @@ extension KeelStore {
                     throw BrokerError.answerUnknown(id: id, isChange: isChange, cancelled: cancelled)
                 } catch let error as BrokerError where error.isCloseHeldBack {
                     await self.followCancels(ofFailedClose: error, among: toReplace, in: account)
+                    self.trading.cancelsSent.subtract(Set(toReplace.map(\.id)).subtracting(error.cancelledByClosing.map(\.id)))
                     guard !error.cancelledByClosing.isEmpty else { throw error }
                     let failed = FailedClose(order: review.reviewedDraft, error: error)
                     session?.failedClose = failed
                     if account == self.shownAccount { self.trading.failedClose = failed } else { await self.tell(failed, in: account) }
                     throw error
                 } catch {
+                    self.trading.cancelsSent.subtract(toReplace.map(\.id))
                     if account == self.shownAccount { await self.followAgain(followed) }
                     throw error
                 }
@@ -1445,7 +1459,7 @@ extension KeelStore {
     }
 
     /// An order that IBKR took off the list without a fill. IBKR may say it more than once; the entry has the order's own id.
-    func notifyEndOfOrder(id: String) async {
+    func notifyEndOfOrder(id: String, stopsBefore: Set<String>? = nil) async {
         guard let ended = liveCompletedOrders.first(where: { $0.order.id == id }),
               ended.outcome == .cancelled || ended.outcome == .expired else { return }
         guard !ended.neverArrived else { return await tellNeverArrived(ended.order) }
@@ -1456,9 +1470,12 @@ extension KeelStore {
         let isFirst = !notificationEntries.contains { $0.id == entryId } && trading.toldEnds.insert(entryId).inserted
         let replaced = await takeReplaced(by: id)
         guard isFirst else { return }
-        // "Cancelled by Trader" is what the title says already.
-        let why = ended.statusText == "Cancelled by Trader" || ended.statusText == "Expired" ? "" : ended.statusText
+        // "Cancelled by Trader" is what the title says already; internal markers are never shown.
+        let why = ended.isEndedUnseen || ended.statusText == "Cancelled" || ended.statusText == "Cancelled by Trader" || ended.statusText == "Expired"
+            ? ""
+            : ended.statusText
         let detail = why.isEmpty || why.hasSuffix(".") ? why : why + "."
+        followIfCancelledElsewhere(ended, stopsBefore: stopsBefore)
         if await tellEndAfterFailedClose(ended, id: entryId) { return }
         await tellEnd(ended.order, as: ended.outcome == .expired ? .expired : .cancelled, id: entryId, detail: detail, replaced: replaced)
     }

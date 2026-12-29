@@ -419,6 +419,13 @@ public struct TradingPhrases: Sendable, Hashable {
         case .endedUnseen: key = "endedUnseen"
         // What counts is the position, not the order that is gone.
         case .leftWithoutStop: return t("notifications.fact.sample.leftWithoutStop", contractLabel(draft.contract))
+        case .stopsCoverPart:
+            return t(
+                "notifications.fact.sample.stopsCoverPart",
+                contractLabel(draft.contract),
+                KeelFormat.quantity(notice.stopsCover ?? 0),
+                KeelFormat.quantity(notice.positionSize ?? notice.quantity)
+            )
         }
         return t("notifications.fact.sample.\(key)", titleWithSize(of: draft, quantity: notice.quantity, quote: notice.quote))
     }
@@ -1038,6 +1045,7 @@ public struct TradingPhrases: Sendable, Hashable {
     /// Why an order was refused or ended. A sentence of Keel's own is known as a whole; anything else is IBKR's and stays letter for letter:
     /// no text with gaps is tried on it.
     public func reason(_ english: String) -> String {
+        let english = english == CompletedOrder.endedUnseenText ? "Cancelled" : english
         guard needsConversion, !english.isEmpty else { return english }
         if isEnglish, !Self.mayNeedClockConversion(english) { return english }
         return cachedLookup(kind: 3, english) {

@@ -623,6 +623,27 @@ public actor DiskStore {
         configDirectory.appendingPathComponent("sent-orders.json", isDirectory: false)
     }
 
+    // MARK: - Protective Stops Last Seen (`config/watched-stops.json`)
+
+    /// The protective stops last seen working for `account`, kept across runs (A220).
+    /// A file that cannot be read counts as no record, and nothing else fails because of it.
+    public func watchedStops(of account: AccountNumber) throws(StorageError) -> [WatchedStop] {
+        try allWatchedStops().filter { $0.account == account }
+    }
+
+    public func saveWatchedStops(_ stops: [WatchedStop], for account: AccountNumber) throws(StorageError) {
+        let others = (try? allWatchedStops().filter { $0.account != account }) ?? []
+        try writeJSON(others + stops, to: watchedStopsFileURL)
+    }
+
+    public func allWatchedStops() throws(StorageError) -> [WatchedStop] {
+        try readKept([WatchedStop].self, at: watchedStopsFileURL, defaults: []) ?? []
+    }
+
+    public nonisolated var watchedStopsFileURL: URL {
+        configDirectory.appendingPathComponent("watched-stops.json", isDirectory: false)
+    }
+
     // MARK: - The Folder Itself
 
     /// Whether Keel can keep anything at all: makes its folder when it is not there, and writes, reads and deletes a file in it. The error has

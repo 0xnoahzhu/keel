@@ -102,6 +102,7 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
                     showsOrders: gw.showsOrders,
                     knowsPositions: gw.knowsPositions,
                     knowsOrders: gw.knowsOrders,
+                    knowsFinishedOrders: gw.knowsFinishedOrders,
                     dataSeen: gw.dataSeen
                 )
             }

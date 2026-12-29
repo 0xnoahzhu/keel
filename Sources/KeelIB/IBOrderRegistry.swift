@@ -35,6 +35,8 @@ struct IBOrderRegistry {
         var brokerWords: String?
         /// How often it was missing from a complete list of the open orders.
         var timesMissing = 0
+        /// Ended by `sweep` because neither open nor finished IBKR lists named it (A220).
+        var isEndedUnseen = false
         /// Whether its end was told to the app.
         var isEndPublished = false
         /// `false` until IB has said anything about an order Keel sent.
@@ -279,6 +281,7 @@ struct IBOrderRegistry {
         entry.isAcknowledged = true
         entry.isKnownToIB = true
         entry.timesMissing = 0
+        entry.isEndedUnseen = false
         if entry.whyHeld == OrderWaitingReason.unconfirmedToken { entry.whyHeld = nil }
         if let status = event.orderState.status.flatMap(IBOrderStatus.init(rawValue:)) { entry.status = status }
         if let reason = event.orderState.rejectReason, !reason.isEmpty { entry.rejectReason = reason }
@@ -311,6 +314,7 @@ struct IBOrderRegistry {
         entry.priceCap = event.mktCapPrice.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         entry.isAcknowledged = true
         entry.isKnownToIB = true
+        entry.isEndedUnseen = false
         return store(&entry, book: book, now: now)
     }
 
@@ -340,6 +344,7 @@ struct IBOrderRegistry {
         entry.whyHeld = nil
         entry.isAcknowledged = true
         entry.isKnownToIB = true
+        entry.isEndedUnseen = false
         if let reason = event.orderState.rejectReason, !reason.isEmpty { entry.rejectReason = reason }
         guard let order = understood(entry, book: book) else { return .none }
         let words = IBContractMapper.text(event.orderState.completedStatus).map { Self.plainWords($0, of: order) }
@@ -403,6 +408,7 @@ struct IBOrderRegistry {
             say(entry, "missing")
             if entry.timesMissing >= 2 {
                 if entry.status.isWorking { entry.status = .cancelled }
+                entry.isEndedUnseen = true
                 if case .finished(let order) = store(&entry, book: book, now: now) { gone.append(order) }
             } else {
                 entries[id] = entry
@@ -458,7 +464,9 @@ struct IBOrderRegistry {
         case .inactive: return entry.rejectReason ?? entry.lastNotice ?? "Rejected"
         default:
             let isLost = entry.isUnanswered && !entry.isKnownToIB
-            return entry.cancelReason ?? (isLost ? CompletedOrder.neverArrivedText : "Cancelled")
+            if let reason = entry.cancelReason { return reason }
+            if isLost { return CompletedOrder.neverArrivedText }
+            return entry.isEndedUnseen ? CompletedOrder.endedUnseenText : "Cancelled"
         }
     }
 

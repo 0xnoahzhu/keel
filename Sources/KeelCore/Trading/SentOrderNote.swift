@@ -64,7 +64,7 @@ public struct SentOrderNote: Sendable, Hashable {
         if let ended = completed.first(where: { $0.order.id == orderId }) {
             isOption = ended.order.contract.kind == .option
             tally = OrderTally(ended.order)
-            let words = [reasonSoFar, ended.order.rejectReason, ended.statusText].compactMap(\.self).first { !$0.isEmpty }
+            let words = [reasonSoFar, ended.order.rejectReason, ended.displayStatusText].compactMap(\.self).first { !$0.isEmpty }
             isUnconfirmed = false
             guard !ended.neverArrived else { return fate = .notArrived }
             switch ended.outcome {

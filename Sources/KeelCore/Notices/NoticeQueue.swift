@@ -58,7 +58,7 @@ public struct Notice: Sendable, Hashable, Identifiable {
     /// otherwise, and then the prices stand there in IBKR's abbreviations (A217). The bell, VoiceOver and the tip have all of it.
     public var shorterWords: [(title: String, text: String)] {
         guard !isOfIBKR else { return [] }
-        if text.isEmpty { return Self.beginnings(of: title).map { ($0, "") } }
+        if text.isEmpty { return shorterTitles.map { ($0, "") } + Self.beginnings(of: title).map { ($0, "") } }
         // What only says a part of the head again is no line of its own.
         let all = Self.beginnings(of: text).filter { title.range(of: $0, options: .caseInsensitive) == nil }
         // Words that would leave a price out give way to the abbreviations, which have all of them.

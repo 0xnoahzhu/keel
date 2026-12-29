@@ -367,8 +367,18 @@ extension TradingWorkspace {
         cancelAlertRestsOn = nil
         failedClose = nil
         stopsOfFailedClose = [:]
+        cancelsSent = []
         stopWatch?.cancel()
         stopWatch = nil
+        loadedWatchedStops = nil
+        hasJudgedWatchedStops = false
+        isJudgingWatchedStops = false
+        lastSavedWatchedStops = nil
+        watchedStopsReadySince = nil
+        watchedStopsTask?.cancel()
+        watchedStopsTask = nil
+        handCancelledStops = []
+        stopsSeenSince = [:]
         closingsLookedFor.subtract(closingsOnTheDisk.keys)
         closingsOnTheDisk = [:]
         goneOfFailedClose = []
