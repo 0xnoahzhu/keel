@@ -603,6 +603,7 @@ public struct PortfolioWorkingOrderRowViewModel: Sendable, Hashable, Codable, Id
     public let pendingModification: PortfolioPendingOrderModification?
     public let isSelected: Bool
     public var haltedHelp: String? = nil
+    public var isDelayed: Bool = false
     public let actions: [PortfolioActionButtonViewModel]
     public let contextMenuItems: [ContextMenuItemSpec]
 }
@@ -826,6 +827,8 @@ public struct PortfolioGalleryTileViewModel: Sendable, Hashable, Codable, Identi
     public var chartMessage: String?
     /// Trading is halted at the exchange (A129).
     public var haltedHelp: String? = nil
+    /// True when the tile's quote or candles come from a delayed feed (A231).
+    public var isDelayed: Bool = false
     public var help = PortfolioGalleryTileHelp()
 }
 
@@ -2658,7 +2661,7 @@ extension KeelStore {
                         isChildOfMultiRowGroup: isMultiGroup,
                         isSelected: isSelected,
                         isMultiSelected: isMulti,
-                        isDelayed: row.isDelayed,
+                        isDelayed: !replayEngine.isReplaying && row.isDelayed,
                         workingOrderChipText: exercise.map { [$0.text, chipTitle].compactMap(\.self).joined(separator: " \u{00B7} ") } ?? chipTitle,
                         workingOrderMoreBadge: (showChip && row.workingOrders.count > 1) ? "+\(row.workingOrders.count - 1)" : nil,
                         workingOrderChipTooltip: exercise.map { [$0.help, chipTooltip].compactMap(\.self).joined(separator: "\n") } ?? chipTooltip,
@@ -2805,7 +2808,7 @@ extension KeelStore {
                             isChildOfMultiRowGroup: false,
                             isSelected: selection == .order(id: ord.id),
                             isMultiSelected: false,
-                            isDelayed: false,
+                            isDelayed: isOrderDelayed(ord, underlying: q),
                             workingOrderChipText: orderTitle(ord, description: desc, quote: q),
                             workingOrderMoreBadge: nil,
                             workingOrderChipTooltip: nil,
@@ -3432,6 +3435,7 @@ extension KeelStore {
                 pendingModification: isCancelling ? nil : portfolioState.pendingModificationsByOrderId[ord.id],
                 isSelected: selection == .order(id: ord.id),
                 haltedHelp: isTradingHalted(ord.contract) ? localizer.haltedHelp(ord.contract.symbol) : nil,
+                isDelayed: isOrderDelayed(ord, underlying: q),
                 actions: [
                     PortfolioActionButtonViewModel(
                         id: "pf-mod-\(ord.id)",
@@ -3692,6 +3696,14 @@ extension KeelStore {
     /// The quote of what the order trades: that of the option itself, not of its stock (`A93`).
     private func ownQuote(of order: Order, underlying: Quote?) -> Quote? {
         order.contract.kind == .option && !order.isCombo ? quote(for: order.contract) : underlying
+    }
+
+    /// True when any quote the working order uses comes from a delayed feed (`A231`).
+    private func isOrderDelayed(_ order: Order, underlying: Quote?) -> Bool {
+        guard !replayEngine.isReplaying else { return false }
+        if ownQuote(of: order, underlying: underlying)?.feedKind.isDelayed == true { return true }
+        if underlying?.feedKind.isDelayed == true { return true }
+        return order.comboLegs.contains { $0.contract.flatMap(quote(for:))?.feedKind.isDelayed == true }
     }
 
     private func formatOrderDistanceCell(_ order: Order, quote: Quote?) -> String {
@@ -4201,6 +4213,7 @@ extension KeelStore {
                         ),
                         chartMessage: sparkPts.isEmpty ? galleryChartMessage(forSymbol: group.underlyingSymbol) : nil,
                         haltedHelp: !tileFrozen && isTradingHalted(main.contract) ? localizer.haltedHelp(group.underlyingSymbol) : nil,
+                        isDelayed: !replayEngine.isReplaying && (group.rows.contains(where: \.isDelayed) || q?.feedKind.isDelayed == true || market.hasLateCandles(main.contract)),
                         help: PortfolioGalleryTileHelp(
                             title: knownContract(forSymbol: group.underlyingSymbol)?.name ?? (main.isOption ? nil : main.name),
                             value: group.rows.count > 1
@@ -4278,6 +4291,7 @@ extension KeelStore {
                         contextMenuItems: buildWorkingOrderContextMenu(ord),
                         chartMessage: hasChart ? nil : galleryChartMessage(forSymbol: ord.contract.symbol),
                         haltedHelp: !tileFrozen && isTradingHalted(ord.contract) ? localizer.haltedHelp(ord.contract.symbol) : nil,
+                        isDelayed: isOrderDelayed(ord, underlying: q),
                         help: PortfolioGalleryTileHelp(
                             title: knownContract(forSymbol: ord.contract.symbol)?.name,
                             subtitle: sentTip,

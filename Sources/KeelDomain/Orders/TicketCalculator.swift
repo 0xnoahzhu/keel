@@ -501,8 +501,8 @@ public enum TicketCalculator: Sendable {
                 }
             }
 
-            if levels.menuEntryId == .limit, let limit = levels.limit,
-               let text = throughTheMarketText(side: draft.side, limit: limit, quote: quote) {
+            if Self.checksLimitAgainstMarket(levels.menuEntryId), let limit = levels.limit,
+               let text = throughTheMarketText(side: draft.side, limit: limit, quote: quote, trigger: limitTrigger(of: levels)) {
                 diagnostics.append(TicketDiagnostic(level: .warning, text: text))
             }
 
@@ -951,14 +951,38 @@ public enum TicketCalculator: Sendable {
     // MARK: - Prices Against the Market
 
     /// How far a limit lies through the market, as a share of the price it would fill at; negative while it waits.
-    private static func shareThroughTheMarket(side: OrderSide, limit: Double, quote: Quote?) -> Double? {
-        guard let near = side == .buy ? quote?.ask : quote?.bid, near > 0 else { return nil }
+    private static func shareThroughTheMarket(side: OrderSide, limit: Double, quote: Quote?, trigger: LimitTrigger? = nil) -> Double? {
+        guard let near = whereTheLimitWorks(side: side, quote: quote, trigger: trigger)?.price else { return nil }
         return side == .buy ? limit / near - 1.0 : 1.0 - limit / near
     }
 
     /// Whether a limit lies more than 10 % through the market, as one with a slipped decimal point does.
-    static func isFarThroughTheMarket(side: OrderSide, limit: Double, quote: Quote?) -> Bool {
-        shareThroughTheMarket(side: side, limit: limit, quote: quote).map { $0 > 0.10 + 1e-9 } ?? false
+    static func isFarThroughTheMarket(side: OrderSide, limit: Double, quote: Quote?, trigger: LimitTrigger? = nil) -> Bool {
+        shareThroughTheMarket(side: side, limit: limit, quote: quote, trigger: trigger).map { $0 > 0.10 + 1e-9 } ?? false
+    }
+
+    /// The stop of a `STP LMT` or the trigger of a `LIT`: the limit begins to work only once the market reaches it (`A231`).
+    struct LimitTrigger: Sendable, Hashable {
+        let price: Double
+        let isStop: Bool
+    }
+
+    static func limitTrigger(of levels: OrderLevels) -> LimitTrigger? {
+        switch levels.menuEntryId {
+        case .stopLimit: levels.stop.flatMap { $0 > 0 ? LimitTrigger(price: $0, isStop: true) : nil }
+        case .limitIfTouched: levels.trigger.flatMap { $0 > 0 ? LimitTrigger(price: $0, isStop: false) : nil }
+        default: nil
+        }
+    }
+
+    /// Where the limit begins to work: the side of the market it trades against, or the stop or trigger while the market has not reached
+    /// it yet. A buy stop waits for the price to rise to it and a buy if-touched for it to fall; a sell the other way round.
+    private static func whereTheLimitWorks(side: OrderSide, quote: Quote?, trigger: LimitTrigger?) -> (price: Double, isTrigger: Bool)? {
+        guard let near = side == .buy ? quote?.ask : quote?.bid, near > 0 else { return nil }
+        guard let trigger else { return (near, false) }
+        let waitsAbove = (side == .buy) == trigger.isStop
+        let isReached = waitsAbove ? near >= trigger.price : near <= trigger.price
+        return isReached ? (near, false) : (trigger.price, true)
     }
 
     /// Whether an order of this side takes from the position that is held, or closes it, instead of opening one or adding to it.
@@ -977,11 +1001,30 @@ public enum TicketCalculator: Sendable {
             : "This order buys back shares you are short. The orders attached to it sell \(count) shares again when their price comes."
     }
 
+    /// Limit-bearing order types checked for price sanity against the market (`LMT`, `LOO`, `LOC`, `STP LMT`, `LIT`).
+    static func checksLimitAgainstMarket(_ menuEntryId: OrderMenuEntryId?) -> Bool {
+        switch menuEntryId {
+        case .limit, .limitOnOpen, .limitOnClose, .stopLimit, .limitIfTouched:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// The words for a limit that lies more than 3 % through the market; nil for every other limit.
-    static func throughTheMarketText(side: OrderSide, limit: Double, quote: Quote?) -> String? {
-        guard let near = side == .buy ? quote?.ask : quote?.bid, let through = shareThroughTheMarket(side: side, limit: limit, quote: quote),
+    static func throughTheMarketText(side: OrderSide, limit: Double, quote: Quote?, trigger: LimitTrigger? = nil) -> String? {
+        guard let works = whereTheLimitWorks(side: side, quote: quote, trigger: trigger), case let near = works.price,
+              let through = shareThroughTheMarket(side: side, limit: limit, quote: quote, trigger: trigger),
               through > 0.03 else { return nil }
         let share = KeelFormat.decimal(through * 100.0, decimals: 1)
+        if works.isTrigger, let trigger {
+            return trigger.isStop
+                ? "Limit is \(share)% through the stop price (\(KeelFormat.price(near))): once the stop is reached, it fills at once."
+                : "Limit is \(share)% through the trigger price (\(KeelFormat.price(near))): once the trigger is reached, it fills at once."
+        }
+        if quote?.feedKind.isDelayed == true {
+            return "Limit is \(share)% through the delayed price (\(KeelFormat.price(near))): the live market may be elsewhere."
+        }
         return "Limit is \(share)% through the market: it would fill at once near \(KeelFormat.price(near))."
     }
 

@@ -423,6 +423,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
             parts.append(model.frozenHelp ?? localizer.string("phrase.frozen"))
         }
         if let halted = model.haltedHelp { parts.append(halted) }
+        if model.isDelayed { parts.append(localizer.string("phrase.delayed")) }
         if let message = model.chartMessage { parts.append(message) }
         return parts.spokenList()
     }
@@ -508,6 +509,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         }
         // Before the name, which gives way to it: the symbol above stays whole (A122).
         if model.haltedHelp != nil { sub.tag(KeelTagModel(text: localizer.string("trade.halted"), tone: .danger)) }
+        if model.isDelayed { sub.tag(KeelTagModel(text: localizer.string("phrase.delayed"), tone: .warning)) }
         sub.leading(model.name, font: subFont, color: theme.muted)
 
         let chart = CGRect(x: inner.minX, y: box.minY + 50, width: inner.width, height: TradeGalleryView.chartSize.height - 4)

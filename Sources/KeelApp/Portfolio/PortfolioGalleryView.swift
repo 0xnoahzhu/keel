@@ -437,11 +437,46 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
         toolTip = nil
     }
 
+    private func delayedTagPlacement(for tile: PortfolioGalleryTileViewModel, in card: CGRect) -> (onRow1: Bool, rect: CGRect)? {
+        guard tile.isDelayed else { return nil }
+        let innerX = card.minX + 12
+        let innerW = card.width - 24
+        let bodyFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let numBodyFont = KeelTypography.figures(ofSize: 13)
+        var rightEdge = innerX + innerW
+        if let chg = tile.changeText, !chg.isEmpty {
+            rightEdge -= ceil(KeelTypography.measureSingleLine(chg, font: numBodyFont).width) + 6
+        }
+        if !tile.headerRightText.isEmpty {
+            let rightFont = tile.kind == .fillTradeDay ? bodyFont : numBodyFont
+            let rw = ceil(KeelTypography.measureSingleLine(tile.headerRightText, font: rightFont).width)
+            rightEdge -= rw + (tile.kind == .fillTradeDay || tile.kind == .cancelledOrder ? 6 : 0) + 6
+        }
+        let titleFont = KeelTypography.systemFont(ofSize: 13, weight: tile.kind == .cancelledOrder ? .medium : .bold, tabularDigits: false)
+        let titleW = ceil(KeelTypography.measureSingleLine(tile.titleText, font: titleFont).width)
+        let delayedTag = KeelTagModel(text: localizer.string("phrase.delayed"), tone: .warning, isCompact: true)
+        let ts = KeelTagView.measuredSize(for: delayedTag)
+        let row1Y = card.minY + 9
+        if innerX + titleW + 6 + ts.width <= rightEdge {
+            return (true, CGRect(x: innerX + titleW + 6, y: row1Y + (18 - ts.height) * 0.5, width: ts.width, height: ts.height))
+        }
+        guard tile.kind != .cancelledOrder else { return nil }
+        let row2Y = row1Y + 18
+        var leadX = innerX
+        if tile.haltedHelp != nil {
+            leadX += KeelTagView.measuredSize(for: KeelTagModel(text: localizer.string("trade.halted"), tone: .danger)).width + 6
+        }
+        return (false, CGRect(x: leadX, y: row2Y + (16 - ts.height) * 0.5, width: ts.width, height: ts.height))
+    }
+
     /// What the help tag says at `point`: the parts of a tile stand where `draw` puts them (A71).
     func help(at point: CGPoint) -> String? {
         let tiles = portfolioViewModel.gallery.tiles
         guard let index = tileFrames.firstIndex(where: { $0.contains(point) }), tiles.indices.contains(index) else { return nil }
         let tile = tiles[index], card = tileFrames[index], help = tile.help
+        if let delayed = delayedTagPlacement(for: tile, in: card), delayed.rect.contains(point) {
+            return localizer.string("tradeDetail.tip.delayed")
+        }
         let isLeading = point.x < card.midX
         var y = card.minY + 9 + 18
         if point.y < y { return isLeading ? help.title : help.headerRight }
@@ -624,17 +659,29 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 )
                 rightEdge -= 6
             }
+            let delayedPlacement = delayedTagPlacement(for: tile, in: card)
+            let titleFont = KeelTypography.systemFont(ofSize: 13, weight: tile.kind == .cancelledOrder ? .medium : .bold, tabularDigits: false)
+            let titleRoom = (delayedPlacement?.onRow1 == true)
+                ? max(0, (delayedPlacement?.rect.minX ?? rightEdge) - innerX - 6)
+                : max(0, rightEdge - innerX)
             KeelTypography.drawSingleLine(
                 tile.titleText,
-                in: CGRect(x: innerX, y: y, width: max(0, rightEdge - innerX), height: 18),
-                font: KeelTypography.systemFont(ofSize: 13, weight: tile.kind == .cancelledOrder ? .medium : .bold, tabularDigits: false),
+                in: CGRect(x: innerX, y: y, width: titleRoom, height: 18),
+                font: titleFont,
                 color: theme.text,
                 alignment: .left
             )
+            if let delayedPlacement, delayedPlacement.onRow1 {
+                KeelTagView.draw(
+                    model: KeelTagModel(text: localizer.string("phrase.delayed"), tone: .warning, isCompact: true),
+                    in: delayedPlacement.rect,
+                    theme: theme
+                )
+            }
             y += 18
 
             var secondSubtitle: String?
-            // Second row (`16 pt`): [Halted] + [Side] + Subtitle (600 shares) + Right P&L / Status
+            // Second row (`16 pt`): [Halted] + [Delayed] + [Side] + Subtitle (600 shares) + Right P&L / Status
             if tile.kind != .cancelledOrder {
                 var leadX = innerX
                 if tile.haltedHelp != nil {
@@ -646,6 +693,14 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                         theme: theme
                     )
                     leadX += ts.width + 6
+                }
+                if let delayedPlacement, !delayedPlacement.onRow1 {
+                    KeelTagView.draw(
+                        model: KeelTagModel(text: localizer.string("phrase.delayed"), tone: .warning, isCompact: true),
+                        in: delayedPlacement.rect,
+                        theme: theme
+                    )
+                    leadX += delayedPlacement.rect.width + 6
                 }
                 if let side = tile.sideBadgeText, !side.isEmpty {
                     let sideColor = (tile.kind == .fillTradeDay) ? theme.muted : color(for: tile.sideTone)

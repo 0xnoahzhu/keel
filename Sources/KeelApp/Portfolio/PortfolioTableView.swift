@@ -317,6 +317,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             let hoursText: String?
             let isOutside: Bool
             let isHalted: Bool
+            let isDelayed: Bool
             let statusDetail: String
             let pendingText: String?
             let actionTitles: [String]
@@ -1312,7 +1313,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 .init(
                     orderId: $0.orderId, titleText: $0.titleText, symbolText: $0.instrumentDisplayLabel,
                     quantityText: $0.quantityText, priceText: $0.priceCellText, tifText: $0.tifText,
-                    hoursText: $0.hoursBadgeText, isOutside: $0.isPlacedInAnotherApp, isHalted: $0.haltedHelp != nil,
+                    hoursText: $0.hoursBadgeText, isOutside: $0.isPlacedInAnotherApp, isHalted: $0.haltedHelp != nil, isDelayed: $0.isDelayed,
                     statusDetail: $0.statusDetailText, pendingText: $0.pendingModification?.summaryChipText,
                     actionTitles: $0.actions.map(\.title)
                 )
@@ -2292,6 +2293,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         let haltedTag = KeelTagView.measuredSize(
             for: KeelTagModel(text: localizer.string("trade.halted"), tone: .danger, isCompact: true)
         ).width + 6
+        let delayedTag = KeelTagView.measuredSize(
+            for: KeelTagModel(text: localizer.string("phrase.delayed"), tone: .warning, isCompact: true)
+        ).width + 6
         var needed = OrderColumns(
             order: room(localizer.string("portfolio.col.order"), headFont),
             symbol: room(localizer.string("portfolio.col.symbol"), headFont),
@@ -2338,8 +2342,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 workingStateTwoLines = max(workingStateTwoLines, st2)
                 let rowTagW: CGFloat = (row.isPlacedInAnotherApp && !isDockedCompact) ? tag : 0
                 let ordW = room(row.titleText, bold) + rowTagW
-                let symContentW = ceil(KeelTypography.measureSingleLine(row.instrumentDisplayLabel, font: body).width) + (row.haltedHelp != nil ? haltedTag : 0)
-                let symW = room(row.instrumentDisplayLabel, body) + (row.haltedHelp != nil ? haltedTag : 0)
+                let symTagsW: CGFloat = (row.haltedHelp != nil ? haltedTag : 0) + (row.isDelayed ? delayedTag : 0)
+                let symContentW = ceil(KeelTypography.measureSingleLine(row.instrumentDisplayLabel, font: body).width) + symTagsW
+                let symW = room(row.instrumentDisplayLabel, body) + symTagsW
                 let qtyW = room(row.quantityText, fig)
                 let pxW = room(row.priceCellText, fig)
                 needed.order = max(needed.order, ordW)
@@ -2351,7 +2356,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 let ordTwoLine = min(ordOneLine, Self.widthInTwoLines(row.titleText, font: bold11) + rowTagW + 10)
                 orderTitleBounds.append((oneLine: ordOneLine, twoLine: ordTwoLine))
                 wideNeeded.order = max(wideNeeded.order, wideRoom(row.titleText, bold) + rowTagW)
-                wideNeeded.symbol = max(wideNeeded.symbol, wideRoom(row.instrumentDisplayLabel, body) + (row.haltedHelp != nil ? haltedTag : 0))
+                wideNeeded.symbol = max(wideNeeded.symbol, wideRoom(row.instrumentDisplayLabel, body) + symTagsW)
                 wideNeeded.quantity = max(wideNeeded.quantity, wideRoom(row.quantityText, fig))
                 wideNeeded.price = max(wideNeeded.price, wideRoom(row.priceCellText, fig))
                 workingNamesPrices = workingNamesPrices && (row.titleText.contains(row.priceCellText) || !row.priceCellText.contains(where: \.isNumber))
@@ -4536,8 +4541,11 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 switch track {
                 case "ord": return r.titleText
                 case "sym":
-                    return [r.instrumentDisplayLabel, r.haltedHelp != nil ? owner.localizer.string("trade.halted") : nil]
-                        .compactMap(\.self).spokenList()
+                    return [
+                        r.instrumentDisplayLabel,
+                        r.haltedHelp != nil ? owner.localizer.string("trade.halted") : nil,
+                        r.isDelayed ? owner.localizer.string("phrase.delayed") : nil
+                    ].compactMap(\.self).spokenList()
                 case "qty": return r.quantityText
                 case "px": return r.priceCellText
                 case "dist": return r.distanceText
@@ -5496,7 +5504,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     let isWhole = KeelTypography.fits(order.titleText, font: font, width: track.width - 8)
                     return (nil, nil, isWhole || note.contains(order.titleText) ? note : "\(order.titleText)\n\(note)")
                 }
-                if isIn("sym", owner.ordersTracks), let halted = order.haltedHelp { return (nil, nil, halted) }
+                if isIn("sym", owner.ordersTracks) {
+                    let parts = [order.haltedHelp, order.isDelayed ? localizer.string("tradeDetail.tip.delayed") : nil].compactMap(\.self)
+                    return (nil, nil, parts.isEmpty ? nil : parts.joined(separator: "\n"))
+                }
                 if isIn("qty", owner.ordersTracks) { return (nil, nil, order.partialFillTooltip) }
                 if isIn("dist", owner.ordersTracks) { return (nil, nil, order.distanceTooltip) }
                 if isIn("hrs", owner.ordersTracks) { return (nil, nil, order.hoursBadgeText == nil ? nil : order.hoursTooltip) }
@@ -6304,7 +6315,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         column: CGFloat,
         owner: PortfolioTableView
     ) -> Bool {
-        guard row.isDelayed, row.kind == .position else { return false }
+        guard row.isDelayed, row.kind == .position || row.kind == .loneWorkingOrder else { return false }
         if owner.positionsRowTagsOnLine2[rowIndex]?.isEmpty == false { return true }
         let title = displayedSymbolTitle(of: row, rowIndex: rowIndex, owner: owner)
         var x = 4 + ceil(KeelTypography.measureSingleLine(title, font: nameFont(of: row, isDocked: owner.isDockedCompact)).width) + 6
@@ -6325,7 +6336,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         symColW: CGFloat,
         owner: PortfolioTableView
     ) -> [KeelTagModel] {
-        guard !owner.isPositionsWide, row.kind == .position else { return [] }
+        guard !owner.isPositionsWide, row.kind == .position || row.kind == .loneWorkingOrder else { return [] }
         var tags: [KeelTagModel] = []
         if owner.positionsRowDateOnLine2.contains(rowIndex), let dateText = row.optionLine2DateText {
             tags.append(KeelTagModel(text: dateText, tone: .neutral, isCompact: true))
@@ -6950,11 +6961,18 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
             if let t = tracks["sym"] {
                 let cRect = CGRect(x: t.x + 4, y: rowRect.minY, width: max(0, t.width - 8), height: rowRect.height)
+                var symTags: [KeelTagModel] = []
                 if r.haltedHelp != nil {
-                    let tag = KeelTagModel(text: owner.localizer.string("trade.halted"), tone: .danger, isCompact: true)
-                    let ts = KeelTagView.measuredSize(for: tag)
+                    symTags.append(KeelTagModel(text: owner.localizer.string("trade.halted"), tone: .danger, isCompact: true))
+                }
+                if r.isDelayed {
+                    symTags.append(KeelTagModel(text: owner.localizer.string("phrase.delayed"), tone: .warning, isCompact: true))
+                }
+                if !symTags.isEmpty {
+                    let measured = symTags.map { ($0, KeelTagView.measuredSize(for: $0)) }
+                    let tagsW = measured.reduce(CGFloat(0)) { $0 + $1.1.width } + CGFloat(max(0, measured.count - 1)) * 4
                     let symW = ceil(KeelTypography.measureSingleLine(r.instrumentDisplayLabel, font: bodyFont).width)
-                    let drawSymW = min(symW, max(18, cRect.width - ts.width - 6))
+                    let drawSymW = min(symW, max(18, cRect.width - tagsW - 6))
                     KeelTypography.drawSingleLine(
                         r.instrumentDisplayLabel,
                         in: CGRect(x: cRect.minX, y: cRect.minY, width: drawSymW, height: cRect.height),
@@ -6962,13 +6980,17 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                         color: fg,
                         alignment: .left
                     )
-                    let tagX = min(cRect.minX + drawSymW + 6, cRect.maxX - ts.width)
-                    KeelTagView.draw(
-                        model: tag,
-                        in: CGRect(x: tagX, y: rowRect.midY - ts.height * 0.5, width: ts.width, height: ts.height),
-                        theme: theme,
-                        isOnFocusedSelectedRow: isFocusedSel
-                    )
+                    var tagX = min(cRect.minX + drawSymW + 6, max(cRect.minX + drawSymW + 2, cRect.maxX - tagsW))
+                    for (tag, ts) in measured {
+                        guard tagX + ts.width <= cRect.maxX + 0.5 else { break }
+                        KeelTagView.draw(
+                            model: tag,
+                            in: CGRect(x: tagX, y: rowRect.midY - ts.height * 0.5, width: ts.width, height: ts.height),
+                            theme: theme,
+                            isOnFocusedSelectedRow: isFocusedSel
+                        )
+                        tagX += ts.width + 4
+                    }
                 } else {
                     KeelTypography.drawSingleLine(r.instrumentDisplayLabel, in: cRect, font: bodyFont, color: fg, alignment: .left)
                 }

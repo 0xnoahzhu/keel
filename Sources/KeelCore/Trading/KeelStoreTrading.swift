@@ -919,7 +919,10 @@ extension KeelStore {
     public func openComboReview(_ subject: ComboReviewSubject) async -> Bool {
         let act = LoggedAct(log, "open-combo-review"); defer { act.end() }
         guard passesGate(for: subject.draft.contract),
-              let environment = orderTicketEnvironment(for: subject.draft.contract) else { return act.no("passesGate(for: subject.draft.contract), let environment = orderTicketEnvironment(for: ...") }
+              var environment = reviewEnvironment(for: subject.draft.contract) else { return act.no("passesGate(for: subject.draft.contract), let environment = reviewEnvironment(for: ...") }
+        for contract in subject.draft.comboLegs.compactMap(\.contract) {
+            if let q = quote(for: contract) { environment.conditionQuotes[contract.id] = q }
+        }
         start(.combination(subject, environment: environment), showing: .standalone(argument: nil))
         await loadFacts(for: subject.draft.contract)
         return true
@@ -1080,6 +1083,11 @@ extension KeelStore {
             return
         }
         if var environment = reviewEnvironment(for: session.review.environment.contract) {
+            if session.review.kind == .combo {
+                for contract in session.review.combo?.draft.comboLegs.compactMap(\.contract) ?? [] {
+                    if let q = quote(for: contract) { environment.conditionQuotes[contract.id] = q }
+                }
+            }
             if !session.review.arming.isSending, environment.gate.isAllowed, let reason = reasonToWait(for: environment.contract) {
                 environment.gate = TradeActionGate(isAllowed: false, reason: reason)
             }

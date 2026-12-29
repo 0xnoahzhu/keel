@@ -1059,7 +1059,7 @@ public enum PortfolioCalculator: Sendable {
                 pctNetLiq = nil
             }
             let q = p.position.contract.kind == .option ? p.optionQuote : p.underlyingQuote
-            let delayed = (p.underlyingQuote?.feedKind.isDelayed == true)
+            let delayed = (q?.feedKind.isDelayed == true) || (p.underlyingQuote?.feedKind.isDelayed == true)
 
             var row = PositionRow(
                 id: p.position.id,

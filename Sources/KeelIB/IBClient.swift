@@ -406,6 +406,13 @@ public struct IBLiveQuoteSnapshot: Sendable, Equatable, Hashable {
             isDelayed = false
         }
     }
+
+    /// Effective feed kind, treating delayed ticks (66–76, 80–83, 88, 90) as delayed even without a `marketDataType(3/4)` message.
+    public var effectiveFeedKind: MarketDataFeedKind {
+        let base = MarketDataFeedKind(ibMarketDataType: Int(marketDataType.rawValue)) ?? .live
+        guard isDelayed else { return base }
+        return base.isFrozen ? .delayedFrozen : .delayed
+    }
 }
 
 /// Assembled two-step IB what-if order preview (`ANSWERS.md`, `GATEWAY-FACTS.md` §Previews).
@@ -2646,6 +2653,7 @@ public actor IBClient {
             if marketDataBudget.depthEntry(forReqId: row.reqId) != nil { startedDepthLines.insert(row.reqId) }
 
         case .tickPrice(let tickPrice):
+            handleQuoteTick(reqId: tickPrice.reqId) { $0.applyTickPrice(tickPrice) }
             if tickPrice.rawPrice ?? 0 > 0, let kind = tickPrice.tickKind,
                [.bid, .ask, .last, .delayedBid, .delayedAsk, .delayedLast, .close, .delayedClose].contains(kind) {
                 await priceCame(overLine: tickPrice.reqId)
@@ -2654,7 +2662,6 @@ public actor IBClient {
                 writtenLines.insert(tickPrice.reqId)
                 await emitBudgetSnapshot()
             }
-            handleQuoteTick(reqId: tickPrice.reqId) { $0.applyTickPrice(tickPrice) }
 
         case .tickSize(let tickSize):
             handleQuoteTick(reqId: tickSize.reqId) { $0.applyTickSize(tickSize) }
@@ -2664,6 +2671,11 @@ public actor IBClient {
 
         case .tickString(let tickString):
             handleQuoteTick(reqId: tickString.reqId) { $0.applyTickString(tickString) }
+
+        case .tickOptionComputation(let tickOption):
+            if tickOption.tickKind?.isDelayed == true {
+                handleQuoteTick(reqId: tickOption.reqId) { $0.isDelayed = true }
+            }
 
         case .marketDataType(let mdTypeEvent):
             if let kind = mdTypeEvent.kind {
@@ -3106,10 +3118,8 @@ public actor IBClient {
     private var tellingLines: [Int32] {
         let lines = marketDataBudget.activeQuoteLines.compactMap { line in line.reqId.map { (number: $0, key: line.target.key) } }
         let live = lines.filter { line in
-            switch quoteSnapshotsByTargetKey[line.key]?.marketDataType {
-            case .delayed, .delayedFrozen: false
-            case .realTime, .frozen, nil: true
-            }
+            guard let snapshot = quoteSnapshotsByTargetKey[line.key] else { return true }
+            return !snapshot.effectiveFeedKind.isDelayed
         }
         return (live.isEmpty ? lines : live).map(\.number)
     }

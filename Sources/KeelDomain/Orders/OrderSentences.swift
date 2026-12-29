@@ -1331,12 +1331,13 @@ public enum OrderDescriber: Sendable {
             }
         }
 
-        if input.comboLegs.isEmpty, input.menuEntryId == .limit, let limit = input.limitPrice,
-           let text = TicketCalculator.throughTheMarketText(side: input.side, limit: limit, quote: quoteAtReview) {
+        if input.comboLegs.isEmpty, TicketCalculator.checksLimitAgainstMarket(input.menuEntryId), let limit = input.limitPrice,
+           case let trigger = TicketCalculator.limitTrigger(of: input.levels),
+           let text = TicketCalculator.throughTheMarketText(side: input.side, limit: limit, quote: quoteAtReview, trigger: trigger) {
             // Far beyond it, somebody has typed another number than the one meant (`REH-O25`).
             out.append(ReviewWarning(
                 id: "through", text: text,
-                mustTick: TicketCalculator.isFarThroughTheMarket(side: input.side, limit: limit, quote: quoteAtReview)
+                mustTick: TicketCalculator.isFarThroughTheMarket(side: input.side, limit: limit, quote: quoteAtReview, trigger: trigger)
             ))
         }
 

@@ -24,7 +24,7 @@ extension StrategyBuilderViewModel {
         legs.filter { !$0.isHeld }.compactMap(standing(of:)).min { ($0.since ?? .distantPast) < ($1.since ?? .distantPast) }
     }
 
-    private var hasDelayedLeg: Bool { legs.contains { !$0.isHeld && isDelayed($0) } }
+    var hasDelayedLeg: Bool { legs.contains { !$0.isHeld && isDelayed($0) } }
 
     /// `Frozen since 10:48 AM ET`, or `Delayed`.
     var marketMark: String? {

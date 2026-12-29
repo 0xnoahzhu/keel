@@ -419,7 +419,7 @@ extension IBBroker {
               let bid = line.snapshot.bid, let ask = line.snapshot.ask else { return nil }
         return OptionSnapshot(
             bid: bid, ask: ask, last: line.snapshot.last, close: line.snapshot.close, volume: IBOrderMapper.whole(line.snapshot.volume),
-            greeks: greeks, feedKind: MarketDataFeedKind(ibMarketDataType: Int(line.snapshot.marketDataType.rawValue)) ?? .live
+            greeks: greeks, feedKind: line.snapshot.effectiveFeedKind
         )
     }
 
@@ -444,9 +444,14 @@ extension IBBroker {
             return (bid + ask) / 2
         }
 
+        private mutating func markDelayed() {
+            feedKind = feedKind.isFrozen ? .delayedFrozen : .delayed
+        }
+
         mutating func apply(_ event: IBEvent) {
             switch event {
             case .tickPrice(let tick):
+                if tick.tickKind?.isDelayed == true { markDelayed() }
                 switch tick.tickKind {
                 case .bid, .delayedBid: bid = tick.hasNoData ? nil : tick.price
                 case .ask, .delayedAsk: ask = tick.hasNoData ? nil : tick.price
@@ -454,11 +459,23 @@ extension IBBroker {
                 case .close, .delayedClose: close = tick.tradedPrice ?? close
                 default: break
                 }
-            case .tickSize(let tick) where tick.tickKind == .volume || tick.tickKind == .delayedVolume:
-                volume = IBOrderMapper.whole(tick.size)
-            case .tickOptionComputation(let tick) where tick.tickKind == .modelOption || tick.tickKind == .delayedModelOption:
-                greeks = IBBroker.greeks(tick)
-            case .marketDataType(let type): feedKind = MarketDataFeedKind(ibMarketDataType: Int(type.marketDataType)) ?? .live
+            case .tickSize(let tick):
+                if tick.tickKind?.isDelayed == true { markDelayed() }
+                if tick.tickKind == .volume || tick.tickKind == .delayedVolume {
+                    volume = IBOrderMapper.whole(tick.size)
+                }
+            case .tickGeneric(let tick):
+                if tick.tickKind?.isDelayed == true { markDelayed() }
+            case .tickString(let tick):
+                if tick.tickKind?.isDelayed == true { markDelayed() }
+            case .tickOptionComputation(let tick):
+                if tick.tickKind?.isDelayed == true { markDelayed() }
+                if tick.tickKind == .modelOption || tick.tickKind == .delayedModelOption {
+                    greeks = IBBroker.greeks(tick)
+                }
+            case .marketDataType(let type):
+                let next = MarketDataFeedKind(ibMarketDataType: Int(type.marketDataType)) ?? .live
+                feedKind = (feedKind.isDelayed && !next.isDelayed) ? (next.isFrozen ? .delayedFrozen : .delayed) : next
             default: break
             }
         }
@@ -494,6 +511,8 @@ extension IBBroker {
             let id: Int32? = switch event {
             case .tickPrice(let tick): tick.reqId
             case .tickSize(let tick): tick.reqId
+            case .tickGeneric(let tick): tick.reqId
+            case .tickString(let tick): tick.reqId
             case .tickOptionComputation(let tick): tick.reqId
             case .marketDataType(let type): type.reqId
             case .tickSnapshotEnd(let end): end.reqId

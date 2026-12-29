@@ -660,7 +660,7 @@ extension IBBroker {
             week52High: line.week52High, week52Low: line.week52Low, historicalVolatility: line.historicalVolatility,
             optionImpliedVolatility: line.impliedVolatility ?? line.greeks?.impliedVolatility, shortableShares: line.shortableShares,
             shortableLevel: line.shortableLevel, indicativeNAV: line.indicativeValue, greeks: line.greeks, isHalted: now.isHalted, tickDirection: line.direction,
-            feedKind: MarketDataFeedKind(ibMarketDataType: Int(now.marketDataType.rawValue)) ?? .live,
+            feedKind: now.effectiveFeedKind,
             lastTradeTimestamp: now.lastTradeTimestamp.map { Date(timeIntervalSince1970: TimeInterval($0)) },
             optionVolumeToday: line.optionVolumeToday, optionVolumeAverage: line.averageOptionVolume
         ).awaitingPrices(!line.hasBidOrAsk)
@@ -813,7 +813,8 @@ extension IBBroker {
             default: return false
             }
         case .tickOptionComputation(let tick):
-            guard tick.tickKind == .modelOption || tick.tickKind == .delayedModelOption else { return false }
+            if tick.tickKind?.isDelayed == true { line.snapshot.isDelayed = true }
+            guard tick.tickKind == .modelOption || tick.tickKind == .delayedModelOption else { return tick.tickKind?.isDelayed == true }
             line.greeks = greeks(tick)
         default: return false
         }

@@ -214,12 +214,12 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
                 tag = .noPrice
             } else if isOnlyClose, !isShownIndex, session != .closed {
                 tag = .close
+            } else if isDelayed, !isClosed || (proxySym != nil && !isOnlyClose) {
+                tag = .delayed
             } else if proxySym != nil, !isOnlyClose {
                 tag = .etf
             } else if isClosed {
                 tag = .closed
-            } else if isDelayed {
-                tag = .delayed
             } else {
                 tag = nil
             }
@@ -248,7 +248,9 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
                 isReadOnlyIndex: isIndexDisplay,
                 localizer: localizer
             )
-            let tip = standstill.map { "\(itself)\n\(localizer.standingHelp($0, now: timestamp))" } ?? itself
+            let delayedTip = tag == .delayed && shown?.refusal == nil ? localizer.string("ticket.mark.delayedHelp") : nil
+            let withDelayed = delayedTip.map { "\(itself)\n\($0)" } ?? itself
+            let tip = standstill.map { "\(withDelayed)\n\(localizer.standingHelp($0, now: timestamp))" } ?? withDelayed
             let decimals = isIndexDisplay ? 2 : KeelFormat.priceDecimals(last)
             let fmtLast = isIndexDisplay ? KeelFormat.decimal(last, decimals: 2) : KeelFormat.price(last)
             let fmtPct = KeelFormat.percent(chgPct, decimals: 2)

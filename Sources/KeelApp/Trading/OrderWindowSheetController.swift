@@ -1858,15 +1858,27 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, K
             return x - startX
         }
 
+        // Measure marks first so `Delayed` / `Frozen` keep their place before less important pieces when room is short (`A231`).
+        let measuredMarks: [(mark: TicketMark, model: KeelTagModel, size: CGSize)] = headerMarks.map { mark in
+            let model = KeelTagModel(text: mark.title, tone: .warning, isCompact: true)
+            return (mark, model, KeelTagView.measuredSize(for: model))
+        }
+        let marksTotalW: CGFloat = measuredMarks.isEmpty ? 0
+            : measuredMarks.reduce(CGFloat(0)) { $0 + $1.size.width } + CGFloat(max(0, measuredMarks.count - 1)) * 6
+        let contentMaxX = maxLeadX - marksTotalW
+        let markTailGap: CGFloat = measuredMarks.isEmpty ? 0 : 8
+
         let lastW = measureMixed(lastPriceText, wordFont: lastWordFont, figFont: lastFigFont)
         let chgW = measureMixed(changeOrSpotText, wordFont: chgWordFont, figFont: chgFigFont)
         let baLblW = KeelTypography.measureSingleLine(bidTimesAskLabel, font: baLabelFont).width
         let baValW = KeelTypography.measureSingleLine(bidAskValueText, font: baValFont).width
-        let minQuoteW = 12 + lastW + (chgW > 0 ? 8 + chgW : 0)
+        let minQuoteW = 12 + lastW + (chgW > 0 ? 8 + chgW : 0) + markTailGap
 
         var cursorX = headerTitleLeadingX
         let measuredTitleW = KeelTypography.measureSingleLine(headerTitle, font: titleFont).width
-        let titleW = min(max(80, maxLeadX - cursorX - minQuoteW - 12), min(420, measuredTitleW))
+        // Without marks the title keeps its old floor of 80; with them it gives way down to 40, so that the marks keep their place.
+        let titleFloor: CGFloat = measuredMarks.isEmpty ? 80 : max(40, min(80, contentMaxX - cursorX - 10))
+        let titleW = min(max(titleFloor, contentMaxX - cursorX - minQuoteW - 12), min(420, measuredTitleW))
         KeelTypography.drawSingleLine(
             headerTitle,
             in: CGRect(x: cursorX, y: rect.minY, width: titleW + 2, height: rect.height),
@@ -1878,7 +1890,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, K
 
         let subFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
         let measuredSubW = KeelTypography.measureSingleLine(headerSubtitle, font: subFont).width
-        if !headerSubtitle.isEmpty, cursorX + measuredSubW + 10 + minQuoteW <= maxLeadX {
+        if !headerSubtitle.isEmpty, cursorX + measuredSubW + 10 + minQuoteW <= contentMaxX {
             KeelTypography.drawSingleLine(
                 headerSubtitle,
                 in: CGRect(x: cursorX, y: rect.minY, width: measuredSubW + 2, height: rect.height),
@@ -1890,58 +1902,57 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, K
             cursorX += measuredSubW + 10
         }
 
-        // The quotes stand behind a line.
-        theme.separator.setFill()
-        CGRect(x: cursorX, y: rect.midY - 10, width: 0.5, height: 20).fill()
-        cursorX += 12
+        // The quotes stand behind a line when room remains beside the title and status marks.
+        if cursorX + 12 + lastW + markTailGap <= contentMaxX {
+            theme.separator.setFill()
+            CGRect(x: cursorX, y: rect.midY - 10, width: 0.5, height: 20).fill()
+            cursorX += 12
 
-        if cursorX + lastW <= maxLeadX {
             let drawnW = drawMixed(lastPriceText, at: cursorX, in: rect, wordFont: lastWordFont, figFont: lastFigFont, color: theme.text)
             headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: drawnW, height: 20), lastHelp))
             cursorX += drawnW + 8
-        }
 
-        if !changeOrSpotText.isEmpty, cursorX + chgW <= maxLeadX {
-            let chgColor: NSColor
-            switch changeTone {
-            case .up: chgColor = theme.rise
-            case .down: chgColor = theme.fall
-            case .neutral: chgColor = theme.muted
+            if !changeOrSpotText.isEmpty, cursorX + chgW + markTailGap <= contentMaxX {
+                let chgColor: NSColor
+                switch changeTone {
+                case .up: chgColor = theme.rise
+                case .down: chgColor = theme.fall
+                case .neutral: chgColor = theme.muted
+                }
+                let drawnW = drawMixed(changeOrSpotText, at: cursorX, in: rect, wordFont: chgWordFont, figFont: chgFigFont, color: chgColor)
+                cursorX += drawnW + 8
             }
-            let drawnW = drawMixed(changeOrSpotText, at: cursorX, in: rect, wordFont: chgWordFont, figFont: chgFigFont, color: chgColor)
-            cursorX += drawnW + 8
+
+            if cursorX + baLblW + 8 + baValW + markTailGap <= contentMaxX {
+                KeelTypography.drawSingleLine(
+                    bidTimesAskLabel,
+                    in: CGRect(x: cursorX, y: rect.minY, width: baLblW + 2, height: rect.height),
+                    font: baLabelFont,
+                    color: theme.muted,
+                    alignment: .left
+                )
+                cursorX += baLblW + 8
+                KeelTypography.drawSingleLine(
+                    bidAskValueText,
+                    in: CGRect(x: cursorX, y: rect.minY, width: baValW + 2, height: rect.height),
+                    font: baValFont,
+                    color: theme.text,
+                    alignment: .left
+                )
+                headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: baValW, height: 20), sizesHelp))
+                cursorX += baValW + 8
+            }
         }
 
-        if cursorX + baLblW + 8 + baValW <= maxLeadX {
-            KeelTypography.drawSingleLine(
-                bidTimesAskLabel,
-                in: CGRect(x: cursorX, y: rect.minY, width: baLblW + 2, height: rect.height),
-                font: baLabelFont,
-                color: theme.muted,
-                alignment: .left
-            )
-            cursorX += baLblW + 8
-            KeelTypography.drawSingleLine(
-                bidAskValueText,
-                in: CGRect(x: cursorX, y: rect.minY, width: baValW + 2, height: rect.height),
-                font: baValFont,
-                color: theme.text,
-                alignment: .left
-            )
-            headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: baValW, height: 20), sizesHelp))
-            cursorX += baValW + 8
-        }
-
-        for mark in headerMarks {
-            let markModel = KeelTagModel(text: mark.title, tone: .warning, isCompact: true)
-            let ms = KeelTagView.measuredSize(for: markModel)
-            guard cursorX + ms.width <= maxLeadX else { break }
+        for entry in measuredMarks {
+            let ms = entry.size
+            guard cursorX + ms.width <= maxLeadX + 0.5 else { break }
             KeelTagView.draw(
-                model: markModel,
+                model: entry.model,
                 in: CGRect(x: cursorX, y: rect.midY - ms.height * 0.5, width: ms.width, height: ms.height),
                 theme: theme
             )
-            headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: ms.width, height: 20), mark.help))
+            headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: ms.width, height: 20), entry.mark.help))
             cursorX += ms.width + 6
         }
         tellHeadTips()

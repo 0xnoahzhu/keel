@@ -528,6 +528,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let pctStr = shownPrice == nil ? "" : localizer.closeInPlaceOfChange(stockQuote)
             ?? stockQuote?.changePercent.map { KeelFormat.percent($0, decimals: 2, signed: true) } ?? ""
         let pctTone: TradingTone = ((stockQuote?.change ?? 0) > 0) ? .up : (((stockQuote?.change ?? 0) < 0) ? .down : .neutral)
+        let chartIsDelayed = !isReplaying && (stockQuote?.feedKind.isDelayed == true || store.market.hasLateCandles(stockContract))
         chartHeaderView.configureSymbolLine(
             symbol: underlyingSymbol,
             lastText: lastStr,
@@ -535,11 +536,17 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             widestPriceText: bars.map(\.high).filter(\.isFinite).max().map { KeelFormat.price($0, upTo: dp) } ?? "",
             percentText: pctStr,
             percentTone: pctTone,
+            isDelayed: chartIsDelayed,
+            delayedTitle: localizer.string("phrase.delayed"),
+            delayedHelp: localizer.string("ticket.mark.delayedHelp"),
             localizer: localizer
         )
         // The review of an exercise names the age of this price; the book, which does it for a stock, is not there (`A184`).
-        chartHeaderView.ageTexts = price == nil ? []
+        let exerciseAge = price == nil ? []
             : store.openedReview()?.review.exerciseStockPriceAge(stands: isFrozen || stockQuote?.standstill != nil) ?? []
+        chartHeaderView.ageTexts = chartIsDelayed
+            ? exerciseAge.filter { $0 != localizer.string("phrase.delayed") }
+            : exerciseAge
         refreshReadout()
 
         // 4. Configure lower half: Option Quote (single-leg options) vs SMART Order Book (stocks/ETFs/combos)
@@ -547,10 +554,14 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             isShowingOptionQuote = true
             orderBookView.isHidden = true
             optionQuoteView.isHidden = false
+            let optionIsDelayed = !isReplaying && (store.quote(for: contract)?.feedKind.isDelayed == true)
             optionQuoteView.configure(
                 contractTitle: lastOptionTitle,
                 rows: optionRows,
-                note: lastOptionNote
+                note: lastOptionNote,
+                isDelayed: optionIsDelayed,
+                delayedTitle: localizer.string("phrase.delayed"),
+                delayedHelp: localizer.string("ticket.mark.delayedHelp")
             )
         } else {
             isShowingOptionQuote = false
@@ -876,9 +887,19 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
     private var lastText: String = ""
     private var percentText: String = ""
     private var percentTone: TradingTone = .neutral
+    private var isDelayed: Bool = false
+    private var delayedTitle: String = ""
+    private var delayedHelp: String = ""
     /// How old the price is, behind the button: the first text that has room.
     var ageTexts: [String] = [] { didSet { if ageTexts != oldValue { needsDisplay = true } } }
-    var ageMinX: CGFloat = 0 { didSet { if ageMinX != oldValue { needsDisplay = true } } }
+    var ageMinX: CGFloat = 0 {
+        didSet {
+            if ageMinX != oldValue {
+                refreshToolTips()
+                needsDisplay = true
+            }
+        }
+    }
 
     private var timeText: String = ""
     /// The letter and the price of the open, the high, the low and the close.
@@ -903,13 +924,20 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
         widestPriceText: String,
         percentText: String,
         percentTone: TradingTone,
+        isDelayed: Bool = false,
+        delayedTitle: String = "",
+        delayedHelp: String = "",
         localizer: Localizer
     ) {
         if symbol != symbolText { forgetRooms() }
+        let delayedChanged = self.isDelayed != isDelayed || self.delayedTitle != delayedTitle || self.delayedHelp != delayedHelp
         self.symbolText = symbol
         self.lastText = lastText
         self.percentText = percentText
         self.percentTone = percentTone
+        self.isDelayed = isDelayed
+        self.delayedTitle = delayedTitle
+        self.delayedHelp = delayedHelp
 
         let symFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false)
         let pxFont = KeelTypography.figures(ofSize: 13, weight: .semibold)
@@ -918,7 +946,34 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
         priceRoom = max(priceRoom, width(lastText, pxFont), width(widestPriceText, pxFont))
         percentRoom = max(percentRoom, width(percentText, pctFont), width("+00.00%", pctFont))
         self.symbolClusterWidth = ceil(width(symbol, symFont) + 6 + priceRoom + 6 + percentRoom)
+        if delayedChanged { refreshToolTips() }
         needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        refreshToolTips()
+    }
+
+    private func delayedTagFrame() -> CGRect? {
+        guard isDelayed, !delayedTitle.isEmpty else { return nil }
+        let tag = KeelTagModel(text: delayedTitle, tone: .warning, isCompact: true)
+        let ts = KeelTagView.measuredSize(for: tag)
+        guard ageMinX + ts.width <= bounds.width else { return nil }
+        return CGRect(x: ageMinX, y: (26 - ts.height) * 0.5, width: ts.width, height: ts.height)
+    }
+
+    private func refreshToolTips() {
+        removeAllToolTips()
+        if let rect = delayedTagFrame(), !delayedHelp.isEmpty {
+            addToolTip(rect, owner: self, userData: nil)
+        }
+    }
+
+    @objc func view(
+        _ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        delayedHelp
     }
 
     /// The next price makes its own room.
@@ -971,6 +1026,14 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
         placeTop(percentText, font: pctFont, color: pctColor)
         let ageFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
         cursorX = ageMinX
+        if let tagRect = delayedTagFrame() {
+            KeelTagView.draw(
+                model: KeelTagModel(text: delayedTitle, tone: .warning, isCompact: true),
+                in: tagRect,
+                theme: theme
+            )
+            cursorX = tagRect.maxX + 6
+        }
         if let age = ageTexts.first(where: { cursorX + KeelTypography.measureSingleLine($0, font: ageFont).width + 2 <= w }) {
             placeTop(age, font: ageFont, color: theme.muted)
         }
@@ -1886,6 +1949,9 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
     private var contractTitle: String = ""
     private var rows: [OrderLeftChartAndBookView.OptionQuoteRow] = []
     private var footnoteText: String = ""
+    private var isDelayed: Bool = false
+    private var delayedTitle: String = ""
+    private var delayedHelp: String = ""
 
     init(theme: KeelTheme) {
         self.theme = theme
@@ -1926,8 +1992,24 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
         tellHelp()
     }
 
+    private func delayedTagFrame(inWidth w: CGFloat) -> CGRect? {
+        guard isDelayed, !delayedTitle.isEmpty, w > 32 else { return nil }
+        let padX: CGFloat = 16
+        let innerW = max(0, w - padX * 2)
+        let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
+        let titleW = ceil(KeelTypography.measureSingleLine(contractTitle, font: titleFont).width)
+        let tag = KeelTagModel(text: delayedTitle, tone: .warning, isCompact: true)
+        let ts = KeelTagView.measuredSize(for: tag)
+        guard innerW >= ts.width + 24 else { return nil }
+        let tagX = min(padX + titleW + 6, padX + innerW - ts.width)
+        return CGRect(x: tagX, y: 7 + (20 - ts.height) * 0.5, width: ts.width, height: ts.height)
+    }
+
     private func tellHelp() {
         removeAllToolTips()
+        if let rect = delayedTagFrame(inWidth: bounds.width), !delayedHelp.isEmpty {
+            addToolTip(rect, owner: self, userData: nil)
+        }
         for (index, row) in rows.enumerated() where !row.help.isEmpty {
             addToolTip(
                 CGRect(x: 0, y: Self.firstRow + CGFloat(index) * rowPitch, width: bounds.width, height: rowPitch), owner: self, userData: nil
@@ -1938,17 +2020,29 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
     @objc func view(
         _ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?
     ) -> String {
+        if point.y < Self.firstRow { return isDelayed ? delayedHelp : "" }
         let row = Int((point.y - Self.firstRow) / rowPitch)
         return rows.indices.contains(row) ? rows[row].help : ""
     }
 
-    func configure(contractTitle: String, rows: [OrderLeftChartAndBookView.OptionQuoteRow], note: String) {
+    func configure(
+        contractTitle: String,
+        rows: [OrderLeftChartAndBookView.OptionQuoteRow],
+        note: String,
+        isDelayed: Bool = false,
+        delayedTitle: String = "",
+        delayedHelp: String = ""
+    ) {
         let hadHelp = self.rows.map(\.help)
-        defer { if hadHelp != rows.map(\.help) { tellHelp() } }
+        let delayedChanged = self.isDelayed != isDelayed || self.delayedTitle != delayedTitle || self.delayedHelp != delayedHelp || self.contractTitle != contractTitle
+        defer { if hadHelp != rows.map(\.help) || delayedChanged { tellHelp() } }
         self.contractTitle = contractTitle
         self.rows = rows
         self.footnoteText = note
-        setAccessibilityLabel(contractTitle)
+        self.isDelayed = isDelayed
+        self.delayedTitle = delayedTitle
+        self.delayedHelp = delayedHelp
+        setAccessibilityLabel(isDelayed && !delayedTitle.isEmpty ? [contractTitle, delayedTitle].spokenList() : contractTitle)
         needsDisplay = true
     }
 
@@ -1957,14 +2051,23 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
         guard w > 0, bounds.height > 0 else { return }
         let padX: CGFloat = 16
         let innerW = max(0, w - padX * 2)
+        let delayedRect = delayedTagFrame(inWidth: w)
+        let titleW = delayedRect.map { max(18, $0.minX - padX - 6) } ?? innerW
 
         KeelTypography.drawSingleLine(
             contractTitle,
-            in: CGRect(x: padX, y: 7, width: innerW, height: 20),
+            in: CGRect(x: padX, y: 7, width: titleW, height: 20),
             font: KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false),
             color: theme.text,
             alignment: .left
         )
+        if let delayedRect {
+            KeelTagView.draw(
+                model: KeelTagModel(text: delayedTitle, tone: .warning, isCompact: true),
+                in: delayedRect,
+                theme: theme
+            )
+        }
 
         var y = Self.firstRow
         let labelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)

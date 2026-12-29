@@ -517,6 +517,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         _ newEnvironment: OrderTicketEnvironment, workingOrders: [Order]? = nil, finishedOrders: [CompletedOrder]? = nil, positions: [Position]? = nil
     ) {
         guard newEnvironment.contract.id == environment.contract.id else { return }
+        let beforeStale = staleQuoteWarning
         environment.gate = newEnvironment.gate
         environment.now = newEnvironment.now
         liveQuote = newEnvironment.quote
@@ -527,12 +528,20 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         environment.reasonForNoPrice = newEnvironment.reasonForNoPrice
         environment.quoteTime = newEnvironment.quoteTime
         environment.waitsForCancels = newEnvironment.waitsForCancels
+        if kind == .place || kind == .modify || kind == .combo {
+            environment.frozenSince = newEnvironment.frozenSince
+            environment.areServersAway = newEnvironment.areServersAway
+            environment.conditionQuotes = newEnvironment.conditionQuotes
+        }
         takeListOfOrders(of: newEnvironment)
         arming.tradingBlockedReason = environment.gate.isAllowed ? nil : environment.gate.reason
         if let workingOrders { renewChange(of: workingOrders) }
         if let workingOrders { compare(with: workingOrders, finishedOrders: finishedOrders) }
         followTheWord(in: newEnvironment)
         countAnew(in: newEnvironment, wasHalted: wasHalted)
+        if kind == .place || kind == .modify || kind == .combo, !arming.isSending, !isAnswerUnknown, staleQuoteWarning != beforeStale {
+            makeWarningsAnew()
+        }
         takePosition(of: newEnvironment, positions: positions, workingOrders: workingOrders)
         let hadNoLimit = isWithoutLimit
         followTheMarket(in: newEnvironment)
@@ -1200,6 +1209,7 @@ extension OrderReviewViewModel {
             warnings += exerciseBesideSaleWarning(draft)
             warnings += saleBesidePutExerciseWarning(draft)
             warnings += limitWithoutPriceWarning(draft)
+            if kind != .close { warnings += staleQuoteWarning }
             guard kind == .close else { return warnings }
             let price = closingPrice.map { closingPriceLines(draft, $0, moved: hasMovedAtConfirm, isBeyond: isBeyondTheMarket) } ?? []
             let others = warnings.filter { !$0.id.hasPrefix("cancel-") }
@@ -1328,7 +1338,7 @@ extension OrderReviewViewModel {
             let known = Set(warnings.map(\.text))
             return warnings + ofTheOrder.filter { !known.contains($0.text) }
                 + [netWarning(combo), workingOrdersWarning(combo.draft, hasShortWarning: ofTheOrder.contains { $0.id == "short" })]
-                .compactMap(\.self) + exerciseBesideSaleWarning(combo.draft)
+                .compactMap(\.self) + exerciseBesideSaleWarning(combo.draft) + staleQuoteWarning
         }
         if let large = largeCombination(combo) { warnings.append(large) }
         warnings += workingOrdersOnLegsWarnings
@@ -1337,10 +1347,53 @@ extension OrderReviewViewModel {
         } else if let net = netWarning(combo) {
             warnings.append(net)
         }
+        warnings += staleQuoteWarning
         if environment.isLive {
             warnings.append(ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true))
         }
         return warnings
+    }
+
+    static let staleQuoteWarningId = "staleQuote"
+
+    /// Must-tick warning for `.place`, `.modify`, and `.combo` whenever a quote the review uses is delayed or frozen (`A231`).
+    private var staleQuoteWarning: [ReviewWarning] {
+        guard kind == .place || kind == .modify || kind == .combo, !environment.isReplaying else { return [] }
+        var usedQuotes: [Quote] = [quoteAtReview, liveQuote].compactMap(\.self)
+        if let draft = reviewedDraft {
+            for condition in draft.allConditions.0 where condition.kind == .price {
+                if let symbol = condition.symbol,
+                   let contract = environment.conditionContracts.first(where: { $0.symbol == symbol && $0.kind != .option }),
+                   let quote = environment.conditionQuotes[contract.id] {
+                    usedQuotes.append(quote)
+                }
+            }
+        }
+        if kind == .combo, let combo {
+            for leg in combo.draft.comboLegs {
+                if let contract = leg.contract, let quote = environment.conditionQuotes[contract.id] {
+                    usedQuotes.append(quote)
+                }
+            }
+        }
+        let isDelayed = usedQuotes.contains { $0.feedKind.isDelayed }
+            || (kind == .combo && combo?.builder?.hasDelayedLeg == true)
+        if isDelayed {
+            return [ReviewWarning(id: Self.staleQuoteWarningId, text: localizer.string("ticket.mark.delayedHelp"), mustTick: true)]
+        }
+        let standstill = usedQuotes.compactMap(\.standstill).min { ($0.since ?? .distantPast) < ($1.since ?? .distantPast) }
+            ?? (kind == .combo ? combo?.builder?.standing : nil)
+        let isFrozen = environment.frozenSince != nil || standstill != nil || usedQuotes.contains { $0.feedKind.isFrozen }
+        guard isFrozen else { return [] }
+        let text: String
+        if let standstill {
+            text = localizer.standingHelp(standstill, now: environment.now)
+        } else if let since = environment.frozenSince {
+            text = localizer.format(environment.areServersAway ? "ticket.mark.serversAwayHelp" : "ticket.mark.frozenHelp", since)
+        } else {
+            text = localizer.string("common.frozenHelp")
+        }
+        return [ReviewWarning(id: Self.staleQuoteWarningId, text: text, mustTick: true)]
     }
 
     /// What a combination can lose, or the buying power it takes when that has no limit, beside the account: the line of a large order.

@@ -1077,6 +1077,8 @@ public struct TradeGalleryTileViewModel: Sendable, Hashable, Codable, Identifiab
     public var lineTone: SemanticValueTone = .neutral
     /// What the mark Halted means, while IBKR has halted trading in it (A122).
     public var haltedHelp: String?
+    /// True when the symbol's quote or candles come from a delayed feed (A231).
+    public var isDelayed: Bool = false
 }
 
 /// Gallery presentation for the `Trade` page showing the selected watchlist's symbols as sparkline tiles (`Q-Peek.src.html` line 1007).
@@ -4139,7 +4141,8 @@ extension KeelStore {
                 chartMessage: day.message,
                 frozenHelp: standingHelp(q),
                 lineTone: chgPct == nil ? day.tone(previousClose: q?.previousClose, symbol: sym) : tone,
-                haltedHelp: !isFrozen && isTradingHalted(chartContract(forSymbol: sym)) ? localizer.haltedHelp(sym) : nil
+                haltedHelp: !isFrozen && isTradingHalted(chartContract(forSymbol: sym)) ? localizer.haltedHelp(sym) : nil,
+                isDelayed: !replayEngine.isReplaying && (q?.feedKind.isDelayed == true || market.hasLateCandles(chartContract(forSymbol: sym)))
             )
         }
 
