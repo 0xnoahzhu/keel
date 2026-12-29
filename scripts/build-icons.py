@@ -45,11 +45,12 @@ SHADOW_DROP = 8
 SHADOW_BLUR = 14.5
 SHADOW_OPACITY = 0.25
 
-# Apple's ICNS types from 16 pt to 512 pt at @1x and @2x.
+# Apple's ICNS types from 16 pt to 512 pt at @1x and @2x. The two smallest at @1x are ARGB: as PNG (icp4, icp5) macOS draws them as
+# coloured noise when they belong to an app or a volume, which only a screen of the plain resolution shows.
 ICNS_SLOTS: List[Tuple[bytes, int]] = [
-    (b"icp4", 16),
+    (b"ic04", 16),
     (b"ic11", 32),
-    (b"icp5", 32),
+    (b"ic05", 32),
     (b"ic12", 64),
     (b"ic07", 128),
     (b"ic13", 256),
@@ -163,21 +164,52 @@ def on_canvas(tile: Image.Image) -> Image.Image:
     return icon
 
 
+def packed_channel(values: bytes) -> bytes:
+    """The run lengths of ICNS: a byte below 0x80 is followed by that many and one more as they are, one from 0x80 on by a single byte
+    that stands three times and as often again as the byte is above 0x80."""
+    out, plain, at = bytearray(), bytearray(), 0
+
+    def put_plain() -> None:
+        for start in range(0, len(plain), 128):
+            part = plain[start:start + 128]
+            out.append(len(part) - 1)
+            out.extend(part)
+        plain.clear()
+
+    while at < len(values):
+        run = 1
+        while run < 130 and at + run < len(values) and values[at + run] == values[at]:
+            run += 1
+        if run >= 3:
+            put_plain()
+            out.extend((0x80 + run - 3, values[at]))
+        else:
+            plain.extend(values[at:at + run])
+        at += run
+    put_plain()
+    return bytes(out)
+
+
+def argb(picture: Image.Image) -> bytes:
+    red, green, blue, alpha = picture.convert("RGBA").split()
+    return b"ARGB" + b"".join(packed_channel(channel.tobytes()) for channel in (alpha, red, green, blue))
+
+
 def pack_icns(icon: Image.Image) -> bytes:
     png_cache: Dict[int, bytes] = {}
     toc_entries: List[bytes] = []
     body_chunks: List[bytes] = []
 
     for ostype, px in ICNS_SLOTS:
+        resized = icon if icon.size == (px, px) else icon.resize((px, px), Image.Resampling.LANCZOS)
         if px not in png_cache:
-            resized = icon if icon.size == (px, px) else icon.resize((px, px), Image.Resampling.LANCZOS)
             buf = io.BytesIO()
             resized.save(buf, format="PNG", optimize=False, icc_profile=SRGB.tobytes())
             png_cache[px] = buf.getvalue()
-        png_bytes = png_cache[px]
-        head = struct.pack(">4sI", ostype, 8 + len(png_bytes))
+        payload = argb(resized) if ostype in (b"ic04", b"ic05") else png_cache[px]
+        head = struct.pack(">4sI", ostype, 8 + len(payload))
         toc_entries.append(head)
-        body_chunks.append(head + png_bytes)
+        body_chunks.append(head + payload)
 
     toc_payload = b"".join(toc_entries)
     toc_chunk = struct.pack(">4sI", b"TOC ", 8 + len(toc_payload)) + toc_payload

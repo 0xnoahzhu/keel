@@ -210,16 +210,16 @@ struct DiskImageLayoutA222Tests {
         #expect(keys == [
             ".:bwsp",
             ".:fwi0",
+            ".:icvl",
             ".:icvp",
             ".:vSrn",
-            ".:vstl",
             "Applications:Iloc",
             "Keel.app:Iloc"
         ])
 
         let byKey = Dictionary(uniqueKeysWithValues: parsed.records.map { ("\($0.filename):\($0.structureID)", $0.value) })
         #expect(byKey[".:vSrn"] == .long(1))
-        #expect(byKey[".:vstl"] == .type("icnv"))
+        #expect(byKey[".:icvl"] == .type("icnv"))
 
         // Browser window settings (bwsp): no toolbar, no sidebar, no path/status/tab bar.
         guard case .blob(let bwspData)? = byKey[".:bwsp"] else {
@@ -259,7 +259,9 @@ struct DiskImageLayoutA222Tests {
         #expect(icvp["arrangeBy"] as? String == "none")
         #expect(icvp["backgroundType"] as? Int == 0)
         #expect(icvp["backgroundImageAlias"] == nil && icvp["backgroundImageBookmark"] == nil)
-        #expect(icvp["backgroundColorRed"] == nil && icvp["backgroundColorGreen"] == nil && icvp["backgroundColorBlue"] == nil)
+        // Finder writes the colour with every ground; type 0 says that it is not used.
+        #expect(["Red", "Green", "Blue"].allSatisfy { icvp["backgroundColor\($0)"] as? Double == 1 })
+        #expect(icvp["scrollPositionX"] as? Double == 0 && icvp["scrollPositionY"] as? Double == 0)
         #expect(icvp["iconSize"] as? Double == 128.0)
         #expect(icvp["labelOnBottom"] as? Bool == true)
         #expect(icvp["showIconPreview"] as? Bool == true)

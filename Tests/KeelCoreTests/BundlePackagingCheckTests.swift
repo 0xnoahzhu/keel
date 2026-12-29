@@ -217,7 +217,20 @@ struct BundlePackagingCheckTests {
         return (width, height)
     }
 
-    /// Parses an Apple `.icns` container and returns its `OSType -> (width, height)` PNG slot map.
+    /// Four channels one after the other, each in the run lengths of ICNS, unpack to a square picture.
+    private static func argbDimensions(of packed: Data) throws -> (width: Int, height: Int) {
+        var (count, at) = (0, packed.startIndex)
+        while at < packed.endIndex {
+            let control = Int(packed[at])
+            count += control < 0x80 ? control + 1 : control - 0x80 + 3
+            at += control < 0x80 ? control + 2 : 2
+        }
+        let side = Int(Double(count / 4).squareRoot())
+        guard at == packed.endIndex, side * side * 4 == count else { throw PackagingTestError(description: "Broken ARGB picture") }
+        return (side, side)
+    }
+
+    /// Parses an Apple `.icns` container and returns its `OSType -> (width, height)` slot map (PNG, and ARGB for the two smallest).
     private static func inspectICNSFile(at url: URL) throws -> [String: (width: Int, height: Int)] {
         let data = try Data(contentsOf: url)
         guard data.count >= 16,
@@ -241,7 +254,8 @@ struct BundlePackagingCheckTests {
                 hasTOC = true
             } else {
                 let payload = data.subdata(in: (cursor + 8)..<(cursor + chunkLength))
-                slotDimensions[chunkType] = try parsePNGDimensions(from: payload)
+                slotDimensions[chunkType] = payload.starts(with: Data("ARGB".utf8))
+                    ? try argbDimensions(of: payload.dropFirst(4)) : try parsePNGDimensions(from: payload)
             }
             cursor += chunkLength
         }
@@ -311,9 +325,10 @@ struct BundlePackagingCheckTests {
         #expect(result.status == 0, "build-icons.py failed: \(result.stderr)")
 
         let expectedSlots: [String: Int] = [
-            "icp4": 16,
+            // As PNG (icp4, icp5) macOS draws these two as coloured noise for an app and a volume.
+            "ic04": 16,
             "ic11": 32,
-            "icp5": 32,
+            "ic05": 32,
             "ic12": 64,
             "ic07": 128,
             "ic13": 256,

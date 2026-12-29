@@ -2,14 +2,15 @@
 """Writes a Finder .DS_Store file for Keel's installer disk image without Finder or AppleScript.
 
 Standard library only. Writes a minimal Apple Buddy Allocator ("Bud1") container holding one
-"DSDB" B-tree leaf node with the seven layout records Finder reads when opening the volume:
+"DSDB" B-tree leaf node with the seven layout records Finder reads when opening the volume (the same set as dmgbuild writes, and the
+old window record beside it):
   - "." / bwsp : binary plist of window bounds (560x340) with toolbar, sidebar, path bar,
                  status bar, and tab bar hidden
   - "." / fwi0 : 16-byte Finder window rect and icon-view style ("icnv")
   - "." / icvp : binary plist of icon view options (128 pt icons, arrangeBy "none",
                  backgroundType 0 so Finder uses the system light/dark background)
+  - "." / icvl : type ("icnv"), the volume opens as icons. Without it Finder leaves `icvp` aside and draws its own small icons.
   - "." / vSrn : long (1), view settings version
-  - "." / vstl : type ("icnv"), icon view style
   - "Applications" / Iloc : 16-byte icon position on the right (400, 148)
   - "Keel.app"     / Iloc : 16-byte icon position on the left  (160, 148)
 
@@ -87,6 +88,7 @@ def build_records() -> List[Tuple[str, bytes, bytes, bytes]]:
     bwsp = plistlib.dumps(
         {
             "ContainerShowSidebar": False,
+            "PreviewPaneVisibility": False,
             "ShowPathbar": False,
             "ShowSidebar": False,
             "ShowStatusBar": False,
@@ -101,12 +103,17 @@ def build_records() -> List[Tuple[str, bytes, bytes, bytes]]:
     icvp = plistlib.dumps(
         {
             "arrangeBy": "none",
+            "backgroundColorBlue": 1.0,
+            "backgroundColorGreen": 1.0,
+            "backgroundColorRed": 1.0,
             "backgroundType": 0,
             "gridOffsetX": 0.0,
             "gridOffsetY": 0.0,
             "gridSpacing": GRID_SPACING,
             "iconSize": ICON_SIZE,
             "labelOnBottom": True,
+            "scrollPositionX": 0.0,
+            "scrollPositionY": 0.0,
             "showIconPreview": True,
             "showItemInfo": False,
             "textSize": TEXT_SIZE,
@@ -118,9 +125,9 @@ def build_records() -> List[Tuple[str, bytes, bytes, bytes]]:
     records = [
         (".", b"bwsp", b"blob", bwsp),
         (".", b"fwi0", b"blob", pack_fwi0(WINDOW_TOP, WINDOW_X, WINDOW_TOP + WINDOW_HEIGHT, WINDOW_X + WINDOW_WIDTH)),
+        (".", b"icvl", b"type", b"icnv"),
         (".", b"icvp", b"blob", icvp),
         (".", b"vSrn", b"long", struct.pack(">I", 1)),
-        (".", b"vstl", b"type", b"icnv"),
         ("Applications", b"Iloc", b"blob", pack_iloc(*APPLICATIONS_POSITION)),
         ("Keel.app", b"Iloc", b"blob", pack_iloc(*KEEL_POSITION)),
     ]
