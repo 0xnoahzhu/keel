@@ -1881,6 +1881,12 @@ public actor IBClient {
 
     /// Releases one reader lease on `streamKey`'s `keepUpToDate` live candlestick subscription.
     public func unsubscribeLiveBars(streamKey: IBLiveBarStreamKey) async throws {
+        _ = try await releaseLiveBarLine(streamKey: streamKey)
+    }
+
+    /// Releases one reader lease on `streamKey`, returning `true` if a matching active or waiting line existed in the budget.
+    func releaseLiveBarLine(streamKey: IBLiveBarStreamKey) async throws -> Bool {
+        let wasPresent = marketDataBudget.hasLiveBar(streamKey: streamKey)
         let requests = marketDataBudget.releaseLiveBars(
             streamKey: streamKey,
             allocateReqId: { self.allocateRequestId() }
@@ -1890,6 +1896,7 @@ public actor IBClient {
             try await sendSequence(requests)
         }
         await emitBudgetSnapshot()
+        return wasPresent
     }
 
     /// Acquires or shares a market scanner subscription (`<= 10` active scanners, clamped to `<= 50` rows).

@@ -938,6 +938,11 @@ public struct MarketDataBudget: Sendable {
         return (entry, false, wireRequests, shedRecords)
     }
 
+    func hasLiveBar(streamKey: IBLiveBarStreamKey) -> Bool {
+        waitingLiveBarLines.contains { $0.streamKey == streamKey }
+            || activeLiveBarLines.contains { $0.streamKey == streamKey }
+    }
+
     public mutating func releaseLiveBars(
         streamKey: IBLiveBarStreamKey,
         allocateReqId: () -> Int32

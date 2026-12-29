@@ -148,7 +148,20 @@ extension IBBroker {
         if !barLines.values.contains(where: \.isReplaying) { arrive(.bars) }
         line.limit?.cancel()
         line.waiter?.resume(throwing: CancellationError())
-        try? await client.unsubscribeLiveBars(streamKey: key)
+        let wasPresent = (try? await client.releaseLiveBarLine(streamKey: key)) ?? false
+        if wasPresent {
+            barOpens[line.id] = nil
+        } else {
+            switch barOpens[line.id] {
+            case .opening:
+                barOpens[line.id] = .endedBeforeSubscribe
+            case .opened:
+                barOpens[line.id] = nil
+                try? await client.unsubscribeLiveBars(streamKey: key)
+            case .endedBeforeSubscribe, nil:
+                break
+            }
+        }
     }
 
     /// The candles of `EARLY` and those of SMART in one row.
@@ -200,6 +213,7 @@ extension IBBroker {
         _ contract: Contract, known: Contract, venue: String? = nil, interval: BarInterval, extendedHours: Bool, plan: HistoryPlan,
         schedule: SessionSchedule
     ) async throws -> [Bar] {
+        try Task.checkCancellation()
         guard let size = Self.barSize(interval) else { throw BrokerError.noBars(of: interval) }
         let key = IBLiveBarStreamKey(
             target: IBSubscriptionTarget(wireContract: IBContractMapper.wire(known, exchange: venue), contractId: known.id),
@@ -225,6 +239,10 @@ extension IBBroker {
         }
     }
 
+    func setBeforeSubscribeLiveBars(_ hook: (@Sendable () async -> Void)?) {
+        onBeforeSubscribeLiveBars = hook
+    }
+
     /// Opens a series at the client, in a task of its own: the turn of a question for history can be minutes away. One that everybody has
     /// left by then is not opened. It would run without a reader, and whoever asked for the same candles later would share it and wait
     /// for an answer that has gone by, for as long as the connection lasts.
@@ -232,10 +250,23 @@ extension IBBroker {
         let client = self.client
         Task {
             guard self.barLines[key]?.id == id else { return }
+            self.barOpens[id] = .opening
+            if let hook = self.onBeforeSubscribeLiveBars { await hook() }
             do {
                 _ = try await client.subscribeLiveBars(streamKey: key)
-                then(self, nil)
-            } catch { then(self, error) }
+                if self.barLines[key]?.id == id {
+                    self.barOpens[id] = nil
+                    then(self, nil)
+                } else if self.barOpens[id] == .endedBeforeSubscribe {
+                    self.barOpens[id] = nil
+                    try? await client.unsubscribeLiveBars(streamKey: key)
+                } else if self.barOpens[id] == .opening {
+                    self.barOpens[id] = .opened
+                }
+            } catch {
+                self.barOpens[id] = nil
+                then(self, error)
+            }
         }
     }
 

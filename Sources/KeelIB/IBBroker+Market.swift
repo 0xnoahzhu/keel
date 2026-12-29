@@ -199,7 +199,7 @@ extension IBBroker {
             if !line.hasLine, role != .alert { line.claimsLine = true }
             quoteLines[contract.id] = line
             if let quote = line.published { hub.publish(.quoteUpdated(contractId: contract.id, quote: quote)) }
-            if !line.hasLine { hub.publish(.marketLineChanged(contractId: contract.id, line: .quote, hasLine: false)) }
+            if !line.hasLine { tellQuoteLine(contract.id, hasLine: false) }
         }
         await settle(contracts.map { .quote($0.id) })
     }
@@ -223,13 +223,27 @@ extension IBBroker {
     }
 
     /// The client knows a line by its target: that is known once the contract has been looked up.
+    /// Serialized so concurrent `rankQuotes` and `openQuote` callers always deliver the newest ranking last (`A228`).
     private func tellPlaces() async {
-        var byTarget: [String: QuotePlace] = [:]
-        for (id, line) in quoteLines {
-            guard let key = line.target?.key, let place = quotePlaces[id] else { continue }
-            byTarget[key] = byTarget[key].map { min($0, place) } ?? place
+        placesVersion &+= 1
+        if let running = placesTask {
+            await running.value
+            return
         }
-        try? await client.rankMarketData(byTarget)
+        let task = Task {
+            while sentPlacesVersion != placesVersion {
+                sentPlacesVersion = placesVersion
+                var byTarget: [String: QuotePlace] = [:]
+                for (id, line) in quoteLines {
+                    guard let key = line.target?.key, let place = quotePlaces[id] else { continue }
+                    byTarget[key] = byTarget[key].map { min($0, place) } ?? place
+                }
+                try? await client.rankMarketData(byTarget)
+            }
+            placesTask = nil
+        }
+        placesTask = task
+        await task.value
     }
 
     /// The highest place first, for what is opened together.
@@ -429,7 +443,11 @@ extension IBBroker {
                 quoteLines[id]?.hasLine = twin.hasLine
                 giveTarget(target, to: id)
                 if twin.published != nil { publishQuote(id) }
-                if !twin.hasLine { hub.publish(.marketLineChanged(contractId: id, line: .quote, hasLine: false)) }
+                if !twin.hasLine {
+                    tellQuoteLine(id, hasLine: false)
+                } else if quotesToldWithoutLine.contains(id) {
+                    tellQuoteLine(id, hasLine: true)
+                }
             }
             giveTarget(target, to: id)
         }
@@ -550,7 +568,9 @@ extension IBBroker {
                     quoteLines[id]?.forgetFigures()
                     if symbolsWithOpenFacts.contains(target.symbol) || columnFigures[target.symbol] != nil { Task { [weak self] in await self?.widenQuote(id) } }
                 }
-                if had != hasLine { hub.publish(.marketLineChanged(contractId: id, line: .quote, hasLine: hasLine)) }
+                if had != hasLine || (hasLine && quotesToldWithoutLine.contains(id)) {
+                    tellQuoteLine(id, hasLine: hasLine)
+                }
             }
             if !hasLine { tellNoLine(101, "No market data line is left for \(target.symbol).") }
         case .depth(let target):
@@ -585,6 +605,11 @@ extension IBBroker {
         case .bars(let key): barLineChanged(key, hasLine: hasLine)
         case .position: break
         }
+    }
+
+    private func tellQuoteLine(_ id: String, hasLine: Bool) {
+        if hasLine { quotesToldWithoutLine.remove(id) } else { quotesToldWithoutLine.insert(id) }
+        hub.publish(.marketLineChanged(contractId: id, line: .quote, hasLine: hasLine))
     }
 
     func tellNoLine(_ code: Int, _ message: String) {

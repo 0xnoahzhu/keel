@@ -140,7 +140,7 @@ extension MarketHub {
     }
 
     /// Every quote that is read, the role it is read in, and its place, the highest first. Strikes beyond the ceiling are left out.
-    func planQuotes() -> [(contract: Contract, role: MarketQuoteRole)] {
+    func planQuotes() -> (desired: [(contract: Contract, role: MarketQuoteRole)], places: [String: QuotePlace]) {
         var wanted: [String: (contract: Contract, role: MarketQuoteRole, place: QuotePlace)] = [:]
         linePlan.opened = linePlan.opened.filter { needsBySurface[$0.key] != nil }
         for (surface, needs) in needsBySurface.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
@@ -183,8 +183,10 @@ extension MarketHub {
         let left = Set(without.map(\.key))
         let lined = sorted.filter { !left.contains($0.key) }
         linePlan.lined = Set(lined.map(\.key))
-        tellPlaces(Dictionary(uniqueKeysWithValues: lined.map { ($0.key, $0.value.place) }))
-        return lined.map { ($0.value.contract, $0.value.role) }
+        return (
+            lined.map { ($0.value.contract, $0.value.role) },
+            Dictionary(uniqueKeysWithValues: lined.map { ($0.key, $0.value.place) })
+        )
     }
 
     /// Running candles have begun or ended: more strikes fit, or fewer. Nothing else says it while the page stands still.
@@ -202,7 +204,7 @@ extension MarketHub {
 
     private static let placesOperation = "*places*"
 
-    private func tellPlaces(_ wanted: [String: QuotePlace]) {
+    func tellPlaces(_ wanted: [String: QuotePlace]) {
         var places = wanted
         // A line that nobody reads is kept for a moment; the one that was left last keeps it longest.
         for (id, slot) in quoteSlotsByContractId where places[id] == nil {

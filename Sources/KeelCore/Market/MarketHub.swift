@@ -1578,11 +1578,13 @@ public final class MarketHub {
 
     func reconcileQuotes() {
         defer { takeTurns() }
-        let desired = planQuotes()
+        let (desired, places) = planQuotes()
         let desiredByContractId = Dictionary(desired.map { ($0.contract.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         // The broker must have the lines back before it is asked for new ones: else it takes the oldest price's line for them.
         giveBackLinesNobodyReads(toMakeRoomFor: Set(desiredByContractId.keys))
+        // Tell places after removing immediately-released slots so they are not transiently ranked as `.left` before unsubscribe.
+        tellPlaces(places)
         let room = QueueForLines(after: linesOnTheirWayBack + [placesOnTheirWay].compactMap { $0 }) { [broker] in await broker.expectQuotes($0) }
 
         // The highest place first: it asks first.

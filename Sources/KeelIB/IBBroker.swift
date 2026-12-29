@@ -160,6 +160,12 @@ public actor IBBroker: KeelBroker {
     var budget = BrokerDataBudget()
     /// The place of every quote the app reads, by the id of its contract (`A97`).
     var quotePlaces: [String: QuotePlace] = [:]
+    /// Monotonic version and serializer for `tellPlaces()` so older snapshots cannot overwrite newer rankings at `IBClient` (`A228`).
+    var placesVersion: UInt64 = 0
+    var sentPlacesVersion: UInt64 = 0
+    var placesTask: Task<Void, Never>?
+    /// Quote contract IDs whose last published `.marketLineChanged` told the app `hasLine: false` (`A228`).
+    var quotesToldWithoutLine: Set<String> = []
     /// Who asks for its line next (`A118`).
     var quoteTurns = QuoteTurns()
     var delayedSymbols: Set<String> = []
@@ -235,12 +241,22 @@ public actor IBBroker: KeelBroker {
     var retiredDepthReqIds: [String: Int32] = [:]
     /// Optional test hook invoked in `renewBooks()` right after `resetBook()` and before `client.renewMarketDepth(target:)` (`A183`).
     var onBeforeDepthRenew: (@Sendable (String) async -> Void)?
+    /// Optional test hook invoked in `openAtClient` right before `client.subscribeLiveBars(streamKey:)` (`A228`).
+    var onBeforeSubscribeLiveBars: (@Sendable () async -> Void)?
     var tapeLines: [String: TapeLine] = [:]
     /// The time of the newest print the app has of a contract, also after its tape was closed (`A116`).
     var newestPrints: [String: Int64] = [:]
     var unsettled: Set<LineKey> = []
     var settlers: [LineKey: Task<Void, Never>] = [:]
+    enum BarOpenState {
+        case opening
+        case opened
+        case endedBeforeSubscribe
+    }
+
     var barLines: [IBLiveBarStreamKey: BarLine] = [:]
+    /// Tracks in-flight `openAtClient` tasks so an `endReader` that reaches `IBClient` first cannot leak a live-bar line (`A228`).
+    var barOpens: [UUID: BarOpenState] = [:]
     var secondLines: [SecondKey: SecondLine] = [:]
     var isAskingForDelayed = false
     /// The one request that switches the session to delayed data (`PRF-candles-13`): every renewed quote waits for it first.
@@ -454,6 +470,8 @@ public actor IBBroker: KeelBroker {
         loseOrderAnswers()
         abandonWaits()
         forgetDepthConnectionRequests()
+        barOpens.removeAll()
+        if isWanted { quotesToldWithoutLine.removeAll() }
         await client.disconnect()
         farms = farms.map { BrokerDataFarmStatus(name: $0.name, connectivity: .broken, statusCode: $0.statusCode, detail: $0.detail) }
         hub.publish([.connectionChanged(.disconnected), .gatewayInfoUpdated(makeGatewayInfo())])

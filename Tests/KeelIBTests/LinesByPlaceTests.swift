@@ -246,16 +246,21 @@ struct PlacesInTheHubTests {
     @Test("Rows of a list that cannot be seen leave their lines to the strikes in sight, and take them back when they come into sight")
     func strikesBeforeRowsOutOfSight() async throws {
         try await withHub { hub, rig, expiries in
+            // No timer needs to run here: holding the test clock keeps background one-time quote turns from racing the line changes.
+            rig.holdsClock(true)
             let expiry = try #require(expiries.first)
             let rows = try ["NVDA", "MSFT", "AMZN", "META", "TSLA", "AMD", "SPY", "QQQ", "AVGO", "TSM"].map { try Contract.stock($0) }
             hub.setNeeds(rows.map { .quote($0) }, for: .watchlist)
             hub.setNeeds([.quote(BrokerRig.apple), .chain("AAPL", expiry: expiry)], for: .optionChain)
-            try await rig.until("the chain") { !strikes(hub, expiry).isEmpty }
+            try await rig.until("the chain and ceiling") { !strikes(hub, expiry).isEmpty && hub.marketDataLinesLimit == Self.ceiling }
             let near = strikes(hub, expiry).sorted { abs($0 - 221.26) < abs($1 - 221.26) }.prefix(12)
             let shown = hub.fromTheMoney(try options(Array(near), expiry), spot: 221.26)
             hub.setNeeds([.quote(BrokerRig.apple), .chain("AAPL", expiry: expiry)] + shown.map { .quote($0) }, for: .optionChain)
             // Twenty lines: the stock, ten rows, nine strikes.
-            try await rig.until("nine strikes have prices") { hub.strikeLines == StrikeLines(live: 9, wanted: 24, ceiling: 20) }
+            try await rig.until("nine strikes have prices") {
+                ([BrokerRig.apple] + rows + shown.prefix(9)).allSatisfy { isLive(hub, $0) }
+                    && hub.strikeLines == StrikeLines(live: 9, wanted: 24, ceiling: 20)
+            }
 
             hub.setOutOfSight(Set(rows.suffix(6).map(\.symbol)), for: .watchlist)
             try await rig.until("fifteen strikes have prices, and the rows in sight too") {
@@ -266,11 +271,17 @@ struct PlacesInTheHubTests {
             // Running candles take a line as well, and give it back to a strike by themselves when they end.
             let candles = MarketBarSeriesKey(contract: rows[0], interval: .minute1, extendedHours: false, isLive: true)
             hub.setNeeds([.bars(candles, count: 60)], for: .tradeChart)
-            try await rig.until("candles run") { hub.barLeasesByKey.values.contains { $0.isLiveSubscribed } }
+            try await rig.until("candles run") {
+                let used = await rig.client.currentDataBudget().liveBarStreamsUsed
+                return hub.bars(candles).isReady && hub.barLeasesByKey[candles]?.isLiveSubscribed == true && used == 1
+            }
             hub.reconcileLines()
             #expect(hub.strikeLines?.live == 14)
             hub.release(.tradeChart)
-            try await rig.until("the line of the candles belongs to a strike") { hub.strikeLines?.live == 15 && isLive(hub, shown[14]) }
+            try await rig.until("the line of the candles belongs to a strike") {
+                let used = await rig.client.currentDataBudget().liveBarStreamsUsed
+                return hub.strikeLines?.live == 15 && isLive(hub, shown[14]) && used == 0
+            }
 
             hub.setOutOfSight([], for: .watchlist)
             #expect(hub.strikeLines?.live == 9)
@@ -372,5 +383,112 @@ struct PlacesInTheHubTests {
         contract.localSymbol = "NVDA  270115C00182500"
         #expect(IBLogbook.fields(of: contract)["contract"] == .text("NVDA  270115C00182500"))
         #expect(IBLogbook.fields(of: IBWireContract(symbol: "NVDA"))["contract"] == nil)
+    }
+
+    @Test("A quote told without a line announces its line back after unsubscribe and resubscribe")
+    func lineBackAfterShedUnsubscribeAndResubscribe() async throws {
+        var budget = IBMarketDataBudgetConfiguration()
+        budget.softMarketDataLinesLimit = 2
+        let rig = try await BrokerRig.connected(WireScenarioBuilder.paperDay(), budget: budget)
+        rig.holdsClock(true)
+        let nvda = try Contract.stock("NVDA")
+        let msft = try Contract.stock("MSFT")
+        await rig.broker.rankQuotes([
+            BrokerRig.apple.id: QuotePlace(.page, order: 1),
+            nvda.id: QuotePlace(.rows, order: 2),
+            msft.id: QuotePlace(.outOfSight, order: 3)
+        ])
+        await rig.broker.subscribeQuotes([BrokerRig.apple, nvda, msft])
+        try await rig.until("msft lost its line") {
+            await rig.log.all.contains(.marketLineChanged(contractId: msft.id, line: .quote, hasLine: false))
+        }
+
+        // Shed NVDA as `.left` before unsubscribing it, then resubscribe it with a higher place.
+        let beforeShed = await rig.log.count
+        await rig.broker.rankQuotes([
+            BrokerRig.apple.id: QuotePlace(.page, order: 1),
+            msft.id: QuotePlace(.outOfSight, order: 3),
+            nvda.id: QuotePlace(.left, order: 4)
+        ])
+        try await rig.until("nvda told without a line") {
+            await rig.log.since(beforeShed).contains(.marketLineChanged(contractId: nvda.id, line: .quote, hasLine: false))
+        }
+        await rig.broker.unsubscribeQuotes([nvda])
+        let beforeReopen = await rig.log.count
+        await rig.broker.rankQuotes([
+            BrokerRig.apple.id: QuotePlace(.page, order: 1),
+            nvda.id: QuotePlace(.rows, order: 2),
+            msft.id: QuotePlace(.outOfSight, order: 3)
+        ])
+        await rig.broker.subscribeQuotes([nvda])
+        try await rig.until("nvda has a live quote again") {
+            await rig.log.since(beforeReopen).contains { event in
+                if case .quoteUpdated(nvda.id, let quote) = event { !quote.feedKind.isFrozen && !quote.awaitsPrices } else { false }
+            }
+        }
+        let eventsAfterReopen = await rig.log.since(beforeReopen)
+        #expect(
+            eventsAfterReopen.contains(.marketLineChanged(contractId: nvda.id, line: .quote, hasLine: true)),
+            "IBBroker must tell MarketHub the quote has a line again, or a late hasLine: false leaves it stuck."
+        )
+        await rig.end()
+    }
+
+    @Test("Cancelling live bars while they are opening leaves no leaked live-bar line in the budget")
+    func cancelledLiveBarsLeaveNoLeakedLine() async throws {
+        actor Gate {
+            private var arrived = false
+            private var released = false
+            private var arriveWaiters: [CheckedContinuation<Void, Never>] = []
+            private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+            func enterAndWait() async {
+                arrived = true
+                for waiter in arriveWaiters { waiter.resume() }
+                arriveWaiters.removeAll()
+                if !released { await withCheckedContinuation { releaseWaiters.append($0) } }
+            }
+
+            func waitUntilEntered() async {
+                if !arrived { await withCheckedContinuation { arriveWaiters.append($0) } }
+            }
+
+            func release() {
+                released = true
+                for waiter in releaseWaiters { waiter.resume() }
+                releaseWaiters.removeAll()
+            }
+        }
+
+        var budget = IBMarketDataBudgetConfiguration()
+        budget.softMarketDataLinesLimit = 2
+        let rig = try await BrokerRig.connected(WireScenarioBuilder.paperDay(), budget: budget)
+        rig.holdsClock(true)
+        let nvda = try Contract.stock("NVDA")
+        let gate = Gate()
+        await rig.broker.setBeforeSubscribeLiveBars { await gate.enterAndWait() }
+        let broker = rig.broker
+        let openTask = Task {
+            try? await broker.bars(contract: nvda, interval: .minute1, query: .latest(count: 60), extendedHours: false, keepUpToDate: true)
+        }
+        // Wait until `openAtClient` has passed `guard barLines[key]?.id == id` and is paused right before `client.subscribeLiveBars`.
+        await gate.waitUntilEntered()
+        // Cancel the opener so `endReader` runs `client.unsubscribeLiveBars` before `openAtClient` calls `client.subscribeLiveBars`.
+        openTask.cancel()
+        _ = await openTask.value
+        await rig.broker.setBeforeSubscribeLiveBars(nil)
+        await gate.release()
+
+        try await rig.until("the open task finishes reaching the gateway") {
+            await rig.gateway.requests(named: "HistoricalDataRequest").count >= 1
+        }
+        try await rig.until("the cancelled live-bar line is released") {
+            let used = await rig.client.currentDataBudget().liveBarStreamsUsed
+            let cancels = await rig.gateway.requests(named: "CancelHistoricalData").count
+            return used == 0 && cancels >= 1
+        }
+        let used = await rig.client.currentDataBudget().liveBarStreamsUsed
+        #expect(used == 0, "A cancelled live-bar open leaked \(used) live-bar line(s) in IBClient.")
+        await rig.end()
     }
 }
