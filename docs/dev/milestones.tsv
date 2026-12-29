@@ -255,3 +255,6 @@ A215	feat(app): begin the candles of hours anew with every session, as 9:30 to 1
 A217	fix(app): bring the dropped change of a working order back with Undo	ui
 A218	fix(app): say in one line that IBKR counts the login as in use elsewhere, and load the candles again by themselves	logic
 A219	fix(app): let a card that lives go on moving when its figures change	ui
+A220	feat(app): warn when a stop is cancelled outside Keel, also while Keel is closed, and say how much the others still cover	logic
+A221	fix(app): keep the button that drops a changed order in one place beside its tag	ui
+A222	build: make a disk image beside the zip, and try the update with the real signature before a release	logic

@@ -2766,3 +2766,18 @@ Both go together: alone, one half of the app would speak of another time than th
 ### A219 A Card That Lives Goes On Moving (`ui`, after `A218`)
 
 - `keel.show` in `card.js` writes only what differs into the page. `reports/A219.md`.
+
+### A220 A Stop That Is Cancelled Outside Keel (`logic`, after `A219`)
+
+- Told like the late end of a stop (`A216`): two seconds are left for the news about the position, and nothing is said when the target filled, the position is gone, the stop was changed, its time was over, or Keel has cancelled it itself.
+- Several stops are added up; those of one group count once, those held for an entry not at all (`KeelStore.stopCoverage`).
+- `config/watched-stops.json` keeps the stops at work, apart for every account. It is written when they change and never while the lists are incomplete, and it is no part of the file for the other Mac.
+- "Cancelled outside Keel." stands there only when IBKR calls the order cancelled. An order that no list names any more is `CompletedOrder.isEndedUnseen`: nobody knows why it went. A day order belongs to the day on which it was first seen. `reports/A220.md`.
+
+### A221 The Button That Drops a Changed Order (`ui`, after `A219`)
+
+- The tag keeps one width, so that nothing moves with the pointer, and the gap between the tag and the button does nothing. `reports/A221.md`.
+
+### A222 A Disk Image, and an Update Tried With the Real Signature (`build`, after `A219`)
+
+- `scripts/package-dmg.sh` and the step "Try the update with the real signature" of the workflow. The shared part, `release-common.sh`, runs in zsh and in bash: no variable may be called `status` there. `reports/A222.md`.

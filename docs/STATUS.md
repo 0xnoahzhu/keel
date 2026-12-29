@@ -81,6 +81,9 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **The login in use elsewhere:** when IBKR refuses candles for that reason, every chart says so in one line, keeps the candles it has and loads the rest by itself once IBKR gives them again (`A218`).
 - **A card that lives goes on moving:** new figures are written into it, and its small animations no longer begin anew with every price (`A219`).
 - Five small faults: notices of orders in a narrow window keep their prices, Command-Z brings back the dropped change of a working order (nothing is sent), and three more (`A217`).
+- **A stop that is cancelled outside Keel is told**, at TWS or by IBKR: in red, unread and with a sound, `NVDA has no stop`, or `NVDA: stops cover 50 of 120` when others still cover a part. Also when it went during an outage, while the Mac slept, or while Keel was closed; then once, after the next start (`A220`, `docs/dev/reports/A220.md`).
+- **The × that drops a changed order** stays in one place beside its tag on the chart, wherever the pointer is (`A221`).
+- **A disk image for the first installation** beside the zip for the updates, and an update tried with the real signature before anything is uploaded (`A222`, `docs/RELEASING.md`). Neither has run on GitHub yet.
 
 Being built: `A146` and `A175`.
 
