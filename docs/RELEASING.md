@@ -1,6 +1,6 @@
 # Releasing a version of Keel
 
-How a version gets from `main` to the people who use it. Written on 2026-12-28 from what was really done for 0.0.1 and updated for the disk image and the real-signature update trial; the last section says what has not been tried yet.
+How a version gets from `main` to the people who use it. Written on 2026-12-28 and 29 from what was really done for 0.0.1, which was published twice; the last section says what has not been tried yet.
 
 The release is made by the workflow [`release.yml`](../.github/workflows/release.yml) on a Mac of GitHub. It is started by hand, builds `main`, signs it, has Apple notarize and staple both `Keel.app` (packed as `Keel-<version>.zip` for updates inside Keel) and `Keel-<version>.dmg` (for first installation), tries the update with the real signature before anything is uploaded, and puts both files into a draft release. Only its last step makes anything public.
 
@@ -43,7 +43,7 @@ The workflow tries the certificate and the key of the notarization before it bui
    ```
 
    The second command says whether the draft is ready. Directly after the first it can say that there is no draft: GitHub's list is a few seconds late, ask again.
-5. **A trial**, when the workflow, the packing or a secret has changed. It does everything but the last step, including building the disk image and running the real-signature update trial. Without `--publish`, `github-release.py check` lets a version that is already out pass with a warning so a trial run can run on the current version without touching the public release. A trial also keeps a picture of the opened disk image beside the run (`gh run download <id> -n disk-image`). When a draft for a new version exists, both files go into it and the next run replaces them.
+5. **A trial**, when the workflow, the packing or a secret has changed. It does everything but the last step, including building the disk image and running the real-signature update trial. Without `--publish`, `github-release.py check` lets a version that is already out pass with a warning so a trial run can run on the current version without touching the public release. A trial also keeps a picture of the opened disk image beside the run (`gh run download <id> -n disk-image`): look at it. The first one showed noise in place of the small icon and icons of the wrong size, which no test had seen. When a draft for a new version exists, both files go into it and the next run replaces them.
 
    ```
    gh workflow run release.yml -f version=0.0.2
@@ -75,6 +75,14 @@ The same number is repaired and released again; no number is skipped.
 
 - **"The job was not acquired by Runner"**, no step has begun: GitHub had no Mac free. Nothing is broken. `gh run rerun <id>`, a few minutes later if need be. On 2026-12-28 two attempts in a row ended like this and the third got one.
 - **A step failed:** nothing is public. If the update trial fails, nothing is uploaded either. Repair it, push, and start a new run (`rerun` would build the old commit).
+- **A version that is out has to be made again under its number** (only on the owner's word; done once, for 0.0.1 on 2026-12-29). First pass a trial. Then turn the release back into a draft, which keeps its notes, and remove its tag; the run replaces the files and sets the tag anew. Between the two nothing can be downloaded, about half an hour. Whoever has the old copy is not told, because the number is the same.
+
+  ```
+  gh release edit v0.0.1 --draft
+  gh api --method DELETE repos/0xnoahzhu/keel/git/refs/tags/v0.0.1
+  python3 scripts/github-release.py check 0.0.1 --publish
+  ```
+
 - **"Make it public" failed:** look at the release first. The step also fails when the version is out and GitHub does not name it as the latest within half a minute. What is out is never replaced: `github-release.py check --publish` and `publish` refuse a version that is public.
 
 ## For the people who use it
@@ -84,7 +92,6 @@ The same number is repaired and released again; no number is skipped.
 
 ## Not tried yet
 
-- Running the updated workflow on GitHub with the real Developer ID certificate and notarization key (`package-dmg.sh` notarization/stapling/`spctl`, `SignedUpdateA222Tests` passing with a real team, and uploading/publishing both assets).
 - The parts of an update that require starting a real signed `KeelApp` process: `CodeProof.proveRunning` on `KeelApp`, `KeelPlacer`'s parent-process match, and `WorkspaceOpener` launching the replaced app.
 - The full in-app update download over GitHub redirects from one published release to the next.
 - A run that fails after the files are in the draft.
