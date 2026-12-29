@@ -25,6 +25,19 @@ struct SearchGatewayCountA163Tests {
         try? FileManager.default.removeItem(at: desk.root)
     }
 
+    /// What the desk asks for at its start, all of it: the positions came, and each quote that the hub follows has its line at the Gateway
+    /// (`A234`). The quotes of the positions are asked only when IB Gateway has named them, and a busy machine names them late.
+    private func waitForTheWorkspace(_ desk: (rig: BrokerRig, store: KeelStore, root: URL)) async throws {
+        let held = WireScenarioBuilder.paperDay().positions.count
+        try await desk.rig.until("the positions came and every quote of the start has its line") {
+            guard desk.store.livePositions.count == held else { return false }
+            await desk.store.market.settled()
+            let followed = desk.store.market.quoteSlotsByContractId.count
+            let open = await desk.rig.gateway.openLines.count { $0.hasPrefix("quotes ") }
+            return followed > 0 && open >= followed
+        }
+    }
+
     private func typeWordLetterByLetter(_ word: String, rig: BrokerRig, store: KeelStore) async {
         rig.holdsClock(true)
         var prefix = ""
@@ -65,6 +78,9 @@ struct SearchGatewayCountA163Tests {
         // Let initial workspace subscriptions settle.
         desk.rig.clock.advance(by: .seconds(1))
         await desk.store.market.settled()
+        try await waitForTheWorkspace(desk)
+        // Nothing the clock brings may be counted as asked by the search: the test moves the clock itself.
+        desk.rig.holdsClock(true)
         let marketDataBeforePlaces = await desk.rig.gateway.requests(named: "MarketDataRequest").count
 
         // Place-only query ("portfolio"): zero symbol rows -> zero new MarketDataRequest calls.
@@ -78,6 +94,7 @@ struct SearchGatewayCountA163Tests {
         let extra = await desk.rig.gateway.requests(named: "MarketDataRequest").dropFirst(marketDataBeforePlaces)
             .map { "\($0.group("contract")?.text("symbol") ?? "?") \($0.group("contract")?.text("secType") ?? "")" }
         #expect(marketDataAfterPlaces == marketDataBeforePlaces, "Place-only results must not request quotes; asked for \(extra)")
+        desk.rig.holdsClock(false)
 
         // Mixed query with a fresh symbol ("KO") from MockGateway not already subscribed: asks only for shown symbol rows.
         _ = desk.store.searchSymbolsForPalette("ko")

@@ -99,6 +99,31 @@ struct GlassControlsTests {
         await store.shutdown()
     }
 
+    /// A234: macOS hangs the list of its AutoFill (`SPRoundedWindow` of SafariPlatformSupport) on the window of an edited field with
+    /// `addChildWindow`, at a moment of its own; AppKit then puts the parent on the screen with it. The search field of the panel
+    /// above did so in one of many runs.
+    @Test("A window that macOS hangs on the hidden glass window brings neither of them onto a screen")
+    func childOfTheHiddenWindowStaysOffScreen() {
+        GlassStage.withActiveStage {
+            let host = GlassHiddenWindow(size: NSSize(width: 200, height: 120), dark: true)
+            defer { host.finish() }
+            host.contentView = GlassTestBackdropView(frame: CGRect(x: 0, y: 0, width: 200, height: 120), theme: .default)
+            let child = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 8, height: 8), styleMask: [.borderless], backing: .buffered, defer: false)
+            child.alphaValue = 0
+            child.ignoresMouseEvents = true
+            child.isReleasedWhenClosed = false
+            defer {
+                host.removeChildWindow(child)
+                child.orderOut(nil)
+            }
+            host.addChildWindow(child, ordered: .above)
+            GlassStage.pass(0.05)
+            let onScreen = (NSWindow.windowNumbers(options: []) ?? []).map(\.intValue)
+            #expect(!host.isOnScreen, "hidden window \(host.windowNumber) is among \(onScreen)")
+            #expect(!onScreen.contains(child.windowNumber), "its child \(child.windowNumber) is among \(onScreen)")
+        }
+    }
+
     @Test("Real Liquid Glass renders in the lock screen, search panel, and Peek preview in dark and light",
           arguments: [true, false])
     func realGlassInLockSearchAndPeekDarkAndLight(dark: Bool) async throws {

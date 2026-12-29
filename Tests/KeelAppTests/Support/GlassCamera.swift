@@ -145,6 +145,11 @@ final class GlassHiddenWindow: NSWindow {
     override func makeKeyAndOrderFront(_ sender: Any?) {}
     override func orderFront(_ sender: Any?) {}
     override func orderFrontRegardless() {}
+    /// macOS hangs the list of its AutoFill on the window of an edited field (`SPRoundedWindow`), and a child that is ordered in takes
+    /// its parent onto the screen with it (`A234`). This window takes no child: neither appears on the owner's screen.
+    override func addChildWindow(_ childWin: NSWindow, ordered place: NSWindow.OrderingMode) {
+        childWin.orderOut(nil)
+    }
 
     private func setVisibleMark(_ visible: Bool) {
         let sel = NSSelectorFromString("_setVisible:")

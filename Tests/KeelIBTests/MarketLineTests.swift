@@ -417,4 +417,118 @@ struct MarketLineTests {
         await hub.stop()
         await rig.end()
     }
+
+    @Test("A234: an evicted order book announces its line back after unsubscribe and resubscribe")
+    func depthLineBackAfterShedUnsubscribeAndResubscribe() async throws {
+        let rig = try await BrokerRig.connected()
+        rig.holdsClock(true)
+        for contract in [Self.apple, Self.nvidia, Self.tesla] {
+            await rig.broker.subscribeDepth(contract, rows: 5)
+            try await rig.until("\(contract.symbol) has rows") { await Self.lastBook(rig, contract)?.bids.isEmpty == false }
+        }
+        let beforeEvict = await rig.log.count
+        await rig.broker.subscribeDepth(Self.microsoft, rows: 5)
+        try await rig.until("Apple book told without a line") {
+            await rig.log.since(beforeEvict).contains(.marketLineChanged(contractId: Self.apple.id, line: .book, hasLine: false))
+        }
+
+        await rig.broker.unsubscribeDepth(Self.apple)
+        let beforeReopen = await rig.log.count
+        await rig.broker.subscribeDepth(Self.apple, rows: 5)
+        try await rig.until("Apple book has rows again") {
+            await Self.lastBook(rig, Self.apple, since: beforeReopen)?.bids.isEmpty == false
+        }
+        let eventsAfterReopen = await rig.log.since(beforeReopen)
+        #expect(
+            eventsAfterReopen.contains(.marketLineChanged(contractId: Self.apple.id, line: .book, hasLine: true)),
+            "IBBroker must tell MarketHub the book has a line again, or a late hasLine: false leaves it stuck."
+        )
+        await rig.end()
+    }
+
+    @Test("A234: an evicted tape announces its line back after unsubscribe and resubscribe")
+    func tapeLineBackAfterShedUnsubscribeAndResubscribe() async throws {
+        var limits = MockGateway.Limits.none
+        limits.tickByTickLines = MockGateway.Limits().tickByTickLines
+        let rig = try await BrokerRig.connected(limits: limits)
+        rig.holdsClock(true)
+        for contract in [Self.apple, Self.nvidia, Self.tesla] {
+            await rig.broker.subscribeTimeAndSales(contract)
+        }
+        try await rig.until("3 tapes opened") { await rig.gateway.requests(named: "TickByTickRequest").count == 3 }
+        let beforeEvict = await rig.log.count
+        await rig.broker.subscribeTimeAndSales(try Contract.etf("SPY"))
+        try await rig.until("Apple tape told without a line") {
+            await rig.log.since(beforeEvict).contains(.marketLineChanged(contractId: Self.apple.id, line: .trades, hasLine: false))
+        }
+
+        await rig.broker.unsubscribeTimeAndSales(Self.apple)
+        let beforeReopen = await rig.log.count
+        await rig.broker.unsubscribeTimeAndSales(Self.nvidia)
+        await rig.broker.subscribeTimeAndSales(Self.apple)
+        try await rig.until("Apple tape reopened on wire") {
+            await rig.gateway.requests(named: "TickByTickRequest").dropFirst(4).contains { $0.group("contract")?.text("symbol") == "AAPL" }
+        }
+        await rig.gateway.trade("AAPL", price: 221.65, size: 500)
+        try await rig.until("Apple tape prints again") {
+            await rig.log.since(beforeReopen).contains {
+                if case .tradePrint(Self.apple.id, let print) = $0 { print.price == 221.65 } else { false }
+            }
+        }
+        let eventsAfterReopen = await rig.log.since(beforeReopen)
+        #expect(
+            eventsAfterReopen.contains(.marketLineChanged(contractId: Self.apple.id, line: .trades, hasLine: true)),
+            "IBBroker must tell MarketHub the tape has a line again, or a late hasLine: false leaves it stuck."
+        )
+        await rig.end()
+    }
+
+    @Test("A234: MarketHub recovers book and tape lines after 309/10190 and an unfinished outage")
+    @MainActor
+    func depthAndTapeRecoverInMarketHubAfterUnfinishedOutage() async throws {
+        let rig = try await BrokerRig.connected()
+        let folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a234-lines")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let hub = MarketHub(broker: rig.broker, clock: rig.clock, diskStore: try DiskStore(rootDirectory: folder))
+        await hub.start()
+        hub.setNeeds([.book(Self.apple, rows: 5), .trades(Self.apple)], for: .tradeBook)
+        try await rig.until("book has rows and tape subscribed on wire") {
+            let hasRows = hub.book(Self.apple).value?.bids.isEmpty == false
+            let tapeCount = await rig.gateway.requests(named: "TickByTickRequest").count
+            return hasRows && tapeCount == 1
+        }
+        let depthReq = try #require(await rig.gateway.requests(named: "MarketDepthRequest").first?.integer("reqId"))
+        let tapeReq = try #require(await rig.gateway.requests(named: "TickByTickRequest").first?.integer("reqId"))
+
+        await rig.gateway.notify(309, "Max number of market depth requests has been reached", id: depthReq)
+        await rig.gateway.notify(10_190, "Max number of tick-by-tick requests has been reached.", id: tapeReq)
+        try await rig.until("MarketHub records both lines as without line") {
+            hub.contractIdsWithoutLine[.book]?.contains(Self.apple.id) == true
+                && hub.contractIdsWithoutLine[.trades]?.contains(Self.apple.id) == true
+        }
+
+        // An outage that ends in a final refusal leaves `unfinishedOutage`; connecting again runs `openLinesAgain(all: true)`.
+        await rig.gateway.setAccountsList("U0000001")
+        await rig.gateway.dropConnections()
+        try await rig.until("Keel gave up after final refusal") { await rig.broker.connectionState() == .disconnected }
+
+        let beforeReconnect = await rig.log.count
+        await rig.gateway.setAccountsList(nil)
+        try await rig.broker.connect()
+        try await rig.until("reconnected and fresh depth snapshot published") {
+            let hasDepth = await Self.lastBook(rig, Self.apple, since: beforeReconnect)?.bids.isEmpty == false
+            let tapeCount = await rig.gateway.requests(named: "TickByTickRequest").count
+            return hub.connectionState.isConnected && hasDepth && tapeCount >= 2
+        }
+        await rig.gateway.trade("AAPL", price: 222.40, size: 100)
+        try await rig.until("fresh print reached MarketHub") {
+            hub.trades(Self.apple).value?.contains { $0.price == 222.40 } == true
+        }
+        await hub.settled()
+        #expect(hub.contractIdsWithoutLine[.book]?.contains(Self.apple.id) != true, "Book must clear without-line state after cold reconnect")
+        #expect(hub.contractIdsWithoutLine[.trades]?.contains(Self.apple.id) != true, "Tape must clear without-line state after cold reconnect")
+        #expect(hub.book(Self.apple).value?.bids.isEmpty == false, "Book snapshots must not be dropped after cold reconnect")
+        await hub.stop()
+        await rig.end()
+    }
 }

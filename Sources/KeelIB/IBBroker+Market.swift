@@ -591,14 +591,15 @@ extension IBBroker {
                 hub.forgetMarketLine(.book, contractId: id)
             }
             depthLines[id]?.hasLine = hasLine
-            guard line.hasLine != hasLine else { return }
+            guard line.hasLine != hasLine || (hasLine && depthsToldWithoutLine.contains(id)) else { return }
             depthLines[id]?.note = hasLine ? nil : "IBKR allows \(budget.depthLinesLimit) order books at a time."
-            hub.publish(.marketLineChanged(contractId: id, line: .book, hasLine: hasLine))
+            tellDepthLine(id, hasLine: hasLine)
             if !hasLine { publishBook(id) }
         case .tape(let target):
-            guard let (id, line) = tapeLines.first(where: { $0.value.target?.key == target.key }), line.hasLine != hasLine else { return }
+            guard let (id, line) = tapeLines.first(where: { $0.value.target?.key == target.key }),
+                  line.hasLine != hasLine || (hasLine && tapesToldWithoutLine.contains(id)) else { return }
             tapeLines[id]?.hasLine = hasLine
-            hub.publish(.marketLineChanged(contractId: id, line: .trades, hasLine: hasLine))
+            tellTapeLine(id, hasLine: hasLine)
             if !hasLine {
                 tellNoLine(10_190, "IBKR allows \(budget.tickByTickStreamsLimit) tapes at a time: the one of \(target.symbol) waits.")
             }
@@ -610,6 +611,16 @@ extension IBBroker {
     private func tellQuoteLine(_ id: String, hasLine: Bool) {
         if hasLine { quotesToldWithoutLine.remove(id) } else { quotesToldWithoutLine.insert(id) }
         hub.publish(.marketLineChanged(contractId: id, line: .quote, hasLine: hasLine))
+    }
+
+    private func tellDepthLine(_ id: String, hasLine: Bool) {
+        if hasLine { depthsToldWithoutLine.remove(id) } else { depthsToldWithoutLine.insert(id) }
+        hub.publish(.marketLineChanged(contractId: id, line: .book, hasLine: hasLine))
+    }
+
+    private func tellTapeLine(_ id: String, hasLine: Bool) {
+        if hasLine { tapesToldWithoutLine.remove(id) } else { tapesToldWithoutLine.insert(id) }
+        hub.publish(.marketLineChanged(contractId: id, line: .trades, hasLine: hasLine))
     }
 
     func tellNoLine(_ code: Int, _ message: String) {
@@ -910,6 +921,7 @@ extension IBBroker {
         if depthLines[id] != nil {
             depthLines[id]?.readers += 1
             if depthLines[id]?.lostBeginning != true { publishBook(id) }
+            if depthLines[id]?.hasLine == false { tellDepthLine(id, hasLine: false) }
         } else {
             depthLines[id] = DepthLine(
                 contract: contract, rows: max(1, rows), retiredReqId: retiredDepthReqIds.removeValue(forKey: id)
@@ -1162,6 +1174,7 @@ extension IBBroker {
         guard contract.kind != .index else { return }
         if let line = tapeLines[contract.id], line.readers > 0 {
             tapeLines[contract.id]?.readers += 1
+            if !line.hasLine { tellTapeLine(contract.id, hasLine: false) }
         } else {
             tapeLines[contract.id, default: TapeLine(contract: contract, newest: newestPrints[contract.id] ?? 0)].readers = 1
             // The quote at the moment of a print tells whether it was bought or sold.

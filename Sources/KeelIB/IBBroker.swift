@@ -166,6 +166,9 @@ public actor IBBroker: KeelBroker {
     var placesTask: Task<Void, Never>?
     /// Quote contract IDs whose last published `.marketLineChanged` told the app `hasLine: false` (`A228`).
     var quotesToldWithoutLine: Set<String> = []
+    /// Depth and tape contract IDs whose last published `.marketLineChanged` told the app `hasLine: false` (`A234`).
+    var depthsToldWithoutLine: Set<String> = []
+    var tapesToldWithoutLine: Set<String> = []
     /// Who asks for its line next (`A118`).
     var quoteTurns = QuoteTurns()
     var delayedSymbols: Set<String> = []
@@ -473,7 +476,11 @@ public actor IBBroker: KeelBroker {
         abandonWaits()
         forgetDepthConnectionRequests()
         barOpens.removeAll()
-        if isWanted { quotesToldWithoutLine.removeAll() }
+        if isWanted {
+            quotesToldWithoutLine.removeAll()
+            depthsToldWithoutLine.removeAll()
+            tapesToldWithoutLine.removeAll()
+        }
         await client.disconnect()
         farms = farms.map { BrokerDataFarmStatus(name: $0.name, connectivity: .broken, statusCode: $0.statusCode, detail: $0.detail) }
         hub.publish([.connectionChanged(.disconnected), .gatewayInfoUpdated(makeGatewayInfo())])
