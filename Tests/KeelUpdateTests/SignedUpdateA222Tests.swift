@@ -380,8 +380,13 @@ struct SignedUpdateA222Tests {
         // Also package the system app inside a zip named Keel.app and verify UpdateInstaller refuses it.
         let scratch = try fx.test.folder("foreign-app")
         let disguised = scratch.appending(path: PackageArchive.appName, directoryHint: .isDirectory)
-        try InventedApp.run("/usr/bin/ditto", ["--norsrc", "--noextattr", "--noqtn", "--noacl",
-                                               systemApp.path(percentEncoded: false), disguised.path(percentEncoded: false)])
+        // A copy of a whole system app is not allowed: its files are protected, and `ditto` takes the protection along.
+        for file in [systemApp.appending(path: "Contents/Info.plist"), try AppProver.program(of: systemApp)] {
+            let copy = disguised.appending(path: file.path(percentEncoded: false).dropFirst(systemApp.path(percentEncoded: false).count))
+            try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(contentsOf: file).write(to: copy)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: copy.path(percentEncoded: false))
+        }
         let packed = try Fixture.packWithDitto(disguised, into: scratch)
         let installer = UpdateInstaller(
             app: fx.places.app, version: fx.oldVersion, downloads: fx.test.url.appending(path: "dl-foreign"),
