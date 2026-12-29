@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """The part of a release that talks to GitHub, through `gh` (`.github/workflows/release.yml`).
 
-    github-release.py check <version> [--publish]           may this version be made now, and is its draft ready
-    github-release.py upload <version> <file> [<file> ...]  puts both release files into the draft and compares GitHub's digest with each
-    github-release.py publish <version> <commit>            the last step: makes the tag on this commit and the release public
+    github-release.py check <version> [--publish]                  may this version be made now, and is its draft ready
+    github-release.py check-commit <version> <commit> [--publish]  is this commit a release commit with a CHANGELOG.md section
+    github-release.py upload <version> <file> [<file> ...]         puts both release files into the draft and compares GitHub's digest with each
+    github-release.py publish <version> <commit>                   the last step: makes the tag on this commit and the release public
 
 A release is a draft until the last step, so a run that fails leaves nothing public and the same version can be made again.
 `upload` and `publish` change only a draft: what is out is never touched.
 """
 
+import datetime
 import hashlib
 import json
 import os
@@ -78,6 +80,81 @@ def notes_problem(body: str) -> str:
         if any(len(item) > LONGEST_ITEM for item in items):
             return f'a line under "{heading}" is longer than {LONGEST_ITEM} characters: Keel would cut it'
     return ""
+
+
+def changelog_problem(text: str, version: str) -> str:
+    """Why CHANGELOG.md does not hold a valid section for `version`, or nothing."""
+    lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    heading_re = re.compile(rf"^## {re.escape(version)} - (\d{{4}}-\d{{2}}-\d{{2}})$")
+    matches = []
+    for index, line in enumerate(lines):
+        found = heading_re.fullmatch(line)
+        if not found:
+            continue
+        try:
+            datetime.date.fromisoformat(found.group(1))
+        except ValueError:
+            continue
+        matches.append(index)
+    if not matches:
+        return f'CHANGELOG.md has no section "## {version} - YYYY-MM-DD"'
+    if len(matches) > 1:
+        return f"CHANGELOG.md has more than one section for {version}"
+    items = []
+    for line in lines[matches[0] + 1:]:
+        if re.match(r"^#{1,2}(?:\s|$)", line):
+            break
+        if line.startswith(("- ", "* ")) and line[2:].strip():
+            items.append(line[2:].strip())
+    if not items:
+        return f"CHANGELOG.md section for {version} has no entries"
+    return ""
+
+
+def check_commit(version: str, commit: str, publish: bool) -> None:
+    if not VERSION.fullmatch(version):
+        stop(f'"{version}" is no version: three numbers, as in 0.0.2')
+    if not commit or commit.startswith("-"):
+        stop(f'"{commit}" is not a valid commit')
+    verified = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}"],
+        capture_output=True,
+        text=True,
+    )
+    if verified.returncode != 0 or not verified.stdout.strip():
+        stop(f'Commit "{commit}" was not found in this repository')
+    resolved = verified.stdout.strip()
+    short = resolved[:12]
+
+    shown = subprocess.run(["git", "show", "-s", "--format=%s", resolved], capture_output=True, text=True)
+    if shown.returncode != 0:
+        stop(f"Could not read commit {short}: {shown.stderr.strip()}")
+    subject = shown.stdout.rstrip("\r\n")
+
+    blob = subprocess.run(["git", "cat-file", "blob", f"{resolved}:CHANGELOG.md"], capture_output=True)
+    if blob.returncode != 0:
+        cl_problem = f"CHANGELOG.md is missing at commit {short}"
+    else:
+        try:
+            changelog_text = blob.stdout.decode("utf-8")
+        except UnicodeDecodeError:
+            cl_problem = f"CHANGELOG.md at commit {short} is not valid UTF-8"
+        else:
+            cl_problem = changelog_problem(changelog_text, version)
+
+    expected = f"chore(release): {version}"
+    problems = []
+    if subject != expected:
+        problems.append(f'commit {short} has subject "{subject}" instead of "{expected}"')
+    if cl_problem:
+        problems.append(cl_problem)
+    if problems:
+        detail = "; ".join(problems)
+        if publish:
+            stop(f"Not a release commit for {version}: {detail}")
+        warn(f"Not a release commit for {version}: {detail}; trial run only, cannot be published")
+        return
+    print(f"Commit {short} is the release commit for {version}")
 
 
 def check(version: str, publish: bool) -> None:
@@ -174,6 +251,8 @@ def publish(version: str, commit: str) -> None:
 def main(arguments: list) -> None:
     if len(arguments) >= 2 and arguments[0] == "check" and arguments[2:] in ([], ["--publish"]):
         check(arguments[1], publish=len(arguments) == 3)
+    elif len(arguments) >= 3 and arguments[0] == "check-commit" and arguments[3:] in ([], ["--publish"]):
+        check_commit(arguments[1], arguments[2], publish=len(arguments) == 4)
     elif len(arguments) >= 3 and arguments[0] == "upload":
         upload(arguments[1], arguments[2:])
     elif len(arguments) == 3 and arguments[0] == "publish":

@@ -61,6 +61,7 @@ jobs:
           own="$(plutil -extract CFBundleShortVersionString raw Sources/KeelApp/Resources/Info.plist)"
           if [ "$own" != "$VERSION" ]; then echo "::error::Info.plist says $own, not $VERSION"; exit 1; fi
           if [ "$PUBLISH" = "true" ]; then set -- --publish; else set --; fi
+          python3 scripts/github-release.py check-commit "$VERSION" "$GITHUB_SHA" "$@"
           python3 scripts/github-release.py check "$VERSION" "$@"
 
       # Before the long build, so that a wrong password or key is known after a minute.
