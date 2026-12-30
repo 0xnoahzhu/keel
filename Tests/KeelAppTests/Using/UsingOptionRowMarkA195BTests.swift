@@ -156,9 +156,9 @@ struct UsingOptionRowMarkA195BTests {
             if let chip {
                 let inter = btn.frame.intersection(chip.frame)
                 #expect(inter.isNull || inter.width < 1 || inter.height < 1, "\(context): button \(btn.frame) overlaps chip \(chip.frame)")
-                // If on same horizontal line, buttons must be >= 8 pt from mark.
+                // If on same horizontal line, hovered chip clamps to `cutX = firstButton.minX - 4` (`ROW-BUTTONS.md` §3).
                 if abs(btn.frame.midY - chip.frame.midY) < 15 {
-                    #expect(btn.frame.minX - chip.frame.maxX >= 7.5, "\(context): button \(btn.frame) < 8 pt from chip \(chip.frame)")
+                    #expect(btn.frame.minX - chip.frame.maxX >= 3.5, "\(context): button \(btn.frame) < 4 pt from chip \(chip.frame)")
                 }
             }
         }
@@ -394,7 +394,11 @@ struct UsingOptionRowMarkA195BTests {
                         user.store.setSelection(nil)
                         await user.settle()
                         let hUn = posTV.rect(ofRow: rIdx).height
-                        let expectedUnH: CGFloat = isWide ? 60 : 66
+                        // A245 P1: mark stays on line 1 (36 pt) unless this single row's need exceeds 60% of tableW
+                        // (at 960-side, tableW=628 -> 60%=376.8: only `lapse12+order+more` on GOOGL 1234.5 Call exceeds 60%).
+                        let exceedsSixtyPercent = layout.tag == "960-side"
+                            && mc.label == "lapse12+order+more"
+                        let expectedUnH: CGFloat = exceedsSixtyPercent ? (isWide ? 60 : 66) : 36
                         #expect(abs(hUn - expectedUnH) <= 0.5, "\(ctx) unselected: expected \(expectedUnH) pt, got \(hUn)")
                         let nameBefore = try #require(recordRowCanvasDrawn(in: posTV, row: rIdx).first { $0.text.contains("GOOGL") && $0.text.contains("1234.5") }).frame
                         let markFrameBefore: CGRect
@@ -472,7 +476,7 @@ struct UsingOptionRowMarkA195BTests {
             let accountId = try #require(user.store.shownAccount)
             await setLayout(user, width: 960, height: 640, sidebar: true, docked: false)
 
-            // 1. Last row (`TSLA Dec 18 340 Put`) with a working order gets 66 pt (narrow) or 60 pt (wide), NEVER 96 pt.
+            // 1. Last row (`TSLA Dec 18 340 Put`) with a working order stays 36 pt on line 1 (A245 P1).
             let tsla = try #require(user.store.effectivePositions.first { $0.contract.symbol == "TSLA" && $0.contract.kind == .option })
             _ = try await user.broker.placeOrder(BrokerOrderRequest(contract: tsla.contract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 1105.00, tif: .gtc))
             await user.store.flushBrokerEvents()
@@ -480,13 +484,13 @@ struct UsingOptionRowMarkA195BTests {
             await user.settle()
             let lastIdx = tv.portfolioViewModel.positionsTab.rows.count - 1
             #expect(tv.portfolioViewModel.positionsTab.rows[lastIdx].positionId == tsla.id)
-            let expectedOptionOrderH: CGFloat = tv.isPositionsWide ? 60 : 66
+            let expectedOptionOrderH: CGFloat = 36
             user.store.setSelection(.position(id: tsla.id))
             await user.settle()
             posTV.scrollRowToVisible(lastIdx)
             await user.settle()
             let lastRect = posTV.rect(ofRow: lastIdx)
-            #expect(abs(lastRect.height - expectedOptionOrderH) <= 0.5, "TSLA option with order must be \(expectedOptionOrderH) pt, got \(lastRect.height)")
+            #expect(abs(lastRect.height - expectedOptionOrderH) <= 0.5, "A245 P1: TSLA option with order stays \(expectedOptionOrderH) pt on line 1, got \(lastRect.height)")
             #expect(posTV.visibleRect.minY <= lastRect.minY + 0.5 && posTV.visibleRect.maxY >= lastRect.maxY - 0.5, "Scrolling to last row must show it whole: row=\(lastRect) vis=\(posTV.visibleRect)")
             let lastHover = pointInWindow(from: posTV, point: CGPoint(x: lastRect.minX + 24, y: lastRect.minY + 18), user: user)
             try await user.hover(over: .at(lastHover.x, lastHover.y))

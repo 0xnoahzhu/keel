@@ -777,9 +777,16 @@ struct UsingWeekendNoMondayA198Tests {
                 await user.store.endPortfolioColumnResize(cancelled: false)
                 user.controller.syncFromStore()
                 await user.settle()
+                #expect(abs((user.store.portfolioState.columnLayout.customWidths[.tradingHours] ?? 0) - 240) <= 0.5,
+                        "\(lc.tag) custom-240 stored width should be kept")
+                // At 1440 with 11 columns, A245 P5 shrinks the last column's air first so nothing is cut at the right;
+                // widening the window to 1640 restores the full 240 pt width in both EN and ZH.
+                try assertHoursColumnClean(in: tv, expectedWeekendText: lc.expectedWk, context: "\(lc.tag) custom-240-1440")
+                await setPortfolioLayout(user, width: 1640, height: 900, sidebar: true, docked: false)
                 let thrIdx = try #require(tv.visiblePositionColumns.firstIndex(of: .tradingHours))
-                #expect(tv.positionsTableView.tableColumns[thrIdx].width >= 239.5, "\(lc.tag) custom-240 width should be respected")
+                #expect(tv.positionsTableView.tableColumns[thrIdx].width >= 239.5, "\(lc.tag) custom-240 width should be respected in wider window")
                 try assertHoursColumnClean(in: tv, expectedWeekendText: lc.expectedWk, context: "\(lc.tag) custom-240")
+                await setPortfolioLayout(user, width: 1440, height: 900, sidebar: true, docked: false)
                 let customPng = try OffscreenRenderer.renderPNGData(
                     view: user.controller.workspaceRootView,
                     size: CGSize(width: 1440, height: 900),

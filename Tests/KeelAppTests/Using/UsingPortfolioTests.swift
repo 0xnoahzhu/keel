@@ -730,7 +730,8 @@ struct UsingPortfolioTests {
             #expect(await user.waits { user.drawnTexts(in: table).contains { $0.text.contains(" 5.00") } })
             try await user.scroll(over: .row("NVDA", in: PortfolioTableView.self), down: 400)
             let tslaIdx = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex { $0.symbolTitle.contains("TSLA") })
-            let expectedH: CGFloat = width >= 1440 ? 60 : 66
+            // A245 P1: TSLA option + working order stays on line 1 (36 pt) at both 1440 and 960.
+            let expectedH: CGFloat = 36
             #expect(abs(table.rect(ofRow: tslaIdx).height - expectedH) <= 0.5)
             let drawn = user.drawnTexts(in: table)
             #expect(drawn.contains { $0.text.contains("TSLA") && $0.text.contains("340") && !$0.isCutOff })

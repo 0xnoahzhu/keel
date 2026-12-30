@@ -432,13 +432,12 @@ struct UsingOptionRowMarkA195Tests {
 
                                 #expect(tv.isPositionsWide, "\(ctx) \(state): must stay wide")
                                 let rowRect = posTV.rect(ofRow: rIdx)
-                                // Columns fill the width (A225): in a wider window Symbol can be wide enough to hold the mark beside
-                                // the name, and then the row keeps one line of 36 pt. At 1440 with the sidebar it never is.
-                                let isTwoLine = abs(rowRect.height - 60) <= 0.5
-                                #expect(isTwoLine || (!(width == 1440 && sidebarOn) && abs(rowRect.height - 36) <= 0.5),
-                                        "\(ctx) \(state): wide option row must be 60 pt with the mark on line 2, got \(rowRect.height)")
-                                let markLineMinY = isTwoLine ? rowRect.minY + 32 : rowRect.minY
-                                let markLineMaxY = isTwoLine ? rowRect.maxY + 0.5 : rowRect.minY + 36.5
+                                // A245 P1: Symbol's minimum holds the whole name, tags, and order/exercise mark on line 1 (36 pt).
+                                #expect(abs(rowRect.height - 36) <= 0.5,
+                                        "\(ctx) \(state): A245 P1 wide option row must stay 36 pt with the mark on line 1, got \(rowRect.height)")
+                                let isTwoLine = false
+                                let markLineMinY = rowRect.minY
+                                let markLineMaxY = rowRect.minY + 36.5
 
                                 let drawn = allDrawnTextsInRow(posTV, row: rIdx)
                                 let markDrawn = drawn.first { $0.text.contains(expectedMarkSubstring) }
@@ -505,20 +504,20 @@ struct UsingOptionRowMarkA195Tests {
                                 assertNoOverlap(in: posTV, tv: tv, row: rIdx, context: "\(ctx) \(state)")
                             }
 
-                            // Verify row growth from 36 -> 60 in wide mode does not jump the scroll origin.
+                            // Verify clearing & re-sending exercise in wide mode stays 36 pt (A245 P1) and never jumps the scroll origin.
                             if width == 1440 && sidebarOn && scenario == .exerciseSent {
                                 await clearAllSentExercises(user)
                                 await user.settle()
                                 let originBefore = posTV.enclosingScrollView?.contentView.bounds.origin ?? .zero
-                                #expect(abs(posTV.rect(ofRow: rIdx).height - 36) <= 0.5, "\(ctx): cleared row must return to 36 pt")
+                                #expect(abs(posTV.rect(ofRow: rIdx).height - 36) <= 0.5, "\(ctx): cleared row must stay 36 pt")
                                 await user.store.noteSentExercise(
                                     OptionExerciseRequest(accountId: held.accountId, contract: held.contract, action: .exercise, quantity: 3),
                                     held: 3
                                 )
                                 await user.settle()
                                 let originAfter = posTV.enclosingScrollView?.contentView.bounds.origin ?? .zero
-                                #expect(abs(posTV.rect(ofRow: rIdx).height - 60) <= 0.5, "\(ctx): re-sent exercise must grow to 60 pt")
-                                #expect(abs(originAfter.y - originBefore.y) <= 0.5, "\(ctx): wide row growth must not jump list scroll origin: \(originBefore) -> \(originAfter)")
+                                #expect(abs(posTV.rect(ofRow: rIdx).height - 36) <= 0.5, "\(ctx): A245 P1 re-sent exercise stays 36 pt on line 1")
+                                #expect(abs(originAfter.y - originBefore.y) <= 0.5, "\(ctx): re-sent exercise must not jump list scroll origin: \(originBefore) -> \(originAfter)")
                             }
 
                             // Clicking working order chip jumps to Orders; exercise-only does not.
@@ -526,8 +525,15 @@ struct UsingOptionRowMarkA195Tests {
                                 user.store.setSelection(nil)
                                 await user.settle()
                                 user.clock.advance(by: .milliseconds(650))
-                                let rr = posTV.rect(ofRow: rIdx)
-                                let chipPt = pointInWindow(from: posTV, point: CGPoint(x: rr.minX + 40, y: rr.minY + 44), user: user)
+                                let targetFrame: CGRect
+                                if expectClickableChip {
+                                    targetFrame = try #require(overlayChipEntry(in: posTV, row: rIdx)).frame
+                                } else {
+                                    targetFrame = try #require(
+                                        recordRowCanvasDrawn(in: posTV, row: rIdx).first { $0.text.contains(expectedMarkSubstring) }
+                                    ).frame
+                                }
+                                let chipPt = pointInWindow(from: posTV, point: CGPoint(x: targetFrame.midX, y: targetFrame.midY), user: user)
                                 try await user.click(.at(chipPt.x, chipPt.y))
                                 await user.settle()
                                 if expectClickableChip {
@@ -580,7 +586,6 @@ struct UsingOptionRowMarkA195Tests {
                 for sidebarOn in [true, false] {
                     await setSidebarVisible(user, visible: sidebarOn)
                     await setPreviewDocked(user, docked: false)
-                    let isWide = tv.isPositionsWide
 
                     // A. Working order only
                     await clearAllSentExercises(user)
@@ -598,11 +603,8 @@ struct UsingOptionRowMarkA195Tests {
                     let ctxOrder = "\(language.rawValue) 960 side=\(sidebarOn) order"
                     user.store.setSelection(nil)
                     await user.settle()
-                    if isWide {
-                        #expect(abs(posTV.rect(ofRow: rIdx).height - 60) <= 0.5, "\(ctxOrder): wide 960 hidden-sidebar must be 60 pt")
-                    } else {
-                        #expect(abs(posTV.rect(ofRow: rIdx).height - 66) <= 0.5, "\(ctxOrder): narrow unselected option order row must get 66 pt line 2")
-                    }
+                    // A245 P1: NVDA option + working order fits <= 60% of tableW at 960, so it stays on line 1 (36 pt).
+                    #expect(abs(posTV.rect(ofRow: rIdx).height - 36) <= 0.5, "\(ctxOrder): A245 P1 option order row must stay 36 pt on line 1, got \(posTV.rect(ofRow: rIdx).height)")
                     let drawn = allDrawnTextsInRow(posTV, row: rIdx)
                     #expect(drawn.contains { $0.text.contains("60.00") && !$0.isCutOff }, "\(ctxOrder): working order 60.00 must be drawn whole")
 
@@ -639,6 +641,7 @@ struct UsingOptionRowMarkA195Tests {
 
                         for state in ["unselected", "chosen", "hovered"] {
                             if state == "unselected" {
+                                try await user.hover(over: .kind(KeelTabBar.self))
                                 user.store.setSelection(nil)
                                 await user.settle()
                             } else if state == "chosen" {
@@ -654,7 +657,8 @@ struct UsingOptionRowMarkA195Tests {
                             }
 
                             let rowRect = posTV.rect(ofRow: idx)
-                            let expectedH: CGFloat = isWide ? 60 : 66
+                            // A245 P1: every case here is <= 60% of tableW at 960, so the mark stands whole on line 1 (36 pt).
+                            let expectedH: CGFloat = 36
                             #expect(abs(rowRect.height - expectedH) <= 0.5, "\(ctx) \(state): expected height \(expectedH), got \(rowRect.height)")
 
                             let drawn = allDrawnTextsInRow(posTV, row: idx)
@@ -726,9 +730,10 @@ struct UsingOptionRowMarkA195Tests {
                     // A225 Part 2: docked preview covers the page directly without narrowing or dropping columns.
                     #expect(tv.visiblePositionColumns == colsUndocked)
                     #expect(tv.positionsTrackWidths.map(\.width) == widthsUndocked)
-                    let expectedTwoLineH: CGFloat = tv.isPositionsWide ? 60 : 66
+                    // A245 P1: NVDA option marks are <= 60% of tableW at 960 and 1440, so rows stay 36 pt on line 1.
+                    let expectedRowH: CGFloat = 36
 
-                    // A. Working order only keeps its exact two-line height (60 wide / 66 narrow), never changed by docked preview.
+                    // A. Working order only keeps 36 pt on line 1, never changed by docked preview.
                     await clearAllSentExercises(user)
                     try await cancelWorkingOrders(for: held.contract, in: user)
                     try await setHalted(user, symbol: "NVDA", halted: false)
@@ -741,7 +746,7 @@ struct UsingOptionRowMarkA195Tests {
                     let ordIdx = try #require(rowIndex(for: held.id, in: tv))
                     user.store.setSelection(nil)
                     await user.settle()
-                    #expect(abs(posTV.rect(ofRow: ordIdx).height - expectedTwoLineH) <= 0.5, "\(language) \(Int(width)) docked working order height")
+                    #expect(abs(posTV.rect(ofRow: ordIdx).height - expectedRowH) <= 0.5, "\(language) \(Int(width)) docked working order height")
                     let ordDrawn = allDrawnTextsInRow(posTV, row: ordIdx)
                     #expect(ordDrawn.contains { $0.text.contains("60.00") && !$0.isCutOff }, "\(language) \(Int(width)) docked working order must be whole")
 
@@ -782,7 +787,7 @@ struct UsingOptionRowMarkA195Tests {
                             await user.settle()
 
                             let rowRect = posTV.rect(ofRow: idx)
-                            #expect(abs(rowRect.height - expectedTwoLineH) <= 0.5, "\(ctx) chosen=\(chosen): height must stay \(expectedTwoLineH) pt, got \(rowRect.height)")
+                            #expect(abs(rowRect.height - expectedRowH) <= 0.5, "\(ctx) chosen=\(chosen): height must stay \(expectedRowH) pt, got \(rowRect.height)")
 
                             let drawn = allDrawnTextsInRow(posTV, row: idx)
                             let markDrawn = drawn.first { $0.text.contains(c.expectedWord) }
@@ -819,16 +824,38 @@ struct UsingOptionRowMarkA195Tests {
 
     // MARK: - 4. A166 press rules on exercise/order row growth and shrink
 
-    @Test("4: A166 press rules (release-only, same-row, 0.6s post-move guard) hold when a row grows or shrinks from exercise or working order")
+    @Test("4: A166 press rules (release-only, same-row, 0.6s post-move guard) hold when a >60% row grows or shrinks from exercise or working order, while normal 1440 rows stay 36 pt (A245 P1)")
     func a166PressSafetyOnExerciseAndOrderGrowthShrink() async throws {
-        // A. Narrow 960 with sidebar: row above grows 36 -> 66 on exercise sent, shrinks 66 -> 36 when exercise worked on.
+        // A. Narrow 960 with sidebar: a single >60% exception row above grows 36 -> 66 on exercise/order and shrinks 66 -> 36 when cleared/worked on.
         try await AppUser.opensKeel(width: 960, height: 868) { user in
             user.marketMoves = false
             let tv = table(user)
             let posTV = tv.positionsTableView
+            let accountId = try #require(user.store.shownAccount)
 
-            let held = try await buyLongOption(user, underlying: "NVDA", expiry: "20261211", strike: 170, quantity: 3)
+            // Long adjusted option row (`~341 pt <= 60%` of 628 with orders alone, `~327 pt <= 60%` with lapse alone,
+            // `~424–444 pt > 60%` when both are present) so adding/removing lapse or order grows 36 -> 66 and shrinks 66 -> 36.
+            // Uses underlying NVDA with permanent `Adj` tag (`NVDA1`) so no transient halt quote is needed and AAPL/MSFT stand below it.
+            let longOpt = try Contract.option(underlying: "NVDA", expiry: "20271218", strike: 1234.5, right: .call, conId: 919_234, tradingClass: "NVDA1")
+            let held = try Position(
+                id: longOpt.id, accountId: accountId, contract: longOpt, quantity: 15,
+                averagePrice: 18.0, marketPrice: 19.2, previousClose: 18.5, dayPnL: 60, unrealizedPnL: 120
+            )
+            user.broker.publishForTests([
+                .positionsUpdated(accountId: accountId, positions: user.store.effectivePositions + [held])
+            ])
+            await user.store.flushBrokerEvents()
+            _ = try await user.broker.placeOrder(BrokerOrderRequest(
+                contract: held.contract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 999.00, tif: .gtc
+            ))
+            _ = try await user.broker.placeOrder(BrokerOrderRequest(
+                contract: held.contract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 1005.00, tif: .gtc
+            ))
+            await user.store.flushBrokerEvents()
+            _ = await user.waits { rowIndex(for: held.id, in: tv).map { tv.portfolioViewModel.positionsTab.rows[$0].workingOrderMoreBadge == "+1" } == true }
+            await user.settle()
             let heldIdx = try #require(rowIndex(for: held.id, in: tv))
+            #expect(abs(posTV.rect(ofRow: heldIdx).height - 36) <= 0.5, "Base candidate row with orders alone starts 36 pt (<=60%)")
             // Pick a position row strictly below `held` so `held`'s growth/shrink shifts it vertically.
             let belowIdx = try #require(tv.portfolioViewModel.positionsTab.rows.indices.first {
                 $0 > heldIdx && tv.portfolioViewModel.positionsTab.rows[$0].kind == .position
@@ -839,7 +866,7 @@ struct UsingOptionRowMarkA195Tests {
             await user.settle()
             user.clock.advance(by: .milliseconds(650))
 
-            // 1. Hover below row to reveal Add… on line 1, hold mouseDown, then send exercise on `held` above -> row shifts down 30 pt -> mouseUp must NOT fire!
+            // 1. Hover below row to reveal Add… on line 1, hold mouseDown, then send lapse on `held` above -> row shifts down 30 pt -> mouseUp must NOT fire!
             let belowRect1 = posTV.rect(ofRow: belowIdx)
             let belowHover1 = pointInWindow(from: posTV, point: CGPoint(x: belowRect1.minX + 30, y: belowRect1.midY), user: user)
             try await user.hover(over: .at(belowHover1.x, belowHover1.y))
@@ -848,11 +875,11 @@ struct UsingOptionRowMarkA195Tests {
             tv.resetPerformedControlCount()
             try await user.holdMouse(on: .at(pressPt1.x, pressPt1.y))
             let sent = await user.store.noteSentExercise(
-                OptionExerciseRequest(accountId: held.accountId, contract: held.contract, action: .exercise, quantity: 3),
-                held: 3
+                OptionExerciseRequest(accountId: held.accountId, contract: held.contract, action: .lapse, quantity: 12),
+                held: 15
             )
             await user.settle()
-            #expect(abs(posTV.rect(ofRow: heldIdx).height - 66) <= 0.5, "Exercise sent must grow row above to 66 pt")
+            #expect(abs(posTV.rect(ofRow: heldIdx).height - 66) <= 0.5, "Lapse sent on >60% row must grow row above to 66 pt")
             await user.letGo()
             await user.settle()
             #expect(tv.performedControlCount == 0, "Press held while row above grew for exercise must NOT fire on release")
@@ -878,31 +905,39 @@ struct UsingOptionRowMarkA195Tests {
 
             // 2. Hold mouseDown on below row's Add… button, then exercise is refused (forgotten) -> row above shrinks 66 -> 36 -> mouseUp must NOT fire!
             user.clock.advance(by: .milliseconds(650))
-            try await user.hover(over: .at(belowHoverGrow.x, belowHoverGrow.y))
-            let addBtn2 = try #require(overlayButtonEntries(in: posTV, row: belowIdx).first)
+            let heldIdx2 = try #require(rowIndex(for: held.id, in: tv))
+            let belowIdx2 = try #require(rowIndex(for: belowId, in: tv))
+            scrollRowIntoView(posTV, row: belowIdx2)
+            let belowRect2 = posTV.rect(ofRow: belowIdx2)
+            let belowHover2 = pointInWindow(from: posTV, point: CGPoint(x: belowRect2.minX + 30, y: belowRect2.midY), user: user)
+            try await user.hover(over: .at(belowHover2.x, belowHover2.y))
+            let addBtn2 = try #require(overlayButtonEntries(in: posTV, row: belowIdx2).first)
             let pressPt2 = pointInWindow(from: posTV, point: CGPoint(x: addBtn2.frame.midX, y: addBtn2.frame.midY), user: user)
             tv.resetPerformedControlCount()
             try await user.holdMouse(on: .at(pressPt2.x, pressPt2.y))
             await user.store.forgetSentExercise(sent)
             await user.settle()
-            #expect(abs(posTV.rect(ofRow: heldIdx).height - 36) <= 0.5, "Cleared exercise must shrink row above to 36 pt")
+            #expect(abs(posTV.rect(ofRow: heldIdx2).height - 36) <= 0.5, "Cleared exercise must shrink row above to 36 pt")
             await user.letGo()
             await user.settle()
             #expect(tv.performedControlCount == 0, "Press held while row above shrank after exercise refused must NOT fire on release")
             #expect(tv.isControlPressGuarded, "Row moving due to cleared exercise must arm 0.6s guard")
 
-            // 3. Exercise worked on by IBKR (broker reduces held quantity 3 -> 2 for a qty-1 exercise) -> row above shrinks 66 -> 36 -> mouseUp must NOT fire!
+            // 3. Exercise worked on by IBKR (broker reduces held quantity 15 -> 3 for a qty-12 lapse) -> row above shrinks 66 -> 36 -> mouseUp must NOT fire!
             _ = await user.store.noteSentExercise(
-                OptionExerciseRequest(accountId: held.accountId, contract: held.contract, action: .exercise, quantity: 1),
-                held: 3
+                OptionExerciseRequest(accountId: held.accountId, contract: held.contract, action: .lapse, quantity: 12),
+                held: 15
             )
             await user.settle()
-            #expect(abs(posTV.rect(ofRow: heldIdx).height - 66) <= 0.5, "Partial exercise must grow row above to 66 pt")
+            let heldIdx3 = try #require(rowIndex(for: held.id, in: tv))
+            let belowIdx3 = try #require(rowIndex(for: belowId, in: tv))
+            #expect(abs(posTV.rect(ofRow: heldIdx3).height - 66) <= 0.5, "Partial lapse on >60% row must grow row above to 66 pt")
             user.clock.advance(by: .milliseconds(650))
-            let belowRect3 = posTV.rect(ofRow: belowIdx)
+            scrollRowIntoView(posTV, row: belowIdx3)
+            let belowRect3 = posTV.rect(ofRow: belowIdx3)
             let belowHover3 = pointInWindow(from: posTV, point: CGPoint(x: belowRect3.minX + 30, y: belowRect3.midY), user: user)
             try await user.hover(over: .at(belowHover3.x, belowHover3.y))
-            let addBtn3 = try #require(overlayButtonEntries(in: posTV, row: belowIdx).first)
+            let addBtn3 = try #require(overlayButtonEntries(in: posTV, row: belowIdx3).first)
             let pressPt3 = pointInWindow(from: posTV, point: CGPoint(x: addBtn3.frame.midX, y: addBtn3.frame.midY), user: user)
             tv.resetPerformedControlCount()
             try await user.holdMouse(on: .at(pressPt3.x, pressPt3.y))
@@ -912,7 +947,7 @@ struct UsingOptionRowMarkA195Tests {
                     id: pos.id,
                     accountId: pos.accountId,
                     contract: pos.contract,
-                    quantity: 2,
+                    quantity: 3,
                     averagePrice: pos.averagePrice,
                     marketPrice: pos.marketPrice,
                     previousClose: pos.previousClose,
@@ -923,14 +958,65 @@ struct UsingOptionRowMarkA195Tests {
             user.broker.publishForTests([.positionsUpdated(accountId: held.accountId, positions: workedPositions)])
             await user.store.flushBrokerEvents()
             await user.settle()
-            #expect(abs(posTV.rect(ofRow: heldIdx).height - 36) <= 0.5, "Worked-on exercise (qty reduced 3 -> 2) must shrink row above to 36 pt")
+            #expect(abs(posTV.rect(ofRow: heldIdx3).height - 36) <= 0.5, "Worked-on lapse (qty reduced 15 -> 3) must shrink row above to 36 pt")
             await user.letGo()
             await user.settle()
             #expect(tv.performedControlCount == 0, "Press held while row above shrank after exercise worked on must NOT fire on release")
             #expect(tv.isControlPressGuarded, "Row moving when exercise is worked on must arm 0.6s guard")
+
+            // 4. Working order arrives on >60% row (with lapse standing) while holding mouseDown on below row -> grows 36 -> 66 -> invalidated,
+            //    and cancel shrinks 66 -> 36 -> invalidated!
+            try await cancelWorkingOrders(for: held.contract, in: user)
+            _ = await user.store.noteSentExercise(
+                OptionExerciseRequest(accountId: held.accountId, contract: held.contract, action: .lapse, quantity: 2),
+                held: 3
+            )
+            await user.settle()
+            let heldIdx4 = try #require(rowIndex(for: held.id, in: tv))
+            let belowIdx4 = try #require(rowIndex(for: belowId, in: tv))
+            #expect(abs(posTV.rect(ofRow: heldIdx4).height - 36) <= 0.5, "Candidate row with lapse alone stays 36 pt (<=60%)")
+            user.clock.advance(by: .milliseconds(650))
+            scrollRowIntoView(posTV, row: belowIdx4)
+            let belowRect4 = posTV.rect(ofRow: belowIdx4)
+            let belowHover4 = pointInWindow(from: posTV, point: CGPoint(x: belowRect4.minX + 30, y: belowRect4.midY), user: user)
+            try await user.hover(over: .at(belowHover4.x, belowHover4.y))
+            let addBtn4 = try #require(overlayButtonEntries(in: posTV, row: belowIdx4).first)
+            let pressPt4 = pointInWindow(from: posTV, point: CGPoint(x: addBtn4.frame.midX, y: addBtn4.frame.midY), user: user)
+            tv.resetPerformedControlCount()
+            try await user.holdMouse(on: .at(pressPt4.x, pressPt4.y))
+            let placed = try await user.broker.placeOrder(BrokerOrderRequest(
+                contract: held.contract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 999.00, tif: .gtc
+            ))
+            await user.store.flushBrokerEvents()
+            _ = await user.waits { tv.portfolioViewModel.positionsTab.rows[heldIdx4].workingOrderPartText != nil }
+            await user.settle()
+            #expect(abs(posTV.rect(ofRow: heldIdx4).height - 66) <= 0.5, "Working order on >60% row must grow row to 66 pt")
+            await user.letGo()
+            await user.settle()
+            #expect(tv.performedControlCount == 0, "Press held while row above grew for working order must NOT fire on release")
+            #expect(tv.isControlPressGuarded, "Row moving due to arriving order must arm 0.6s guard")
+
+            user.clock.advance(by: .milliseconds(650))
+            scrollRowIntoView(posTV, row: belowIdx4)
+            let belowRect5 = posTV.rect(ofRow: belowIdx4)
+            let belowHover5 = pointInWindow(from: posTV, point: CGPoint(x: belowRect5.minX + 30, y: belowRect5.midY), user: user)
+            try await user.hover(over: .at(belowHover5.x, belowHover5.y))
+            let addBtn5 = try #require(overlayButtonEntries(in: posTV, row: belowIdx4).first)
+            let pressPt5 = pointInWindow(from: posTV, point: CGPoint(x: addBtn5.frame.midX, y: addBtn5.frame.midY), user: user)
+            tv.resetPerformedControlCount()
+            try await user.holdMouse(on: .at(pressPt5.x, pressPt5.y))
+            try await user.broker.cancelOrder(id: placed.id)
+            await user.store.flushBrokerEvents()
+            _ = await user.waits { tv.portfolioViewModel.positionsTab.rows[heldIdx4].workingOrderPartText == nil }
+            await user.settle()
+            #expect(abs(posTV.rect(ofRow: heldIdx4).height - 36) <= 0.5, "Cancelled working order on >60% row must shrink row to 36 pt")
+            await user.letGo()
+            await user.settle()
+            #expect(tv.performedControlCount == 0, "Press held while row above shrank after order cancelled must NOT fire on release")
+            #expect(tv.isControlPressGuarded, "Row moving due to cancelled order must arm 0.6s guard")
         }
 
-        // B. Wide 1440: row above grows 36 -> 60 when working order arrives and shrinks 60 -> 36 when order goes.
+        // B. Wide 1440: normal option row stays 36 pt when working order arrives or cancels (A245 P1).
         try await AppUser.opensKeel(width: 1440, height: 900) { user in
             user.marketMoves = false
             let tv = table(user)
@@ -938,52 +1024,19 @@ struct UsingOptionRowMarkA195Tests {
 
             let held = try await buyLongOption(user, underlying: "NVDA", expiry: "20261211", strike: 170, quantity: 3)
             let heldIdx = try #require(rowIndex(for: held.id, in: tv))
-            let belowIdx = try #require(tv.portfolioViewModel.positionsTab.rows.indices.first {
-                $0 > heldIdx && tv.portfolioViewModel.positionsTab.rows[$0].kind == .position
-            })
-            let belowId = try #require(tv.portfolioViewModel.positionsTab.rows[belowIdx].positionId)
-
-            user.store.setSelection(.position(id: belowId))
-            await user.settle()
-            user.clock.advance(by: .milliseconds(650))
-
-            // 1. Working order arrives on `held` while holding mouseDown on below row -> grows 36 -> 60 -> invalidated!
-            let bRect1 = posTV.rect(ofRow: belowIdx)
-            try await user.hover(over: .at(pointInWindow(from: posTV, point: CGPoint(x: bRect1.minX + 30, y: bRect1.midY), user: user).x, pointInWindow(from: posTV, point: CGPoint(x: bRect1.minX + 30, y: bRect1.midY), user: user).y))
-            let addBtn1 = try #require(overlayButtonEntries(in: posTV, row: belowIdx).first)
-            let pressPt1 = pointInWindow(from: posTV, point: CGPoint(x: addBtn1.frame.midX, y: addBtn1.frame.midY), user: user)
-            tv.resetPerformedControlCount()
-            try await user.holdMouse(on: .at(pressPt1.x, pressPt1.y))
             let placed = try await user.broker.placeOrder(BrokerOrderRequest(
                 contract: held.contract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 60.00, tif: .gtc
             ))
             await user.store.flushBrokerEvents()
             _ = await user.waits { tv.portfolioViewModel.positionsTab.rows[heldIdx].workingOrderChipText != nil }
             await user.settle()
-            #expect(abs(posTV.rect(ofRow: heldIdx).height - 60) <= 0.5, "Wide working order must grow option row to 60 pt")
-            await user.letGo()
-            await user.settle()
-            #expect(tv.performedControlCount == 0, "Press held while row above grew for working order must NOT fire on release")
-            #expect(tv.isControlPressGuarded, "Row moving due to arriving order must arm 0.6s guard")
+            #expect(abs(posTV.rect(ofRow: heldIdx).height - 36) <= 0.5, "A245 P1: 1440 wide working order stays 36 pt on line 1")
 
-            // 2. Working order cancelled while holding mouseDown on below row -> shrinks 60 -> 36 -> invalidated!
-            user.clock.advance(by: .milliseconds(650))
-            let bRect2 = posTV.rect(ofRow: belowIdx)
-            let bHov2 = pointInWindow(from: posTV, point: CGPoint(x: bRect2.minX + 30, y: bRect2.midY), user: user)
-            try await user.hover(over: .at(bHov2.x, bHov2.y))
-            let addBtn2 = try #require(overlayButtonEntries(in: posTV, row: belowIdx).first)
-            let pressPt2 = pointInWindow(from: posTV, point: CGPoint(x: addBtn2.frame.midX, y: addBtn2.frame.midY), user: user)
-            tv.resetPerformedControlCount()
-            try await user.holdMouse(on: .at(pressPt2.x, pressPt2.y))
             try await user.broker.cancelOrder(id: placed.id)
             await user.store.flushBrokerEvents()
             _ = await user.waits { tv.portfolioViewModel.positionsTab.rows[heldIdx].workingOrderChipText == nil }
             await user.settle()
-            #expect(abs(posTV.rect(ofRow: heldIdx).height - 36) <= 0.5, "Cancelled wide working order must shrink option row to 36 pt")
-            await user.letGo()
-            await user.settle()
-            #expect(tv.performedControlCount == 0, "Press held while row above shrank after order cancelled must NOT fire on release")
-            #expect(tv.isControlPressGuarded, "Row moving due to cancelled order must arm 0.6s guard")
+            #expect(abs(posTV.rect(ofRow: heldIdx).height - 36) <= 0.5, "Cancelled wide working order stays 36 pt")
         }
     }
 

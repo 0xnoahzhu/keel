@@ -132,7 +132,7 @@ struct UsingOwnColumnsA190Tests {
         }
     }
 
-    @Test("A row that has a second line for the order on an option keeps its 60 points and its mark when hovered, with buttons centred on line 1", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    @Test("An option row with an order mark stays 36 points high on one line and keeps its mark when hovered, with buttons centred on line 1 (A245 P1)", arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func optionWithAMark(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(width: 1440, settings: KeelSettings(language: language)) { user in
             user.marketMoves = false
@@ -154,14 +154,14 @@ struct UsingOwnColumnsA190Tests {
             await showsEveryColumn(user)
             #expect(heights(tv) == before, "without a chosen row nothing grows")
             let place = try #require(index())
-            #expect(before[place] == 60)
+            #expect(before[place] == 36, "A245 P1: option order mark stays on line 1 (36 pt)")
             @MainActor func mark() -> CGRect? {
                 canvas.orderChipsOverlay.bodiesById.values.map { canvas.convert($0.bounds, from: $0) }.first { $0.intersects(canvas.rect(ofRow: place)) }
             }
             let markBefore = try #require(mark())
             user.store.setSelection(.position(id: option.id))
             await user.settle()
-            #expect(canvas.rect(ofRow: place).height == 60, "A225: selecting never grows row height")
+            #expect(canvas.rect(ofRow: place).height == 36, "A225/A245: selecting never grows row height")
             let rowRect = canvas.rect(ofRow: place)
             try await user.hover(over: spot(user, canvas, CGPoint(x: rowRect.minX + 60, y: rowRect.minY + 18)))
             let markAfter = try #require(mark()), buttons = bodies(tv, row: place)

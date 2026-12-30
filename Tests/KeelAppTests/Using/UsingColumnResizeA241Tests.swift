@@ -208,35 +208,37 @@ struct UsingColumnResizeA241Tests {
             let tv = table(user)
             let before = visualEdges(tv)
 
-            // 1. Narrow `Symbol` (default 162, shown ~178) below defaultWidth (e.g. -50 pt -> ~128 pt):
+            // 1. Narrow `Symbol` (default 162, shown ~178) left: under A245 P1/P2 its minimum protects
+            //    AAPL's whole order mark (`Sell limit 238.00`, ~159 pt) and dragging left leaves empty room behind the last column.
             let symStartEdge = before[0].maxX
             try await user.holdMouse(on: headerSpot(in: tv, xInHeader: symStartEdge, user: user))
-            await user.dragPointer(by: CGVector(dx: -50, dy: 0), steps: 8)
+            await user.dragPointer(by: CGVector(dx: -12, dy: 0), steps: 4)
             let narrowed = visualEdges(tv)
-            #expect(narrowed[0].width < CGFloat(PortfolioColumnId.symbol.defaultWidth) - 10,
-                    "Symbol must be allowed narrower than defaultWidth 162 (got \(narrowed[0].width))")
-            #expect(abs(narrowed[0].maxX - (symStartEdge - 50)) <= 0.5,
-                    "Symbol edge should follow pointer to \(symStartEdge - 50), got \(narrowed[0].maxX)")
-            expectTableFilled(tv, context: "Symbol narrowed -50")
+            #expect(abs(narrowed[0].maxX - (symStartEdge - 12)) <= 0.5,
+                    "Symbol edge should follow pointer to \(symStartEdge - 12), got \(narrowed[0].maxX)")
+            for i in 1..<narrowed.count {
+                #expect(abs(narrowed[i].width - before[i].width) <= 0.15,
+                        "A245 P2: dragging Symbol left must keep right column \(narrowed[i].column) width unchanged")
+            }
 
-            // Drag far left past minimum: edge stops at min and WAITS; moving back while still past min stays waiting;
-            // moving past the limit back right resumes following pointer.
-            await user.dragPointer(by: CGVector(dx: -120, dy: 0), steps: 6) // total dx = -170 (past min)
+            // Drag far left past minimum: edge stops at min (protecting the order mark, A245 P1) and WAITS;
+            // moving back while still past min stays waiting; moving past the limit back right resumes following pointer.
+            await user.dragPointer(by: CGVector(dx: -158, dy: 0), steps: 6) // total dx = -170 (past min)
             let atMin = visualEdges(tv)
             let minWidth = atMin[0].width
-            #expect(minWidth >= 64 && minWidth < 120, "Symbol min should protect header/ticker without being stuck at 162 (got \(minWidth))")
+            #expect(minWidth >= 140 && minWidth < 170, "A245 P1: Symbol min must protect AAPL's whole order mark (~159 pt), got \(minWidth)")
 
             // Move right +20 pt (total dx = -150, still below minWidth): edge must STILL wait at minWidth.
             await user.dragPointer(by: CGVector(dx: 20, dy: 0), steps: 2)
             #expect(abs(visualEdges(tv)[0].width - minWidth) <= 0.5, "edge must wait at min limit until pointer comes back")
 
-            // Move right back to dx = -20 (well above minWidth): edge resumes following pointer!
-            await user.dragPointer(by: CGVector(dx: 130, dy: 0), steps: 6) // total dx = -20
-            #expect(abs(visualEdges(tv)[0].maxX - (symStartEdge - 20)) <= 0.5,
+            // Move right back to dx = -10 (above minWidth): edge resumes following pointer!
+            await user.dragPointer(by: CGVector(dx: 140, dy: 0), steps: 6) // total dx = -10
+            #expect(abs(visualEdges(tv)[0].maxX - (symStartEdge - 10)) <= 0.5,
                     "edge must resume following pointer once back from min limit")
 
             // Drag far right to push all right columns to their mins and scroll, up to 640 max limit!
-            await user.dragPointer(by: CGVector(dx: 550, dy: 0), steps: 12) // total dx = +530 -> past 640
+            await user.dragPointer(by: CGVector(dx: 540, dy: 0), steps: 12) // total dx = +530 -> past 640
             let atMax = visualEdges(tv)
             #expect(abs(atMax[0].width - 640) <= 0.5, "Symbol must clamp at 640 max (got \(atMax[0].width))")
             let visibleW = tv.positionsTableView.enclosingScrollView?.contentSize.width ?? tv.positionsTableView.bounds.width
@@ -246,13 +248,17 @@ struct UsingColumnResizeA241Tests {
             await user.letGo()
             expectEdgesUnchanged(visualEdges(tv), expected: atMax, tolerance: 0.1, context: "release at 640 overflow")
 
-            // Verify no head or numeric cell on any column is cut at those minimum right-column widths (`A198`).
+            // Verify no head or numeric cell on any column is cut at those minimum right-column widths (`A198`),
+            // and that a right column (`Avg cost`, default 88) narrows below defaultWidth down to its head+figures need.
             let headFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
             let cols = tv.positionsTableView.tableColumns
             for i in 1..<cols.count {
                 let titleW = KeelTypography.measureSingleLine(cols[i].title, font: headFont).width
                 #expect(titleW <= cols[i].width - 16, "header '\(cols[i].title)' cut at width \(cols[i].width)")
             }
+            let avgCol = try #require(atMax.first { $0.column == .averageCost })
+            #expect(avgCol.width < CGFloat(PortfolioColumnId.averageCost.defaultWidth) - 5,
+                    "Avg cost must be allowed narrower than defaultWidth 88 down to head+figures need (got \(avgCol.width))")
         }
     }
 
@@ -309,15 +315,16 @@ struct UsingColumnResizeA241Tests {
                 #expect(abs(atPlus20[dragIdx].maxX - (startEdgeX + 20)) <= 0.5,
                         "\(tag) +20: edge at \(atPlus20[dragIdx].maxX), expected \(startEdgeX + 20)")
 
-                await user.dragPointer(by: CGVector(dx: -30, dy: 0), steps: 6) // total -10
-                let atMinus10 = visualEdges(tv)
+                // A245 P5 shrinks overflowing columns down to their mins initially, so drag back +10 (left from +20) then back to 0.
+                await user.dragPointer(by: CGVector(dx: -10, dy: 0), steps: 4) // total +10
+                let atPlus10 = visualEdges(tv)
                 for i in 0..<dragIdx {
-                    #expect(abs(atMinus10[i].maxX - before[i].maxX) <= 0.1, "\(tag) -10: left col \(before[i].column) shifted")
+                    #expect(abs(atPlus10[i].maxX - before[i].maxX) <= 0.1, "\(tag) +10: left col \(before[i].column) shifted")
                 }
-                #expect(abs(atMinus10[dragIdx].maxX - (startEdgeX - 10)) <= 0.5,
-                        "\(tag) -10: edge at \(atMinus10[dragIdx].maxX), expected \(startEdgeX - 10)")
+                #expect(abs(atPlus10[dragIdx].maxX - (startEdgeX + 10)) <= 0.5,
+                        "\(tag) +10: edge at \(atPlus10[dragIdx].maxX), expected \(startEdgeX + 10)")
 
-                await user.dragPointer(by: CGVector(dx: 10, dy: 0), steps: 3) // back to 0
+                await user.dragPointer(by: CGVector(dx: -10, dy: 0), steps: 3) // back to 0
                 expectEdgesUnchanged(visualEdges(tv), expected: before, tolerance: 0.5, context: "\(tag) back")
 
                 await user.dragPointer(by: CGVector(dx: 15, dy: 0), steps: 4) // +15
@@ -412,13 +419,17 @@ struct UsingColumnResizeA241Tests {
             await user.letGo()
             expectEdgesUnchanged(visualEdges(tv), expected: steady, tolerance: 0.1, context: "\(language) after Esc cancel")
 
-            // 9. Last column has NO resize grip while the table is filled.
+            // 9. Last column ALWAYS has a resize grip while filled (A245 P3), reachable inside its last points;
+            //    dragging it left narrows it down to its minimum (leaving empty room), and Cmd+Z restores `steady`.
             let lastEdgeX = steady[steady.count - 1].maxX
             try await user.holdMouse(on: headerSpot(in: tv, xInHeader: lastEdgeX - 2, user: user))
             await user.dragPointer(by: CGVector(dx: -30, dy: 0), steps: 5)
             await user.letGo()
-            #expect(abs(visualEdges(tv)[steady.count - 1].width - steady[steady.count - 1].width) <= 0.5,
-                    "\(language): last column must not resize while table is filled")
+            #expect(visualEdges(tv)[steady.count - 1].width < steady[steady.count - 1].width - 5,
+                    "\(language): A245 P3 last column must resize left from inside its right edge while filled")
+            await user.press("z", .command)
+            await user.settle()
+            expectEdgesUnchanged(visualEdges(tv), expected: steady, tolerance: 0.1, context: "\(language) after Undo of last-col drag")
 
             // 10. Showing a new column gives it its default share; What-If opens/closes cleanly; Export/Import round-trips.
             let savedSettings = try await user.store.settingsStore.current()

@@ -362,7 +362,7 @@ private extension PersonSetting {
             "alerts"
         case .showsSidebar, .sidebarWidth, .portfolioView, .tradeView, .showsReplayBar, .showsTradeDetails, .tradeDetailHeight, .quickLookHintClosed: "window"
         case .listColumns, .listColumnWidths: "lists"
-        case .portfolioColumns, .portfolioColumnWidths: "portfolio"
+        case .portfolioColumns, .portfolioColumnWidths, .portfolioColumnsLeaveRoom: "portfolio"
         case .chartMode, .pinnedIntervals, .showsVolume, .showsVolumeProfile, .showsMovingAverages, .movingAverages,
              .chartsInterval, .chartsRange, .chartsIntervalBySymbol, .chartsRangeBySymbol, .chartsSyncIntervals, .chartsSyncCrosshair,
              .chartsArrangement, .chartInterval, .chartRange, .orderChartInterval, .orderChartRange:

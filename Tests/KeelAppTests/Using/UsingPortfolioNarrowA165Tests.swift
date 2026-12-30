@@ -329,7 +329,7 @@ struct UsingPortfolioNarrowA165Tests {
                 let spokenChips = (tv.positionsTableView.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
                 #expect(spokenChips.contains { ($0.accessibilityLabel() ?? "").contains("172.00") }, "\(tag): VoiceOver chip must carry whole order text")
 
-                // D. TSLA Put with working order gets line 2 (66 pt narrow / 60 pt wide) with whole chip and full VoiceOver name.
+                // D. TSLA Put with working order stays on line 1 (36 pt, A245 P1) with whole chip and full VoiceOver name.
                 let tslaIdx = try #require(rows.firstIndex { $0.symbolTitle.contains("TSLA") })
                 let tslaContract = try #require(user.store.effectivePositions.first { $0.contract.symbol == "TSLA" }?.contract)
                 _ = try await user.store.placeOrder(BrokerOrderRequest(contract: tslaContract, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 5))
@@ -337,8 +337,8 @@ struct UsingPortfolioNarrowA165Tests {
                 await user.settle()
                 tv.positionsTableView.scrollRowToVisible(tslaIdx)
                 let tslaRowRect = tv.positionsTableView.rect(ofRow: tslaIdx)
-                let expectedTslaH: CGFloat = tv.isPositionsWide ? 60 : 66
-                #expect(abs(tslaRowRect.height - expectedTslaH) <= 0.5, "\(tag): TSLA Put with order must get \(expectedTslaH) pt line 2")
+                let expectedTslaH: CGFloat = 36
+                #expect(abs(tslaRowRect.height - expectedTslaH) <= 0.5, "\(tag): A245 P1 TSLA Put with order must stay \(expectedTslaH) pt on line 1")
                 let tslaChipBody = try #require(
                     tv.positionsTableView.orderChipsOverlay.bodiesById.values.first {
                         !$0.isHidden && tslaRowRect.intersects(tv.positionsTableView.convert($0.bounds, from: $0))

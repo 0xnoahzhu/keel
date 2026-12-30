@@ -600,6 +600,8 @@ public struct PortfolioPositionsTabViewModel: Sendable, Hashable, Codable {
     public let columnsButtonDisabledReason: String?
     /// Order, choice and widths of the columns are those that Keel begins with.
     public let hasDefaultColumns: Bool
+    /// True when the user dragged columns narrower than the table so empty space stays at the right (`A245` P4).
+    public let leavesRoom: Bool
     public let activeColumnDragLabel: String?
     public let activeColumnDragDropLineX: Double?
 }
@@ -1313,11 +1315,12 @@ extension KeelStore {
     /// it as a single undo step (`A241` P3, P5).
     @discardableResult
     public func stagePortfolioColumnWidths(
-        _ widths: [PortfolioColumnId: Double]
+        _ widths: [PortfolioColumnId: Double],
+        leavesRoom: Bool? = nil
     ) -> (previous: PortfolioColumnLayout, next: PortfolioColumnLayout)? {
         portfolioState.columnResize = nil
         let previous = portfolioState.columnLayout
-        let next = previous.settingWidths(widths)
+        let next = previous.settingWidths(widths, leavesRoom: leavesRoom)
         guard next != previous else { return nil }
         portfolioState.columnLayout = next
         notifyT16StateChanged()
@@ -2060,6 +2063,7 @@ extension KeelStore {
         isColumnsButtonEnabled: true,
         columnsButtonDisabledReason: nil,
         hasDefaultColumns: true,
+        leavesRoom: false,
         activeColumnDragLabel: nil,
         activeColumnDragDropLineX: nil
     )
@@ -2976,6 +2980,7 @@ extension KeelStore {
             isColumnsButtonEnabled: scenario == nil,
             columnsButtonDisabledReason: scenario != nil ? localizer.string("portfolio.columnsWhatIfBlocked") : nil,
             hasDefaultColumns: portfolioState.columnLayout.hasDefaultColumns,
+            leavesRoom: portfolioState.columnLayout.leavesRoom,
             activeColumnDragLabel: dragSourceCol?.localizedLabel(using: localizer),
             activeColumnDragDropLineX: dragSourceCol != nil ? activeDrag?.dropLineX : nil
         )

@@ -417,8 +417,8 @@ public final class PortfolioPageViewController: NSViewController {
                 await self.store.endPortfolioColumnResize(cancelled: cancelled)
             }
         }
-        tableView.onCommitColumnWidths = { [weak self] col, widths, displayedWidth in
-            guard let self, let staged = self.store.stagePortfolioColumnWidths(widths) else { return }
+        tableView.onCommitColumnWidths = { [weak self] col, widths, displayedWidth, leavesRoom in
+            guard let self, let staged = self.store.stagePortfolioColumnWidths(widths, leavesRoom: leavesRoom) else { return }
             Task { @MainActor in
                 await self.store.persistPortfolioColumnWidths(
                     column: col,

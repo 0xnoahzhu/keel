@@ -65,10 +65,14 @@ public struct PortfolioSortDescriptor: Sendable, Hashable, Codable {
 public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
     public let visibleColumns: [PortfolioColumnId]
     public let customWidths: [PortfolioColumnId: Double]
+    /// True when a column-width drag left empty space to the right of the last column (`A245` P4).
+    /// Optional in JSON (absent means `false`, so older files fill the table and older versions of Keel ignore it).
+    public let leavesRoom: Bool
 
     public init(
         visibleColumns: [PortfolioColumnId] = PortfolioColumnId.defaultVisibleColumns,
-        customWidths: [PortfolioColumnId: Double] = [:]
+        customWidths: [PortfolioColumnId: Double] = [:],
+        leavesRoom: Bool = false
     ) {
         var deduped: [PortfolioColumnId] = [.symbol]
         for col in visibleColumns where col != .symbol && !deduped.contains(col) {
@@ -80,17 +84,18 @@ public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
         }
         self.visibleColumns = deduped
         self.customWidths = sanitizedWidths
+        self.leavesRoom = leavesRoom
     }
 
     public var isDefault: Bool {
-        hasDefaultColumns && customWidths.isEmpty
+        hasDefaultColumns && customWidths.isEmpty && !leavesRoom
     }
 
     /// Nobody has added, hidden or moved a column.
     public var hasDefaultColumns: Bool { visibleColumns == PortfolioColumnId.defaultVisibleColumns }
 
     private enum CodingKeys: String, CodingKey {
-        case visibleColumns, customWidths, defaults
+        case visibleColumns, customWidths, defaults, leavesRoom
     }
 
     /// What the default columns were before: at first without the diluted cost, and a layout written then says no number of its
@@ -109,7 +114,8 @@ public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
         self.init(
             visibleColumns: defaults < Self.currentDefaults && columns == Self.earlierDefaults[defaults]
                 ? PortfolioColumnId.defaultVisibleColumns : columns,
-            customWidths: try container.decode([PortfolioColumnId: Double].self, forKey: .customWidths)
+            customWidths: try container.decode([PortfolioColumnId: Double].self, forKey: .customWidths),
+            leavesRoom: try container.decodeIfPresent(Bool.self, forKey: .leavesRoom) ?? false
         )
     }
 
@@ -118,6 +124,9 @@ public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
         try container.encode(visibleColumns, forKey: .visibleColumns)
         try container.encode(customWidths, forKey: .customWidths)
         try container.encode(Self.currentDefaults, forKey: .defaults)
+        if leavesRoom {
+            try container.encode(true, forKey: .leavesRoom)
+        }
     }
 
     public func width(for column: PortfolioColumnId) -> Double {
@@ -137,14 +146,15 @@ public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
         var remaining = visibleColumns.filter { $0 != column }
         let clamped = min(remaining.count, max(1, destinationIndex))
         remaining.insert(column, at: clamped)
-        return PortfolioColumnLayout(visibleColumns: remaining, customWidths: customWidths)
+        return PortfolioColumnLayout(visibleColumns: remaining, customWidths: customWidths, leavesRoom: leavesRoom)
     }
 
     public func hiding(_ column: PortfolioColumnId) -> PortfolioColumnLayout {
         guard column != .symbol else { return self }
         return PortfolioColumnLayout(
             visibleColumns: visibleColumns.filter { $0 != column },
-            customWidths: customWidths
+            customWidths: customWidths,
+            leavesRoom: leavesRoom
         )
     }
 
@@ -152,29 +162,38 @@ public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
         guard !visibleColumns.contains(column) else { return self }
         return PortfolioColumnLayout(
             visibleColumns: visibleColumns + [column],
-            customWidths: customWidths
+            customWidths: customWidths,
+            leavesRoom: leavesRoom
         )
     }
 
     public func resizing(_ column: PortfolioColumnId, to newWidth: Double) -> PortfolioColumnLayout {
         var nextWidths = customWidths
         nextWidths[column] = Self.clampWidth(newWidth, for: column)
-        return PortfolioColumnLayout(visibleColumns: visibleColumns, customWidths: nextWidths)
+        return PortfolioColumnLayout(visibleColumns: visibleColumns, customWidths: nextWidths, leavesRoom: leavesRoom)
     }
 
-    /// Stores own-widths for multiple columns at once (e.g. every visible column at the end of a resize drag, `A241` P3).
-    public func settingWidths(_ widths: [PortfolioColumnId: Double]) -> PortfolioColumnLayout {
+    /// Stores own-widths for multiple columns at once (e.g. every visible column at the end of a resize drag, `A241` P3, `A245` P4).
+    public func settingWidths(_ widths: [PortfolioColumnId: Double], leavesRoom: Bool? = nil) -> PortfolioColumnLayout {
         var nextWidths = customWidths
         for (column, rawWidth) in widths where rawWidth.isFinite {
             nextWidths[column] = Self.clampWidth(rawWidth, for: column)
         }
-        return PortfolioColumnLayout(visibleColumns: visibleColumns, customWidths: nextWidths)
+        return PortfolioColumnLayout(
+            visibleColumns: visibleColumns,
+            customWidths: nextWidths,
+            leavesRoom: leavesRoom ?? self.leavesRoom
+        )
     }
 
     public func resettingWidth(of column: PortfolioColumnId) -> PortfolioColumnLayout {
         var nextWidths = customWidths
         nextWidths.removeValue(forKey: column)
-        return PortfolioColumnLayout(visibleColumns: visibleColumns, customWidths: nextWidths)
+        return PortfolioColumnLayout(
+            visibleColumns: visibleColumns,
+            customWidths: nextWidths,
+            leavesRoom: nextWidths.isEmpty ? false : leavesRoom
+        )
     }
 
     public static var `default`: PortfolioColumnLayout {

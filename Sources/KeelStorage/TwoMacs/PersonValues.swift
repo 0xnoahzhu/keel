@@ -23,7 +23,8 @@ extension KeelSettings {
             .showsSidebar: .flag(showSidebar), .showsReplayBar: .flag(showReplayBar), .showsTradeDetails: .flag(showTradeDetails),
             .showsVolumeProfile: .flag(showVolumeProfile), .showsMovingAverages: .flag(showMovingAverages),
             .portfolioColumns: .texts(portfolioColumnLayout.visibleColumns.map(\.rawValue)),
-            .portfolioColumnWidths: .table(Dictionary(uniqueKeysWithValues: portfolioColumnLayout.customWidths.map { ($0.key.rawValue, .number($0.value)) }))
+            .portfolioColumnWidths: .table(Dictionary(uniqueKeysWithValues: portfolioColumnLayout.customWidths.map { ($0.key.rawValue, .number($0.value)) })),
+            .portfolioColumnsLeaveRoom: .flag(portfolioColumnLayout.leavesRoom)
         ]
         for (setting, kind) in Self.channelSettings {
             let flags = channels(for: kind)
@@ -101,7 +102,15 @@ extension KeelSettings {
         let widths = values[.portfolioColumnWidths]?.numbersByName.map { table in
             Dictionary(uniqueKeysWithValues: table.compactMap { name, width in PortfolioColumnId(rawValue: name).map { ($0, width) } })
         } ?? portfolioColumnLayout.customWidths
-        portfolioColumnLayout = PortfolioColumnLayout(visibleColumns: columns, customWidths: widths)
+        let leavesRoom: Bool
+        if case .flag(let flag)? = values[.portfolioColumnsLeaveRoom] {
+            leavesRoom = flag
+        } else if values[.portfolioColumnWidths] != nil {
+            leavesRoom = false
+        } else {
+            leavesRoom = portfolioColumnLayout.leavesRoom
+        }
+        portfolioColumnLayout = PortfolioColumnLayout(visibleColumns: columns, customWidths: widths, leavesRoom: leavesRoom)
 
         if case .text(let name)? = values[.alertRepeat], let rule = AlertRepeatRule(rawValue: name) { alertConfiguration.defaultRepeatRule = rule }
         if let hours = values[.alertHours]?.texts.flatMap(AlertHoursChoice.init(personTexts:)) { alertConfiguration.defaultHours = hours }

@@ -71,6 +71,23 @@ struct PortfolioColumnsTests {
         let hidden = PortfolioColumnLayout().hiding(.earnings)
         let again = try JSONDecoder().decode(PortfolioColumnLayout.self, from: JSONEncoder().encode(hidden))
         #expect(again == hidden && !again.hasDefaultColumns)
+
+        // A245 P4: optional `leavesRoom` field — old files lack it (defaults false), comparison includes it,
+        // Reset clears it, and default/filled JSON omits it so older versions ignore it cleanly.
+        #expect(!first.leavesRoom && !second.leavesRoom && !hidden.leavesRoom)
+        let filled = PortfolioColumnLayout().settingWidths([.symbol: 162, .averageCost: 72], leavesRoom: false)
+        let free = PortfolioColumnLayout().settingWidths([.symbol: 162, .averageCost: 72], leavesRoom: true)
+        #expect(filled != free && !free.isDefault)
+        let filledJSON = String(decoding: try JSONEncoder().encode(filled), as: UTF8.self)
+        let freeJSON = String(decoding: try JSONEncoder().encode(free), as: UTF8.self)
+        #expect(!filledJSON.contains("leavesRoom") && freeJSON.contains("leavesRoom"))
+        let decodedFilled = try read(filledJSON)
+        let decodedFree = try read(freeJSON)
+        #expect(decodedFilled == filled && decodedFree == free && decodedFree.leavesRoom)
+        #expect(free.moving(.averageCost, to: 1).leavesRoom)
+        #expect(free.hiding(.earnings).leavesRoom)
+        #expect(free.showing(.beta).leavesRoom)
+        #expect(!PortfolioColumnLayout.default.leavesRoom)
     }
 
     // MARK: - The Figures

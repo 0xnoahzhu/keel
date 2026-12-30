@@ -178,7 +178,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     case hidesBalancesInNotifications
     // Layouts
     case showsSidebar, sidebarWidth, listColumns, listColumnWidths
-    case portfolioView, portfolioColumns, portfolioColumnWidths
+    case portfolioView, portfolioColumns, portfolioColumnWidths, portfolioColumnsLeaveRoom
     case tradeView, showsReplayBar, showsTradeDetails, tradeDetailHeight
     case chartMode, pinnedIntervals, showsVolume, showsVolumeProfile, showsMovingAverages, movingAverages
     case chartsInterval, chartsRange, chartsIntervalBySymbol, chartsRangeBySymbol, chartsSyncIntervals, chartsSyncCrosshair, chartsArrangement
@@ -190,7 +190,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
         case .showsMarketStrip, .showsMarketStripCharts, .attachesBracket, .notifiesInMacOS, .alertsHideTextWhileLocked,
              .alertsHideBalances, .alertsOnIndexes, .alertsPassFocus, .alertsFindMissed, .hidesBalancesInNotifications, .showsSidebar,
              .showsReplayBar, .showsTradeDetails, .showsVolume, .showsVolumeProfile, .showsMovingAverages,
-             .chartsSyncIntervals, .chartsSyncCrosshair, .quickLookHintClosed:
+             .chartsSyncIntervals, .chartsSyncCrosshair, .quickLookHintClosed, .portfolioColumnsLeaveRoom:
             .flag
         case .notificationDays, .alertQuietMinutes, .alertsPerMinute, .sidebarWidth, .tradeDetailHeight:
             .number
@@ -222,6 +222,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     public var isLayout: Bool {
         switch self {
         case .showsSidebar, .sidebarWidth, .listColumns, .listColumnWidths, .portfolioView, .portfolioColumns, .portfolioColumnWidths,
+             .portfolioColumnsLeaveRoom,
              .tradeView, .showsReplayBar, .showsTradeDetails, .tradeDetailHeight, .chartMode, .pinnedIntervals, .showsVolume,
              .showsVolumeProfile, .showsMovingAverages, .movingAverages, .chartsInterval, .chartsRange, .chartsIntervalBySymbol, .chartsRangeBySymbol,
              .chartsSyncIntervals, .chartsSyncCrosshair, .chartsArrangement, .quickLookHintClosed, .chartInterval, .chartRange,
