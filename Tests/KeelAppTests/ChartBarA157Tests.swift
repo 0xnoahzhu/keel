@@ -76,8 +76,8 @@ struct ChartBarA157Tests {
         }
     }
 
-    @Test("Trade chart bar has four separate glass bodies at 1440 with three equal 16 pt gaps and first group 10 pt from edge")
-    func tradeBarHasFourIsolatedGlassGroupsWith16PtGaps() async throws {
+    @Test("Trade chart bar has three separate glass bodies at 1440 with two equal 16 pt gaps and first group 10 pt from edge")
+    func tradeBarHasThreeIsolatedGlassGroupsWith16PtGaps() async throws {
         try await AppUser.opensKeel(width: 1_440, height: 900) { user in
             user.marketMoves = false
             try await user.chooses("View", "Trade")
@@ -89,10 +89,10 @@ struct ChartBarA157Tests {
             let bodies = visibleGlassBodies(in: bar)
                 .map { bar.convert($0.bounds, from: $0) }
                 .sorted { $0.minX < $1.minX }
-            #expect(bodies.count == 4, "Expected 4 separate glass bodies in Trade bar, got \(bodies.count): \(bodies)")
-            if bodies.count == 4 {
+            #expect(bodies.count == 3, "Expected 3 separate glass bodies in Trade bar, got \(bodies.count): \(bodies)")
+            if bodies.count == 3 {
                 #expect(abs(bodies[0].minX - 10) <= 0.5, "First group minX=\(bodies[0].minX), expected 10")
-                for i in 0..<3 {
+                for i in 0..<2 {
                     let gap = bodies[i + 1].minX - bodies[i].maxX
                     #expect(abs(gap - 16) <= 0.5, "Gap \(i) = \(gap), expected 16")
                 }
@@ -592,26 +592,25 @@ struct ChartBarA157Tests {
 
                         let plan = bar.currentLayoutPlan
                         let groups = bar.visibleGroupFrames
-                        #expect(groups.count == 4)
+                        #expect(groups.count == 3)
 
-                        // 1. No overlap, nothing cut, 24 pt height, 3 equal gaps.
+                        // 1. No overlap, nothing cut, 24 pt height, 2 equal gaps.
                         for (gi, g) in groups.enumerated() {
                             #expect(g.minX >= 0 && g.maxX <= width + 0.5, "[\(lang) \(pinLabel) w=\(Int(width))] group \(gi) out of bounds: \(g)")
                             #expect(abs(g.height - 24) <= 0.5, "[\(lang) \(pinLabel) w=\(Int(width))] group \(gi) height=\(g.height)")
                         }
-                        let gaps = (0..<3).map { groups[$0 + 1].minX - groups[$0].maxX }
+                        let gaps = (0..<2).map { groups[$0 + 1].minX - groups[$0].maxX }
                         for (gi, gap) in gaps.enumerated() {
                             #expect(gap >= 1.5, "[\(lang) \(pinLabel) w=\(Int(width))] overlap at gap \(gi): \(gap)")
                         }
-                        #expect(abs(gaps[0] - gaps[1]) <= 0.5 && abs(gaps[1] - gaps[2]) <= 0.5,
+                        #expect(abs(gaps[0] - gaps[1]) <= 0.5,
                                 "[\(lang) \(pinLabel) w=\(Int(width))] unequal gaps: \(gaps)")
                         if plan.groupGap == 16 {
                             #expect(abs(groups[0].minX - 10) <= 0.5)
                             #expect(abs(gaps[0] - 16) <= 0.5)
                         }
 
-                        // 2. Active interval and Extended Hours always in sight.
-                        #expect(!bar.extendedHoursButton.isHidden && bar.extendedHoursButton.frame.maxX <= width + 0.5)
+                        // 2. Active interval always in sight.
                         let visibleIvIds = Set(bar.pinnedStripView.chips.map(\.id))
                         let activeVisible = visibleIvIds.contains("5m") || (bar.pinnedStripView.isMoreSelected && bar.pinnedStripView.moreTitle == ChartIntervalCatalog.spec(for: "5m").localizedShortLabel(using: loc))
                         #expect(activeVisible, "[\(lang) \(pinLabel) w=\(Int(width))] active interval 5m lost")
@@ -643,14 +642,14 @@ struct ChartBarA157Tests {
                             #expect(popDaysGroup?.items.allSatisfy { !$0.isPinnable } == true, "Calendar items in More must have no pin star")
                         }
 
-                        // 5. Check Chinese prototype check at 1440 (barW=1116 -> 1120) and 1280 (barW=956 -> 950) with 4 pins.
+                        // 5. Check Chinese bar at 1440 (barW=1120) and narrow collapse (barW=820) with 4 pins (3 groups, A243).
                         if lang == .simplifiedChinese, pinLabel == "4-pins" {
                             if width == 1_120 {
                                 #expect(!plan.isRangeCollapsed && !plan.isToolsCollapsed && plan.calendarOverflowIds.isEmpty,
-                                        "ZH at barW=1120 (1440 window) should fit all 4 groups in full")
-                            } else if width == 950 {
+                                        "ZH at barW=1120 (1440 window) should fit all 3 groups in full")
+                            } else if width == 820 {
                                 #expect(plan.isRangeCollapsed && !plan.isToolsCollapsed && plan.calendarOverflowIds.isEmpty,
-                                        "ZH at barW=950 (1280 window) should collapse Range only")
+                                        "ZH at barW=820 should collapse Range only")
                             }
                         }
                     }
@@ -764,7 +763,7 @@ struct ChartBarA157Tests {
         @MainActor func assertClearHiddenAndDisjoint(_ bar: ChartToolbarView, _ label: String) {
             #expect(bar.clearToolButton.isHidden, "[\(label)] Clear must stay hidden when bar is 480 wide")
             let visibleFrames = bar.subviews.filter { !$0.isHidden }.map(\.frame)
-            #expect(visibleFrames.count == 4, "[\(label)] Expected 4 visible group subviews, got \(visibleFrames.count): \(visibleFrames)")
+            #expect(visibleFrames.count == 3, "[\(label)] Expected 3 visible group subviews, got \(visibleFrames.count): \(visibleFrames)")
             for i in 0..<visibleFrames.count {
                 for j in (i + 1)..<visibleFrames.count {
                     #expect(!visibleFrames[i].intersects(visibleFrames[j]), "[\(label)] Visible frames \(i) and \(j) meet: \(visibleFrames[i]) vs \(visibleFrames[j])")
@@ -816,10 +815,11 @@ struct ChartBarA157Tests {
             await user.settle()
         }
 
-        // Case 1: Bar starts wide (Clear visible with non-zero frame), then narrows to 480 wide.
+        // Case 1: Bar starts wide (Clear visible with non-zero frame), then narrows to 480 wide (with 7 pins so Clear has no leftover room).
         try await AppUser.opensKeel(width: 1_600, height: 900) { user in
             user.marketMoves = false
             await user.press("2", .command)
+            for id in ["2m", "3m", "10m"] { user.store.togglePinnedChartInterval(id) }
             await user.store.market.settled()
             await user.settle()
 
@@ -836,10 +836,11 @@ struct ChartBarA157Tests {
             await exerciseAllPopoversAndMenus(user: user, bar: bar, prefix: "was-wide")
         }
 
-        // Case 2: Bar starts at 480 wide with tool activated while already narrow.
+        // Case 2: Bar starts at 480 wide with tool activated while already narrow (with 7 pins so Clear has no leftover room).
         try await AppUser.opensKeel(width: 1_600, height: 900) { user in
             user.marketMoves = false
             await user.press("2", .command)
+            for id in ["2m", "3m", "10m"] { user.store.togglePinnedChartInterval(id) }
             await user.store.market.settled()
             await user.settle()
             let bar = user.controller.tradePageViewController.chartToolbarView

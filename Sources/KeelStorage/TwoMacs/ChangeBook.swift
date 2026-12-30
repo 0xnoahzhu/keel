@@ -60,7 +60,7 @@ extension PersonSetting {
     var part: PersonPart {
         switch self {
         case .listColumns, .listColumnWidths: .lists
-        case .sidebarWidth, .tradeDetailHeight, .portfolioView, .tradeView, .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume, .movingAverages,
+        case .sidebarWidth, .tradeDetailHeight, .portfolioView, .tradeView, .chartMode, .pinnedIntervals, .showsVolume, .movingAverages,
              .chartsInterval, .chartsRange, .chartsIntervalBySymbol, .chartsRangeBySymbol, .chartsSyncIntervals, .chartsSyncCrosshair, .chartsArrangement,
              .quickLookHintClosed, .chartInterval, .chartRange, .orderChartInterval, .orderChartRange, .chainColumns: .layout
         default: .settings

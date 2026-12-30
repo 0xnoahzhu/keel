@@ -141,6 +141,16 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         )
     }
 
+    /// Ground veil for non-regular session bands on candle charts (weekend, early, overnight, pre-market, after-hours; `A243`).
+    public var sessionBand: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.018),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.011),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.06),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.05)
+        )
+    }
+
     /// Uniform toolbar / sticky table-header band (`--edge-bg`: `#1C1C23` dark, `#F4F6F4` light).
     public var edgeBand: NSColor {
         dynamicColor(

@@ -66,7 +66,6 @@ extension KeelStore {
                 "olderCandles": chart.olderBarCount == 0 ? nil : chart.olderBarCount, "pinned": chart.pinnedBar == nil ? nil : true
             ])
         }
-        fields["extendedHours"] = .flag(tradeChartState.showExtendedHours)
         return fields
     }
 

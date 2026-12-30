@@ -159,9 +159,8 @@ public enum TradeSnapshots {
             await syncAndLayout(ctx)
         },
         SnapshotCase(name: "trade-chart-regular-only") { ctx in
-            _ = await ctx.store.dispatchCommand(.trade)
-            _ = await ctx.store.dispatchCommand(.vap)
-            ctx.store.setTradeChartExtendedHours(false)
+            await ctx.store.selectSymbol("SPX", page: .trade)
+            ctx.store.selectTradeChartInterval("1h")
             await syncAndLayout(ctx)
         },
         SnapshotCase(name: "trade-chart-measure-pattern") { ctx in

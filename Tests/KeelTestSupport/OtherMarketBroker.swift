@@ -198,7 +198,17 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     public private(set) var feeQuestions: [String] = []
     private var givenLimits: [String: (reasons: [String], borrowFee: Double?)] = [:]
     private var historyBySeries: [String: [Bar]] = [:]
+    /// One recorded historical/live bar request seen by `OtherMarketBroker` (`A243`).
+    public struct RecordedBarCall: Sendable, Hashable {
+        public let symbol: String
+        public let interval: BarInterval
+        public let query: BarQuery
+        public let extendedHours: Bool
+        public let keepUpToDate: Bool
+    }
+
     private var barQuestions: [BarQuery] = []
+    private var barCalls: [RecordedBarCall] = []
     private var missesEarlyHour = false
     private var givenPositions: [Position]?
     private var givenAccount: AccountFigures?
@@ -445,6 +455,12 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     public func takeBarQuestions() -> [BarQuery] {
         defer { barQuestions = [] }
         return barQuestions
+    }
+
+    /// The full bar calls (including `extendedHours`) since the last call, oldest first.
+    public func takeBarCalls() -> [RecordedBarCall] {
+        defer { barCalls = [] }
+        return barCalls
     }
 
     /// Whether the exchange of the first night hour stays silent (`BarAnswer.misses`).
@@ -767,6 +783,13 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     ) async throws -> [Bar] {
         questionCounts.bars += 1
         barQuestions.append(query)
+        barCalls.append(RecordedBarCall(
+            symbol: contract.symbol,
+            interval: interval,
+            query: query,
+            extendedHours: extendedHours,
+            keepUpToDate: keepUpToDate
+        ))
         guard interval.composition == nil else { throw BrokerError.noBars(of: interval) }
         guard keepUpToDate else { return try await candles(of: contract, interval: interval, query: query) }
         liveBarOrder.append("start")

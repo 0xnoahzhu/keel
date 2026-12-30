@@ -172,8 +172,6 @@ struct RangeAndIntervalA157CoreTests {
         #expect(zh.string("trade.indicators") == "\u{6307}\u{6807}") // Indicators
         #expect(zh.string("trade.measure") == "\u{6D4B}\u{91CF}") // Measure
         #expect(zh.string("trade.patterns") == "\u{5F62}\u{6001}") // Patterns
-        #expect(zh.string("trade.bar.extendedHours") == "\u{76D8}\u{524D}\u{76D8}\u{540E}") // Extended Hours (Trade bar)
-        #expect(zh.string("trade.extendedHours") == "\u{5EF6}\u{957F}\u{65F6}\u{6BB5}") // Extended Hours (untouched surfaces)
     }
 
     @Test("5D follows the trading-day schedule over weekends, holidays and half days; short history shows all without empty stretch; 5D->30m asks nothing extra")
@@ -196,7 +194,7 @@ struct RangeAndIntervalA157CoreTests {
         }
         #expect(fiveD.firstBarIndex(in: shortBars, schedule: .usEquities) == 0)
 
-        // Real store: 5D -> 30m sends ZERO additional broker bar requests, and Extended Hours on/off keeps 5 trading days.
+        // Real store: 5D spans 5 trading days (with all hours, A243) and 5D -> 30m sends ZERO additional broker bar requests.
         let (store, root) = try await KeelStore.makeInMemoryTestStore()
         defer { try? FileManager.default.removeItem(at: root) }
         try await store.start()
@@ -212,18 +210,7 @@ struct RangeAndIntervalA157CoreTests {
         #expect(vmExtOn.toolbar.activeIntervalId == "30m")
         #expect(vmExtOn.toolbar.isMoreIntervalActive && vmExtOn.toolbar.moreButtonLabel == "30m")
         let daysExtOn = Set(vmExtOn.bars[vmExtOn.frame.fromIndex...vmExtOn.frame.toIndex].map { BarStatistics.barTradeDate(of: $0, schedule: .usEquities) })
-        #expect(daysExtOn.count == 5, "5D with extended hours on should span 5 trading days, got \(daysExtOn.count)")
-
-        // Extended Hours OFF keeps 5D lit and 5 trading days while dropping outside-regular candles.
-        store.setTradeChartExtendedHours(false)
-        await store.market.settled()
-        let vmExtOff = await store.tradeChartViewModel(box: box)
-        #expect(vmExtOff.toolbar.activeRangeId == .fiveDays)
-        let shownOff = vmExtOff.bars[vmExtOff.frame.fromIndex...vmExtOff.frame.toIndex]
-        let daysExtOff = Set(shownOff.map { BarStatistics.barTradeDate(of: $0, schedule: .usEquities) })
-        #expect(daysExtOff.count == 5 && shownOff.allSatisfy { $0.session == SessionKind.regular.rawValue })
-        store.setTradeChartExtendedHours(true)
-        await store.market.settled()
+        #expect(daysExtOn.count == 5, "5D should span 5 trading days, got \(daysExtOn.count)")
 
         // Going from 5D to 30m uses the exact same series key and asks the broker for nothing new.
         let fiveDayKeys = Set(store.market.needs(for: .tradeChart).compactMap { need -> MarketBarSeriesKey? in

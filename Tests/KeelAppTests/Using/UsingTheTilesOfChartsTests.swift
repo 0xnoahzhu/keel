@@ -25,9 +25,10 @@ struct UsingTheTilesOfChartsTests {
             let tile = try await candles(user)
             try await user.rightClick(tile.part(0.4, 0.5))
             try await user.expectsMenuAtPointer("the menu of the chart")
-            for title in ["Add Alert…", "Show Option Chain", "Zoom In", "Extended Hours", "Unpin Bar"] {
+            for title in ["Add Alert…", "Show Option Chain", "Zoom In", "Unpin Bar"] {
                 #expect(user.sees(.row(title)), "\(title)")
             }
+            #expect(!user.sees(.row("Extended Hours")))
             #expect(!user.sees(.row("Quick Look")))
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(KeelMenuView.self)))

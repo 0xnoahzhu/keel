@@ -526,51 +526,6 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
     }
 }
 
-/// `Extended Hours`: a quiet tint of the accent colour while it is on, grey in a window that is not active (`A91`).
-@MainActor
-public final class CompactToolbarToggleButton: ChartBarControl {
-    public var isOn: Bool = true {
-        didSet {
-            setAccessibilityValue(isOn ? 1 : 0)
-            if oldValue != isOn { syncGlassBody() }
-        }
-    }
-
-    public var onToggle: (() -> Void)? {
-        get { action }
-        set { action = newValue }
-    }
-
-    override fileprivate var ownGlassTint: NSColor? {
-        guard isOn else { return nil }
-        return theme.isWindowInactive ? theme.glassSelectedPill : theme.glassSwitchedOn
-    }
-    override fileprivate var stripActiveFill: NSColor? {
-        guard isOn else { return nil }
-        return theme.isWindowInactive ? theme.glassSelectedPill : theme.glassSwitchedOn
-    }
-
-    public convenience init(title: String, theme: KeelTheme = .default) {
-        self.init(title: title, role: .button, theme: theme)
-        setAccessibilityValue(1)
-    }
-
-    public static func measuredWidth(for title: String) -> CGFloat {
-        width(of: title) + 20
-    }
-
-    override public var intrinsicContentSize: NSSize {
-        NSSize(width: Self.measuredWidth(for: title), height: ChartButtonLook.height)
-    }
-
-    override fileprivate func drawFace(in rect: CGRect) {
-        KeelTypography.drawSingleLine(
-            title, in: rect.insetBy(dx: 4, dy: 0), font: Self.font,
-            color: ink(isOn && !theme.isWindowInactive ? theme.accentInk : theme.glassInk), alignment: .center
-        )
-    }
-}
-
 /// Group 1 (full): the strip of chart ranges (`5D 1M 3M YTD 1Y 5Y Max`) inside its own capsule glass body (`A157`, `CHART-BAR.md` §1).
 /// No lens is drawn when no range is active; choosing a range lights it and clicking the active range restores the whole stretch.
 @MainActor

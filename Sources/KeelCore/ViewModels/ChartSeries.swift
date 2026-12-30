@@ -213,22 +213,14 @@ extension KeelStore {
         return !market.isProvenRegularHoursOnly(contract)
     }
 
-    /// Whether `contract` displays extended-hours shading and sessions (the user's preference stays unchanged for stocks).
+    /// Whether `contract` displays extended-hours shading and sessions (`A243`: always on except proven regular-hours-only indices).
     public func effectiveChartExtendedHours(for contract: Contract?) -> Bool {
-        tradeChartState.showExtendedHours && isChartExtendedHoursAvailable(for: contract)
+        isChartExtendedHoursAvailable(for: contract)
     }
 
     /// Whether `symbol` displays extended-hours shading and sessions.
     public func effectiveChartExtendedHours(forSymbol symbol: String) -> Bool {
         effectiveChartExtendedHours(for: chartContract(forSymbol: symbol))
-    }
-
-    /// Tooltip for the Extended Hours button or menu item on `contract`.
-    public func chartExtendedHoursTooltip(for contract: Contract?) -> String {
-        if let contract, !isChartExtendedHoursAvailable(for: contract) {
-            return localizer.format("trade.extendedHours.indexRegularOnly", contract.symbol)
-        }
-        return localizer.string(tradeChartState.showExtendedHours ? "trade.hideExtendedTip" : "trade.showExtendedTip")
     }
 
     /// Why IB has no bars of this length for `contract`; `nil` when it has them.

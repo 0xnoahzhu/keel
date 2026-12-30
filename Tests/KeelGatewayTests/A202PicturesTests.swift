@@ -94,7 +94,6 @@ struct A202PicturesTests {
             try await requireComes("connected to MockGateway") { store.connectionState.isConnected }
             try await store.setLanguage(.english)
             try await store.setTheme(.dark)
-            store.setTradeChartExtendedHours(true)
 
             @MainActor func render(_ fileName: String, theme: AppearanceThemeChoice) async throws {
                 try await store.setTheme(theme)
@@ -133,38 +132,26 @@ struct A202PicturesTests {
             }
 
             if mode == "after" {
-                // 1. SPX with disabled Extended Hours button and its tooltip, both EN and zh-Hans (dark & light).
+                // 1. SPX proven regular-hours-only omits empty non-regular bands, both EN and zh-Hans (dark & light) (`A202`, `A243`).
                 await store.selectSymbol("SPX", page: .trade, tradeSubView: .chart)
                 store.selectTradeChartInterval("1h")
-                try await requireComes("SPX proven regular-only with disabled Extended Hours button") {
+                try await requireComes("SPX proven regular-only without empty bands") {
                     controller.syncFromStore()
                     controller.workspaceRootView.layoutSubtreeIfNeeded()
-                    let btn = controller.tradePageViewController.chartToolbarView.extendedHoursButton
+                    let model = controller.tradePageViewController.chartCanvasView.model
                     return controller.tradePageViewController.currentChartViewModel?.symbol == "SPX"
-                        && !btn.isEnabled && !btn.isOn
+                        && !store.effectiveChartExtendedHours(forSymbol: "SPX")
+                        && !model.showsSessionBands
                 }
                 for language in [AppLanguageChoice.english, .simplifiedChinese] {
                     let langTag = language == .english ? "en" : "zh"
                     try await store.setLanguage(language)
                     controller.syncFromStore()
                     controller.workspaceRootView.layoutSubtreeIfNeeded()
-                    let btn = controller.tradePageViewController.chartToolbarView.extendedHoursButton
-                    let tipText = try #require(btn.toolTip)
-                    let rectInRoot = btn.convert(btn.bounds, to: controller.workspaceRootView)
-                    store.presentTooltip(TooltipOverlay(
-                        text: tipText,
-                        anchor: OverlayAnchorRect(
-                            x: Double(rectInRoot.minX),
-                            y: Double(rectInRoot.minY),
-                            width: Double(rectInRoot.width),
-                            height: Double(rectInRoot.height)
-                        )
-                    ))
                     for theme in [AppearanceThemeChoice.dark, .light] {
                         let suffix = theme == .dark ? "dark" : "light"
                         try await render("a202-spx-disabled-\(langTag)-\(suffix).png", theme: theme)
                     }
-                    store.presentTooltip(nil)
                 }
 
                 // 2. Chart with the short note that no older candles came, both EN and zh-Hans (dark & light).

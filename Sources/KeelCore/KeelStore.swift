@@ -6425,7 +6425,8 @@ public final class KeelStore {
         var portfolioDisplayMode: WorkspaceDisplayMode
         var tradeDisplayMode: WorkspaceDisplayMode
         var pinnedIntervals: [String]
-        var showExtendedHours: Bool
+        // A243: switch removed; ignored on read, written as `true` so older Keel (0.0.4) decodes the file cleanly.
+        var showExtendedHours: Bool? = true
         var enabledMovingAverages: [Int]
         var showVolume: Bool
         var chartMode: ChartMode
@@ -6465,7 +6466,7 @@ public final class KeelStore {
             return [
                 .sidebarWidth: .number(Double(sidebarWidth)), .portfolioView: .text(portfolioDisplayMode.rawValue),
                 .tradeView: .text(tradeDisplayMode.rawValue), .pinnedIntervals: .texts(ChartIntervalCatalog.normalizedPinnedIds(pinnedIntervals)),
-                .showsExtendedHours: .flag(showExtendedHours), .movingAverages: .numbers(enabledMovingAverages.map(Double.init)),
+                .movingAverages: .numbers(enabledMovingAverages.map(Double.init)),
                 .showsVolume: .flag(showVolume), .chartMode: .text(chartMode.rawValue),
                 .chartsInterval: .text(normCharts.intervalId),
                 .chartsRange: .text(normCharts.rangeId?.rawValue ?? ""),
@@ -6499,7 +6500,6 @@ public final class KeelStore {
             if let intervals = values[.pinnedIntervals]?.texts {
                 pinnedIntervals = ChartIntervalCatalog.normalizedPinnedIds(intervals)
             }
-            flag(.showsExtendedHours, \.showExtendedHours)
             if case .list(let averages)? = values[.movingAverages] {
                 enabledMovingAverages = averages.compactMap(\.wholeNumber).filter { (1...1_000).contains($0) }
             }
@@ -6616,7 +6616,7 @@ public final class KeelStore {
             portfolioDisplayMode: navigation.portfolioDisplayMode,
             tradeDisplayMode: navigation.tradeDisplayMode,
             pinnedIntervals: ChartIntervalCatalog.normalizedPinnedIds(tradeChartState.pinnedIntervals),
-            showExtendedHours: tradeChartState.showExtendedHours,
+            showExtendedHours: true,
             enabledMovingAverages: tradeChartState.enabledMovingAverages,
             showVolume: tradeChartState.showVolume,
             chartMode: tradeChartState.chartMode,
@@ -6658,7 +6658,6 @@ public final class KeelStore {
         navigation.portfolioDisplayMode = loaded.portfolioDisplayMode
         navigation.tradeDisplayMode = loaded.tradeDisplayMode
         tradeChartState.pinnedIntervals = ChartIntervalCatalog.normalizedPinnedIds(loaded.pinnedIntervals)
-        tradeChartState.showExtendedHours = loaded.showExtendedHours
         tradeChartState.enabledMovingAverages = loaded.enabledMovingAverages.sorted()
         tradeChartState.showVolume = loaded.showVolume
         tradeChartState.chartMode = loaded.chartMode
@@ -6753,7 +6752,7 @@ public final class KeelStore {
         portfolioDisplayMode: .list,
         tradeDisplayMode: .list,
         pinnedIntervals: TradeChartWorkspaceState().pinnedIntervals,
-        showExtendedHours: TradeChartWorkspaceState().showExtendedHours,
+        showExtendedHours: true,
         enabledMovingAverages: TradeChartWorkspaceState().enabledMovingAverages,
         showVolume: TradeChartWorkspaceState().showVolume,
         chartMode: TradeChartWorkspaceState().chartMode,

@@ -198,7 +198,7 @@ extension KeelStore {
                 plan.add(symbol: shown, to: .marketStrip)
                 guard let contract = knownContract(forSymbol: shown) else { continue }
                 if settings.showMarketStripMiniChart, !replayEngine.isReplaying {
-                    plan.add(.smallChart(contract), to: .marketStrip)
+                    plan.add(.smallChart(contract, extendedHours: true), to: .marketStrip)
                 }
             }
         }
@@ -261,7 +261,7 @@ extension KeelStore {
         }
         for symbol in charted where !replayEngine.isReplaying {
             if let contract = knownContract(forSymbol: symbol) {
-                plan.add(.smallChart(contract, extendedHours: tradeChartState.showExtendedHours), to: .portfolioGallery)
+                plan.add(.smallChart(contract, extendedHours: true), to: .portfolioGallery)
             }
         }
     }
@@ -278,7 +278,7 @@ extension KeelStore {
                 contract: contract,
                 quote: contract.flatMap(quote(for:)),
                 chart: settings.showMarketStripMiniChart
-                    ? contract.map { smallChart(for: $0, count: MarketStripViewModel.miniChartSampleCount) } ?? []
+                    ? contract.map { smallChart(for: $0, count: MarketStripViewModel.miniChartSampleCount, extendedHours: true) } ?? []
                     : [],
                 refusal: refusal(ofSymbol: symbol) ?? why.map { localizer.sentence($0, now: clock.now) },
                 why: why

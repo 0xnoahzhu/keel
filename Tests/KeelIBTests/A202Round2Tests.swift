@@ -739,7 +739,6 @@ struct A202Round2Tests {
             }
         }
         #expect(store.watchlists.allSatisfy { $0.symbols.isEmpty }, "Watchlist must be empty")
-        store.setTradeChartExtendedHours(true)
         store.setTradeChartVisible(ChartBox(width: 900, height: 500))
         store.setReplayBarVisible(true, showsTrack: true)
 
@@ -888,7 +887,6 @@ struct A202Round2Tests {
                 await emptyStore.removeSymbol(symbol, fromWatchlist: list.id)
             }
         }
-        emptyStore.setTradeChartExtendedHours(true)
         emptyStore.setTradeChartVisible(ChartBox(width: 900, height: 500))
         emptyStore.setReplayBarVisible(true, showsTrack: true)
 

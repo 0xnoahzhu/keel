@@ -630,7 +630,6 @@ public final class TradePageViewController: NSViewController {
         chartCanvasView.onEmptyStateAction = { [weak self] in
             guard let self, let action = self.currentChartViewModel?.emptyState?.action else { return }
             switch action {
-            case .showExtendedHours: self.store.setTradeChartExtendedHours(true)
             case .showDailyBars: self.store.selectTradeChartInterval("D")
             case .showHourBars: self.store.selectTradeChartInterval("1h")
             case .none: break
@@ -701,17 +700,6 @@ public final class TradePageViewController: NSViewController {
         items.append(TradeMenuSpecCodec.separator(2))
         items.append(ContextMenuItemSpec(id: "ch-zoomIn", title: loc.string("trade.zoomIn"), isEnabled: store.canZoomTradeChart(by: 1)))
         items.append(ContextMenuItemSpec(id: "ch-zoomOut", title: loc.string("trade.zoomOut"), isEnabled: store.canZoomTradeChart(by: -1)))
-        let extContract = store.chartContract(forSymbol: sym)
-        let extAvailable = store.isChartExtendedHoursAvailable(for: extContract)
-        items.append(
-            TradeMenuSpecCodec.checkable(
-                actionId: "ch-ext",
-                title: loc.string("trade.extendedHours"),
-                isChecked: store.effectiveChartExtendedHours(for: extContract),
-                isEnabled: extAvailable,
-                disabledReason: extAvailable ? nil : store.chartExtendedHoursTooltip(for: extContract)
-            )
-        )
         items.append(
             ContextMenuItemSpec(
                 id: "ch-unpin",
@@ -801,8 +789,9 @@ public final class TradePageViewController: NSViewController {
         let spec = ChartIntervalCatalog.spec(for: vm.toolbar.activeIntervalId)
         let schedule = store.chartSchedule(forSymbol: vm.symbol)
         let quote = store.chartQuote(forSymbol: vm.symbol)
+        let showsExtended = store.effectiveChartExtendedHours(forSymbol: vm.symbol)
 
-        let sessionLabels: [SessionKind: String] = vm.toolbar.isExtendedHoursEnabled
+        let sessionLabels: [SessionKind: String] = showsExtended
             ? [
                 .weekend: loc.string("trade.session.weekend"),
                 .early: loc.string("trade.session.early"),
@@ -930,7 +919,7 @@ public final class TradePageViewController: NSViewController {
             priceStep: store.chartPriceStep(forSymbol: vm.symbol, at: quote?.last ?? vm.levelWithoutQuote),
             seriesMode: store.tradeChartState.chartMode == .line ? .line : .candles,
             candleFillStyle: vm.toolbar.isHollowRisingCandles ? .hollow : .filled,
-            showsSessionBands: vm.toolbar.isExtendedHoursEnabled,
+            showsSessionBands: showsExtended,
             sessionLabels: sessionLabels,
             schedule: schedule,
             dayLabelStyle: .shortDate,
@@ -959,7 +948,7 @@ public final class TradePageViewController: NSViewController {
         model.lacksPrice = vm.lacksPrice
         model.lastPriceHasNoDirection = SemanticValueTone.forChange(quote?.change, ofSymbol: vm.symbol) == .neutral
         model.barsBefore = vm.barsBefore
-        model.extendedHours = vm.toolbar.isExtendedHoursEnabled
+        model.extendedHours = showsExtended
         model.part = vm.part
         model.automaticCount = store.automaticTradeChartCount(in: lastProjectedBox)
         model.today = store.chartToday(schedule)

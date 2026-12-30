@@ -94,7 +94,7 @@ struct UsingDrawingsOnTheChartTests {
         }
     }
 
-    @Test("A ruler from before the open goes with Extended Hours and comes back; a replay before its end does not show it")
+    @Test("A ruler from before the open stays on the chart; a replay before its end does not show it, and later returns it")
     func rulerOfTheMorning() async throws {
         try await AppUser.opensKeel { user in
             try await opensTrade(user)
@@ -107,15 +107,6 @@ struct UsingDrawingsOnTheChartTests {
             await user.settle()
             let first = try #require(drawn(user))
             #expect(first.map { $0.prefix(3) } == ["480", "660"])
-
-            user.store.setTradeChartExtendedHours(false)
-            await user.store.market.settled()
-            await user.settle()
-            #expect(!chart(user).model.bars.isEmpty && chart(user).model.toolOverlay == nil)
-            user.store.setTradeChartExtendedHours(true)
-            await user.store.market.settled()
-            await user.settle()
-            #expect(drawn(user) == first)
 
             #expect(user.store.enterReplay(dayOffset: 0, relativeMinuteET: 10 * 60))
             await user.store.market.settled()

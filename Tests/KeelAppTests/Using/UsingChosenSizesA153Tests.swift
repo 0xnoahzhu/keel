@@ -281,13 +281,7 @@ struct UsingChosenSizesA153Tests {
             #expect(!toolbar.pinnedStripView.lens.isHidden && !toolbar.pinnedStripView.lens.isPlain)
             #expect(toolbar.pinnedStripView.bar.tint != toolbar.theme.tint, "Active More segment (4h) must use grey lens, not blue tint")
 
-            // 4. Extended Hours toggle keeps its faint blue switched-on tint.
-            #expect(toolbar.extendedHoursButton.isOn)
-            let standaloneExt = CompactToolbarToggleButton(title: "Extended Hours", theme: toolbar.theme)
-            standaloneExt.isOn = true
-            #expect(glassBodies(in: standaloneExt).first?.tint != nil)
-
-            // 5. Options expiry strip (one capsule + grey lens) & Strategy chosen template (grey lens).
+            // 4. Options expiry strip (one capsule + grey lens) & Strategy chosen template (grey lens).
             try await user.click(.named("Options", in: TradeQuoteHeaderView.self))
             #expect(await user.nowSees(.kind(StrategyBuilderView.self)))
             let oc = user.controller.tradePageViewController.optionChainViewController
@@ -337,7 +331,7 @@ struct UsingChosenSizesA153Tests {
                 )
                 expiryStrip.frame = CGRect(x: 4, y: 14, width: 772, height: OptionExpiryStripView.stripHeight)
 
-                // Row 2: Pinned intervals (5m selected on grey lens) + active `4h ▾` pull-down (inner grey lens) + Extended Hours (faint blue).
+                // Row 2: Pinned intervals (5m selected on grey lens) + active `4h ▾` pull-down (inner grey lens).
                 let pinned = CompactPinnedIntervalsView(theme: theme)
                 pinned.chips = [
                     ChartPinnedChipDisplayItem(id: "1m", shortLabel: "1m", tooltip: "1m", isSelected: false, isAvailable: true),
@@ -354,10 +348,6 @@ struct UsingChosenSizesA153Tests {
                 activeMore.isTintedActive = true
                 activeMore.frame = CGRect(origin: CGPoint(x: pinned.frame.maxX + 10, y: 74), size: activeMore.intrinsicContentSize)
 
-                let extToggle = CompactToolbarToggleButton(title: "Extended Hours", theme: theme)
-                extToggle.isOn = true
-                extToggle.frame = CGRect(origin: CGPoint(x: activeMore.frame.maxX + 10, y: 74), size: extToggle.intrinsicContentSize)
-
                 // Row 3: Tab bar grey lens reference beside strategy templates.
                 let strategyBar = KeelTabBar(
                     tabs: [
@@ -372,7 +362,7 @@ struct UsingChosenSizesA153Tests {
                 )
                 strategyBar.frame = CGRect(origin: CGPoint(x: 16, y: 122), size: strategyBar.intrinsicContentSize)
 
-                for sub in [expiryStrip, pinned, activeMore, extToggle, strategyBar] as [NSView] {
+                for sub in [expiryStrip, pinned, activeMore, strategyBar] as [NSView] {
                     bg.addSubview(sub)
                 }
                 bg.layoutSubtreeIfNeeded()

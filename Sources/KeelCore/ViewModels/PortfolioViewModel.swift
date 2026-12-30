@@ -4096,13 +4096,13 @@ extension KeelStore {
     }
 
     /// The trade date so far, a point for every point of the tile's width; empty until the bars are there, and the tile keeps the place
-    /// of its chart. The hours are those of the charts on Trade.
+    /// of its chart. Shows all hours (`A243`).
     private func galleryChart(forSymbol symbol: String) -> [Double] {
-        knownContract(forSymbol: symbol).map { smallChart(for: $0, count: 202, extendedHours: tradeChartState.showExtendedHours) } ?? []
+        knownContract(forSymbol: symbol).map { smallChart(for: $0, count: 202, extendedHours: true) } ?? []
     }
 
     private func galleryChartMessage(forSymbol symbol: String) -> String? {
-        smallChartMessage(for: knownContract(forSymbol: symbol), extendedHours: tradeChartState.showExtendedHours)
+        smallChartMessage(for: knownContract(forSymbol: symbol), extendedHours: true)
     }
 
     /// Where a trade date begins and ends and what its regular session is, in words, and where in it a moment lies.

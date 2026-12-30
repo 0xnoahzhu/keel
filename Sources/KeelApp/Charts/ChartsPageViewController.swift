@@ -491,8 +491,6 @@ public final class ChartsPageViewController: NSViewController {
         let gate = store.currentTradeGate(forSymbol: tile.symbol)
         let canCarryAlert = !isIndex || store.settings.alertConfiguration.allowIndexAlerts
         let tileView = grid.tileView(of: tile.symbol)
-        let extContract = store.chartContract(forSymbol: tile.symbol)
-        let extAvailable = store.isChartExtendedHoursAvailable(for: extContract)
         var rows: [KeelMenuView.Row] = []
         if !isIndex {
             for (id, title) in [("buy", "trade.buySymbolEllipsis"), ("sell", "trade.sellSymbolEllipsis")] {
@@ -525,13 +523,6 @@ public final class ChartsPageViewController: NSViewController {
             .separator,
             .item(.init(id: "zoomIn", title: loc.string("trade.zoomIn"), isEnabled: tileView?.canZoom(isIn: true) == true)),
             .item(.init(id: "zoomOut", title: loc.string("trade.zoomOut"), isEnabled: tileView?.canZoom(isIn: false) == true)),
-            .item(.init(
-                id: "extendedHours",
-                title: loc.string("trade.extendedHours"),
-                isChecked: store.effectiveChartExtendedHours(for: extContract),
-                isEnabled: extAvailable,
-                disabledReason: extAvailable ? nil : store.chartExtendedHoursTooltip(for: extContract)
-            )),
             .item(.init(id: "unpinBar", title: loc.string("trade.unpinBar"), isEnabled: tileView?.pinnedBar != nil))
         ]
         return rows
@@ -548,7 +539,6 @@ public final class ChartsPageViewController: NSViewController {
         case "chain": perform { await $0.selectSymbol(symbol, page: .trade, tradeSubView: .optionChain) }
         case "zoomIn": grid.tileView(of: symbol)?.zoom(isIn: true)
         case "zoomOut": grid.tileView(of: symbol)?.zoom(isIn: false)
-        case "extendedHours": store.setTradeChartExtendedHours(!store.tradeChartState.showExtendedHours)
         case "unpinBar": grid.tileView(of: symbol)?.unpinBar()
         default: break
         }

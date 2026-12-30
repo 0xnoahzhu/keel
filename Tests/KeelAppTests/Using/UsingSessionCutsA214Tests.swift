@@ -23,7 +23,6 @@ struct UsingSessionCutsA214Tests {
         case .trade, .replay:
             await store.selectSymbol("NVDA", page: .trade, tradeSubView: .chart)
             store.selectTradeChartInterval("1h")
-            store.setTradeChartExtendedHours(true)
             if place == .replay {
                 #expect(store.enterReplay(dayOffset: -1, relativeMinuteET: 1_090))
                 #expect(await user.waits { store.replayEngine.isReplaying })

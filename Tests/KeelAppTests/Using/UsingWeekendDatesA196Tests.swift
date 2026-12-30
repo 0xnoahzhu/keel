@@ -62,7 +62,6 @@ struct UsingWeekendDatesA196Tests {
             user.marketMoves = false
             await user.press("2", .command)
             user.store.selectTradeChartInterval("4h")
-            user.store.setTradeChartExtendedHours(true)
             let trade = user.controller.tradePageViewController
             #expect(await user.waits { trade.chartCanvasView.model.interval == .hour4 && !trade.chartCanvasView.model.bars.isEmpty })
             await user.store.market.settled()
@@ -100,7 +99,6 @@ struct UsingWeekendDatesA196Tests {
             try await user.click(.named("Semis", in: ChartsSetTabsView.self))
             let chartsPage = user.controller.chartsPageViewController
             #expect(await user.waits { chartsPage.gridView.tileViews.first?.canvas != nil && chartsPage.gridView.tileViews.first?.content.tile.bars.isEmpty == false })
-            user.store.setTradeChartExtendedHours(true)
             user.store.setChartsToolbarInterval(.hour1)
             await user.settle()
             await user.store.market.settled()

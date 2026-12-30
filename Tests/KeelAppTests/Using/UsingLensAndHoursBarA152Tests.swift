@@ -868,23 +868,17 @@ struct UsingLensAndHoursBarA152Tests {
             moreBtn.isTintedActive = true
             let indBtn = CompactToolbarPullDownButton(title: "Indicators", theme: theme)
             indBtn.usesOwnGlass = false
-            let extBtn = CompactToolbarToggleButton(title: "Extended", theme: theme)
-            extBtn.usesOwnGlass = false
-            extBtn.isOn = true
             let stripX = pins.frame.maxX + 10
             let moreW = moreBtn.intrinsicContentSize.width
             let indW = indBtn.intrinsicContentSize.width
-            let extW = extBtn.intrinsicContentSize.width
-            let stripFrame = CGRect(x: stripX, y: 74, width: moreW + 8 + indW + 6 + extW, height: ChartButtonLook.height)
+            let stripFrame = CGRect(x: stripX, y: 74, width: moreW + 8 + indW, height: ChartButtonLook.height)
             let stripBody = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
             stripBody.frame = stripFrame
             bg.addSubview(stripBody)
             moreBtn.frame = CGRect(x: stripX, y: 74, width: moreW, height: ChartButtonLook.height)
             indBtn.frame = CGRect(x: moreBtn.frame.maxX + 8, y: 74, width: indW, height: ChartButtonLook.height)
-            extBtn.frame = CGRect(x: indBtn.frame.maxX + 6, y: 74, width: extW, height: ChartButtonLook.height)
             bg.addSubview(moreBtn)
             bg.addSubview(indBtn)
-            bg.addSubview(extBtn)
 
             // Row 3: Charts 5-interval segment (24 pt) + Order Buy|Sell & Size in & TIF (20 pt small)
             let chartsSeg = KeelSegmentedControl(

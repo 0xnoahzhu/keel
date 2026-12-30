@@ -1920,8 +1920,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 }
             } else if actionId == "ch-vol" {
                 store.setTradeChartShowVolume(!store.tradeChartState.showVolume)
-            } else if actionId == "ch-ext" {
-                store.setTradeChartExtendedHours(!store.tradeChartState.showExtendedHours)
             } else if actionId == "ch-vap" {
                 _ = await store.dispatchCommand(.vap)
             } else if actionId.hasPrefix("ch-meas:") {
@@ -1943,8 +1941,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 store.zoomTradeChart(by: 1)
             } else if actionId == "ch-zoomOut" {
                 store.zoomTradeChart(by: -1)
-            } else if actionId == "ch-ext" {
-                store.setTradeChartExtendedHours(!store.tradeChartState.showExtendedHours)
             } else if actionId == "ch-unpin" {
                 store.unpinTradeChartBar()
             }

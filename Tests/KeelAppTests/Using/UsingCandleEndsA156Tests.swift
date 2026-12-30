@@ -23,11 +23,6 @@ struct UsingCandleEndsA156Tests {
         return candles(evening + stride(from: 0, through: through, by: 30).map { day.easternDate(minuteOfDay: $0) })
     }
 
-    /// The same of regular hours alone.
-    private static func regularHalfHours(for day: TradeDate, through: Int = 930) -> [Bar] {
-        candles(stride(from: 570, through: through, by: 30).map { day.easternDate(minuteOfDay: $0) })
-    }
-
     private static func candles(_ starts: [Date]) -> [Bar] {
         starts.enumerated().map { idx, ts in
             let base = 180.0 + Double(idx % 7) * 0.6
@@ -116,7 +111,6 @@ struct UsingCandleEndsA156Tests {
             user.marketMoves = false
             await user.press("2", .command)
             user.store.selectTradeChartInterval("1h")
-            user.store.setTradeChartExtendedHours(true)
             let chart = user.controller.tradePageViewController.chartCanvasView
             #expect(await user.waits { chart.model.interval == .hour1 && !chart.model.bars.isEmpty })
             await user.store.market.settled()
@@ -152,19 +146,6 @@ struct UsingCandleEndsA156Tests {
             if language == .english {
                 await Self.savePicture(user.controller.workspaceRootView, name: "trade-1h-930", store: user.store, window: user.window)
             }
-
-            // Regular hours only: the same candle.
-            user.store.setTradeChartExtendedHours(false)
-            #expect(await user.waits { !user.store.tradeChartState.showExtendedHours })
-            await user.store.market.settled()
-            let regBars = Self.regularHalfHours(for: Self.thu) + Self.regularHalfHours(for: Self.fri, through: 810)
-            Self.seedBars(regBars, for: user.store.navigation.activeSymbol, interval: .minute30, extendedHours: false, in: user.store)
-            await user.settle()
-            user.window.contentView?.layoutSubtreeIfNeeded()
-            let idx930 = try #require(chart.model.bars.lastIndex { EasternWallTime(date: $0.timestamp) == EasternWallTime(calendarDate: Self.fri, minuteOfDay: 9 * 60 + 30) })
-            try await Self.hoverBar(idx930, on: chart, in: user)
-            let pill930 = try #require(chart.currentOverlayPlan.timeAxisPills.first?.primaryText)
-            #expect(pill930.contains("9:30\u{2013}10:30 AM"), "Regular 9:30 pill was '\(pill930)'")
         }
     }
 
@@ -178,7 +159,6 @@ struct UsingCandleEndsA156Tests {
             user.store.selectChartsGridSet(id: "semis")
             user.store.setChartsIntervalSync(false)
             user.store.setChartsCrosshairSync(true)
-            user.store.setTradeChartExtendedHours(true)
             await user.settle()
 
             let tiles = user.controller.chartsPageViewController.gridView.tileViews
@@ -218,7 +198,6 @@ struct UsingCandleEndsA156Tests {
         try await AppUser.opensKeel { user in
             user.marketMoves = false
             await user.press("2", .command)
-            user.store.setTradeChartExtendedHours(true)
             let bars1h = Self.halfHours(for: Self.thu) + Self.halfHours(for: Self.fri, through: 810)
             let chart = user.controller.tradePageViewController.chartCanvasView
 
@@ -308,7 +287,6 @@ struct UsingCandleEndsA156Tests {
             user.marketMoves = false
             await user.press("2", .command)
             user.store.selectTradeChartInterval("1h")
-            user.store.setTradeChartExtendedHours(true)
             let sym = user.store.navigation.activeSymbol
             let chart = user.controller.tradePageViewController.chartCanvasView
             #expect(await user.waits { chart.model.interval == .hour1 && !chart.model.bars.isEmpty })

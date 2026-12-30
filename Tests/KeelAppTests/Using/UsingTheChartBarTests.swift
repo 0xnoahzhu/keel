@@ -28,31 +28,33 @@ struct UsingTheChartBarTests {
     func actsWhenLetGo() async throws {
         try await AppUser.opensKeel { user in
             try await opensTrade(user)
-            let isOn = user.store.tradeChartState.showExtendedHours
-            try await user.holdMouse(on: "Extended Hours")
-            #expect(user.store.tradeChartState.showExtendedHours == isOn)
-            await user.letGo()
-            #expect(user.store.tradeChartState.showExtendedHours != isOn)
-
-            try await user.holdMouse(on: "Extended Hours")
-            await user.dragPointer(by: CGVector(dx: 0, dy: 90))
-            await user.letGo()
-            #expect(user.store.tradeChartState.showExtendedHours != isOn)
-
+            #expect(user.store.tradeChartState.instance().intervalId == "5m")
             try await user.holdMouse(on: .named("15 minutes"))
             #expect(user.store.tradeChartState.instance().intervalId == "5m")
             await user.letGo()
             #expect(user.store.tradeChartState.instance().intervalId == "15m")
+
+            try await user.holdMouse(on: .named("5 minutes"))
+            await user.dragPointer(by: CGVector(dx: 0, dy: 90))
+            await user.letGo()
+            #expect(user.store.tradeChartState.instance().intervalId == "15m")
+
+            try await user.holdMouse(on: .named("5 minutes"))
+            #expect(user.store.tradeChartState.instance().intervalId == "15m")
+            await user.letGo()
+            #expect(user.store.tradeChartState.instance().intervalId == "5m")
         }
     }
 
-    @Test("Tab goes through the four bar groups: Space presses what has the ring, the arrows choose inside each group; a click takes no focus")
+    @Test("Tab goes through the three bar groups: Space presses what has the ring, the arrows choose inside each group; a click takes no focus")
     func keyboard() async throws {
         try await AppUser.opensKeel { user in
             try await opensTrade(user)
             let bar = self.bar(user)
-            try await user.click("Extended Hours")
-            #expect(user.window.firstResponder !== bar.extendedHoursButton)
+            try await user.click(.named("15 minutes"))
+            #expect(user.window.firstResponder !== bar.pinnedStripView)
+            user.store.selectTradeChartInterval("5m")
+            await user.settle()
 
             let rangeFirst: NSView = bar.rangePullButton.isHidden ? bar.rangeStripView : bar.rangePullButton
             #expect(user.window.makeFirstResponder(bar.pinnedStripView))
@@ -74,16 +76,17 @@ struct UsingTheChartBarTests {
 
             #expect(user.window.makeFirstResponder(rangeFirst))
             var seen: [NSView] = [rangeFirst]
-            for _ in 0..<3 {
+            for _ in 0..<2 {
                 await user.press(.tab)
                 if let view = user.window.firstResponder as? NSView { seen.append(view) }
             }
             #expect(seen == [
-                rangeFirst, bar.pinnedStripView, bar.toolsGroupView, bar.extendedHoursButton
+                rangeFirst, bar.pinnedStripView, bar.toolsGroupView
             ])
-            let isOn = user.store.tradeChartState.showExtendedHours
             await user.press(.space)
-            #expect(user.store.tradeChartState.showExtendedHours != isOn)
+            #expect(await user.nowSees(.kind(KeelMenuView.self)))
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
         }
     }
 

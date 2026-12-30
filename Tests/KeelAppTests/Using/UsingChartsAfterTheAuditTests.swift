@@ -145,27 +145,6 @@ struct UsingChartsAfterTheAuditTests {
         }
     }
 
-    @Test("Extended Hours looks different on and off, in light and in dark, and grey in a window that is not active")
-    func extendedHoursShowsItsState() throws {
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            var theme = KeelTheme.default
-            func pixels(_ isOn: Bool) throws -> Data {
-                let button = CompactToolbarToggleButton(title: "Extended Hours", theme: theme)
-                button.appearance = NSAppearance(named: appearance)
-                button.isOn = isOn
-                button.frame = CGRect(origin: .zero, size: button.intrinsicContentSize)
-                let bitmap = try #require(button.bitmapImageRepForCachingDisplay(in: button.bounds))
-                button.cacheDisplay(in: button.bounds, to: bitmap)
-                return try #require(bitmap.tiffRepresentation)
-            }
-            let active = try pixels(true)
-            #expect(try pixels(false) != active)
-            theme.isWindowInactive = true
-            #expect(try pixels(true) != active)
-            #expect(try pixels(true) != pixels(false))
-        }
-    }
-
     @Test("The time in the head of a small tile is whole or absent, at every width and in both languages",
           arguments: [SupportedLanguage.english, .simplifiedChinese])
     func timeInASmallHead(language: SupportedLanguage) async throws {

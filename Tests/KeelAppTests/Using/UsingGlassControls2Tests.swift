@@ -161,10 +161,10 @@ struct UsingGlassControls2Tests {
             // ChartToolbarView is lifted above ChartReadoutView so shadows are not clipped.
             #expect((toolbar.layer?.zPosition ?? 0) > (readout.layer?.zPosition ?? 0))
 
-            // Four isolated glass bodies (A157): Range, Interval+More, Tools, Extended Hours; no divider line, 16 pt gaps.
+            // Three isolated glass bodies (A157, A243): Range, Interval+More, Tools; no divider line, 16 pt gaps.
             let groups = toolbar.visibleGroupFrames
-            #expect(groups.count == 4)
-            for idx in 0..<3 {
+            #expect(groups.count == 3)
+            for idx in 0..<2 {
                 let gap = groups[idx + 1].minX - groups[idx].maxX
                 #expect(abs(gap - 16) <= 0.5, "Expected 16 pt gap between group \(idx) and \(idx + 1), got \(gap)")
             }
@@ -172,14 +172,7 @@ struct UsingGlassControls2Tests {
             #expect(groupRangeBody?.isPlain == false && groupRangeBody?.cornerRadius == nil)
             #expect(!toolbar.pinnedStripView.bar.isPlain && toolbar.pinnedStripView.bar.cornerRadius == nil)
             #expect(!toolbar.toolsGroupView.bar.isPlain && toolbar.toolsGroupView.bar.cornerRadius == nil)
-            #expect(toolbar.extendedHoursButton.usesOwnGlass)
-            #expect(glassBodies(in: toolbar.extendedHoursButton).first?.isPlain == false)
             #expect(toolbar.clearToolButton.glass == .regular)
-
-            // Clicking Extended Hours on the shared glass strip toggles it.
-            let wasExt = user.store.tradeChartState.showExtendedHours
-            try await user.click("Extended Hours")
-            #expect(user.store.tradeChartState.showExtendedHours != wasExt)
 
             // Pinned time frames strip has live glass bar + neutral grey glass lens (A152), supports drag & > 32 pt cancel.
             let pinned = toolbar.pinnedStripView

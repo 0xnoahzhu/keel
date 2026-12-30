@@ -65,7 +65,6 @@ struct SessionCandlesA215GatewayTests {
         controller.workspaceRootView.frame = CGRect(origin: .zero, size: size)
         try await comes("connected") { store.connectionState.isConnected }
         try await store.setLanguage(.english)
-        store.setTradeChartExtendedHours(true)
 
         var lines: [String] = []
         // `[1h]`, `[4h]`, each for a stock nobody looked at before, and then `4h` where `1h` was; the last two for the pictures.

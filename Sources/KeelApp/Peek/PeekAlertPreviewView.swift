@@ -514,6 +514,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
             .after: loc.string("session.after")
         ]
         let priceStep = store.priceStep(of: stockContract, at: max(0.01, lastPrice))
+        let showsExtended = store.effectiveChartExtendedHours(for: stockContract)
 
         var model = ChartCanvasModel(
             bars: bars,
@@ -522,7 +523,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
             priceStep: priceStep,
             seriesMode: .candles,
             candleFillStyle: store.settings.candleStyle == .hollowRising ? .hollow : .filled,
-            showsSessionBands: true,
+            showsSessionBands: showsExtended,
             sessionLabels: sessionLabels,
             schedule: schedule,
             previousClose: stockQuote?.previousClose,
@@ -546,7 +547,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
         model.lacksPrice = priceNow.isMissing
         model.lastPriceHasNoDirection = SemanticValueTone.forSignedNumber(stockQuote?.change, decimals: 4) == .neutral
         model.today = store.chartToday(schedule)
-        model.extendedHours = spec.barInterval.isIntraday
+        model.extendedHours = spec.barInterval.isIntraday && showsExtended
         chartCanvasView.model = model.withDates(inLocale: loc.language.localeIdentifier, clock: loc.clock)
 
         refreshReadout()

@@ -231,7 +231,6 @@ struct WeekendDatesA196CoreTests {
         #expect(store.enterReplay(at: sat11am))
         store.selectTradeChartRange(.fiveDays)
         store.selectTradeChartInterval("30m")
-        store.setTradeChartExtendedHours(true)
         store.setTradeChartVisible(ChartBox(x: 0, y: 0, width: 1_100, height: 380))
         _ = await store.tradeChartViewModel(box: ChartBox(x: 0, y: 0, width: 1_100, height: 380))
         await store.market.settled()
@@ -265,7 +264,6 @@ struct WeekendDatesA196CoreTests {
         }
         await store.navigate(to: .charts)
         store.selectChartsGridSet(id: "semis")
-        store.setTradeChartExtendedHours(true)
         store.setChartsToolbarInterval(.hour1)
         let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
         await store.loadFacts(for: nvda)

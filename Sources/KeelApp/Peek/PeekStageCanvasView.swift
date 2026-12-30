@@ -187,9 +187,8 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
         ctx.addPath(wellCGPath)
         ctx.clip()
 
-        // 2. Non-regular session bands (`qp-band`)
-        let bandColor = theme.text.withAlphaComponent(isDark ? 0.045 : 0.04)
-        ctx.setFillColor(bandColor.cgColor)
+        // 2. Non-regular session bands (`qp-band`; `A243`)
+        ctx.setFillColor(theme.sessionBand.cgColor)
         for band in stage.bands where band.width > 0 && band.height > 0 {
             ctx.fill(CGRect(x: ox + CGFloat(band.x), y: 0, width: CGFloat(band.width), height: CGFloat(band.height)))
         }

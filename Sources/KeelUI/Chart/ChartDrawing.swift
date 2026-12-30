@@ -915,15 +915,9 @@ internal enum ChartDrawing {
             bandBottomY = frame.plot.maxY
         }
 
-        // 2. Non-regular session bands (`Weekend`, `Early`, `Overnight`, `Pre-market`, `After-hours`)
+        // 2. Non-regular session bands (`Weekend`, `Early`, `Overnight`, `Pre-market`, `After-hours`; `A243`)
         if model.showsSessionBands, !layout.isCompactSparkTile, layout.style != .lock {
-            let bandColor: NSColor
-            if layout.style == .stage {
-                bandColor = theme.text.withAlphaComponent(0.045)
-            } else {
-                bandColor = theme.sunk
-            }
-            bandColor.setFill()
+            theme.sessionBand.setFill()
             for band in frame.bands {
                 let rect = ChartMath.safeRect(
                     x: band.x,

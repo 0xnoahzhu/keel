@@ -141,10 +141,10 @@ struct OtherMarketChartsAndReplayTests {
 
             store.selectTradeChartInterval("15m")
             #expect(series().map(\.interval) == [.minute15])
-            store.setTradeChartExtendedHours(false)
-            #expect(series().map(\.extendedHours) == [false])
+            #expect(series().map(\.extendedHours) == [true])
             store.selectTradeChartInterval("1D")
             #expect(series().map(\.interval) == [.day1])
+            #expect(series().map(\.extendedHours) == [false])
 
             store.setTradeChartVisible(nil)
             #expect(store.market.needs(for: .tradeChart).isEmpty)

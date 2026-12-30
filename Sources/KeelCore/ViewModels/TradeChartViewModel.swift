@@ -680,7 +680,6 @@ public struct ChartTagDragState: Sendable, Hashable, Codable {
 /// Mutable state slice for the `Trade` chart & gallery (`KeelStore.tradeChartState`).
 public struct TradeChartWorkspaceState: Sendable, Hashable, Codable {
     public var pinnedIntervals: [String]
-    public var showExtendedHours: Bool
     public var enabledMovingAverages: [Int]
     public var showVolume: Bool
     public var chartMode: ChartMode
@@ -692,7 +691,6 @@ public struct TradeChartWorkspaceState: Sendable, Hashable, Codable {
 
     public init(
         pinnedIntervals: [String] = ChartIntervalCatalog.defaultPinnedIds,
-        showExtendedHours: Bool = true,
         enabledMovingAverages: [Int] = [20, 50],
         showVolume: Bool = true,
         chartMode: ChartMode = .candles,
@@ -701,7 +699,6 @@ public struct TradeChartWorkspaceState: Sendable, Hashable, Codable {
         tagDrag: ChartTagDragState? = nil
     ) {
         self.pinnedIntervals = ChartIntervalCatalog.normalizedPinnedIds(pinnedIntervals)
-        self.showExtendedHours = showExtendedHours
         self.enabledMovingAverages = enabledMovingAverages.sorted()
         self.showVolume = showVolume
         self.chartMode = chartMode
@@ -859,10 +856,6 @@ public struct TradeChartToolbarViewModel: Sendable, Hashable, Codable {
     public let patternTools: [PatternKind]
     public let activeTool: ActiveChartTool?
     public let toolBannerText: String?
-    public let isExtendedHoursEnabled: Bool
-    public var isExtendedHoursAvailable: Bool = true
-    public let extendedHoursLabel: String
-    public let extendedHoursTooltip: String
     public let isHollowRisingCandles: Bool
     public let areDetailsVisible: Bool
     public let isReplaying: Bool
@@ -1038,10 +1031,9 @@ public struct TradeChartToolOverlayViewModel: Sendable, Hashable, Codable {
     public let place: ChartToolPlace
 }
 
-/// Empty-bars recovery prompt (e.g. pre-market when `Extended Hours` is turned off; `chart.js` `empty`).
+/// Empty-bars recovery prompt (e.g. an interval with no bars yet; `chart.js` `empty`).
 public struct TradeChartEmptyStateViewModel: Sendable, Hashable, Codable {
     public enum RecoveryAction: String, Sendable, Hashable, Codable {
-        case showExtendedHours
         case showDailyBars
         /// The interval has no bars for an option; hours have.
         case showHourBars
@@ -1433,7 +1425,7 @@ extension KeelStore {
         ChartViewedPart.Subject(
             symbol: symbol,
             intervalId: instance.intervalId,
-            showsExtendedHours: tradeChartState.showExtendedHours,
+            showsExtendedHours: true,
             replayedDay: replayEngine.isReplaying ? replayEngine.moment.tradeDate : nil
         )
     }
@@ -1441,14 +1433,6 @@ extension KeelStore {
     private func viewedPart(of instance: ChartInstanceState, symbol: String) -> ChartViewedPart? {
         guard let part = instance.viewedPart, part.subject == chartSubject(of: instance, symbol: symbol) else { return nil }
         return part
-    }
-
-    public func setTradeChartExtendedHours(_ enabled: Bool) {
-        let act = LoggedAct(log, "set-trade-chart-extended-hours", ["enabled": enabled]); defer { act.end() }
-        guard tradeChartState.showExtendedHours != enabled else { act.no("tradeChartState.showExtendedHours != enabled"); return }
-        tradeChartState.showExtendedHours = enabled
-        refreshTradeChartNeeds()
-        notifyT16StateChanged()
     }
 
     public func toggleTradeChartMovingAverage(_ period: Int) async {
@@ -1545,7 +1529,7 @@ extension KeelStore {
         }
 
         let inst = tradeChartState.instance(for: instanceId)
-        let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: computed.bars, schedule: computed.schedule)
+        let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: computed.bars, symbol: sym, schedule: computed.schedule)
         let currentIdx: Int
         if let hov = tradeChartState.hover, hov.instanceId == instanceId,
            let hovered = hoveredBarIndex(hov, in: computed, visibleRange: visibleRange) {
@@ -1984,12 +1968,6 @@ extension KeelStore {
         items.append(ContextMenuItemSpec(id: "zoomOut", title: localizer.string("trade.zoomOut"), isEnabled: canZoomTradeChart(by: -1)))
         items.append(
             ContextMenuItemSpec(
-                id: "extendedHours",
-                title: localizer.string("trade.extendedHours")
-            )
-        )
-        items.append(
-            ContextMenuItemSpec(
                 id: "unpinBar",
                 title: localizer.string("trade.unpinBar"),
                 isEnabled: chartInst.pinnedBar != nil
@@ -2244,7 +2222,7 @@ extension KeelStore {
         let bars = series.bars
 
         let mas: [Int] = settings.showMovingAverages ? tradeChartState.enabledMovingAverages : []
-        let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: bars, schedule: schedule) ?? -1
+        let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: bars, symbol: symbol, schedule: schedule) ?? -1
         let fromIndex: Int
         let toIndex: Int?
         let activeRange = inst.rangeId.map(ChartRangeCatalog.spec(for:))
@@ -2335,7 +2313,7 @@ extension KeelStore {
             contract: contract,
             spec: ChartIntervalCatalog.spec(for: instance.intervalId),
             range: instance.rangeId.map(ChartRangeCatalog.spec(for:)),
-            extendedHours: tradeChartState.showExtendedHours,
+            extendedHours: true,
             visibleCount: visibleCount,
             schedule: chartSchedule(for: contract)
         )
@@ -2375,16 +2353,24 @@ extension KeelStore {
         guard let contract = chartContract(forSymbol: symbol) else { return }
         var needs: Set<MarketNeed> = [.facts(symbol), .quote(contract), .pastSessions(contract)]
         if settings.showVolumeProfile { needs.insert(chartVolumeByPriceNeed(for: contract)) }
-        if chartNeedsRegularClose(chartSchedule(for: contract), at: clock.now) {
-            needs.insert(.bars(regularCloseKey(contract), count: 1))
-        }
+        var chartCoversRegularClose = false
         for (instanceId, box) in tradeChartState.visibleBoxesByInstanceId {
             let instance = tradeChartState.instance(for: instanceId)
             let spec = ChartIntervalCatalog.spec(for: instance.intervalId)
             let width = max(80.0, max(200.0, floor(box.width)) - TradeChartViewModel.axisWidthPoints)
             let count = Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: instance.zoomLevel)
             guard let request = tradeChartRequest(symbol: symbol, instance: instance, visibleCount: count) else { continue }
+            if request.interval.isIntraday,
+               request.interval.durationSecondsOrMinute >= 900,
+               request.wantedCount * request.interval.durationSecondsOrMinute >= 24 * 3_600 {
+                chartCoversRegularClose = true
+            }
             needs.formUnion(chartSeriesNeeds(request))
+        }
+        if contract.kind != .index,
+           !chartCoversRegularClose,
+           chartNeedsRegularClose(chartSchedule(for: contract), at: clock.now) {
+            needs.insert(.bars(regularCloseKey(contract), count: PeekBarSeries.dayCount))
         }
         market.setNeeds(needs, for: .tradeChart)
     }
@@ -2431,30 +2417,45 @@ extension KeelStore {
         return schedule.regularCloseMinute(on: day).map { day.easternDate(minuteOfDay: $0) <= moment } == true
     }
 
-    /// The regular bars of today, the last of which has the day's close.
+    /// Five-minute bars of all hours (`A243`): shares the chart's extended-hours series so IBKR is never asked for dual hours.
     private func regularCloseKey(_ contract: Contract) -> MarketBarSeriesKey {
-        MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: false, isLive: true)
+        MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: true, isLive: true)
     }
 
     /// The regular close of `day` for the line that compares it with the price after hours.
     private func regularClose(of contract: Contract, on day: TradeDate) -> Double? {
-        let key = replayEngine.isReplaying ? replayMinutesKey(contract) : regularCloseKey(contract)
         let schedule = chartSchedule(for: contract)
-        return market.bars(key).value?.last {
-            schedule.session(at: $0.timestamp) == .regular && schedule.tradeDate(at: $0.timestamp) == day
-        }?.close
+        func lastRegularClose(in bars: [Bar]?) -> Double? {
+            bars?.last {
+                schedule.session(at: $0.timestamp) == .regular && schedule.tradeDate(at: $0.timestamp) == day
+            }?.close
+        }
+        if replayEngine.isReplaying {
+            return lastRegularClose(in: market.bars(replayMinutesKey(contract)).value)
+        }
+        if let close = lastRegularClose(in: market.bars(regularCloseKey(contract)).value) {
+            return close
+        }
+        let inst = tradeChartState.instance()
+        if let request = tradeChartRequest(symbol: contract.symbol, instance: inst, visibleCount: 12),
+           request.interval.isIntraday,
+           request.interval.durationSecondsOrMinute >= 300 {
+            return lastRegularClose(in: market.bars(chartSeriesKey(request)).value)
+        }
+        return nil
     }
 
     private func resolvePinnedBarIndex(
         anchor: PinnedBarAnchor?,
         in bars: [Bar],
+        symbol: String,
         schedule: SessionSchedule
     ) -> Int? {
         guard let anchor, !bars.isEmpty else { return nil }
         return ChartGeometry.indexAtTime(
             bars: bars,
             wallTime: EasternWallTime(calendarDate: anchor.date, minuteOfDay: anchor.minuteOfDayET, second: anchor.secondET),
-            extendedHours: tradeChartState.showExtendedHours,
+            extendedHours: effectiveChartExtendedHours(forSymbol: symbol),
             schedule: schedule
         )
     }
@@ -2528,7 +2529,7 @@ extension KeelStore {
             }
         }
 
-        let pinnedIndex = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: computed.bars, schedule: computed.schedule)
+        let pinnedIndex = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: computed.bars, symbol: symbol, schedule: computed.schedule)
         let readoutIndex: Int
         let readoutSource: TradeChartReadoutViewModel.SourceKind
         let readoutTag: String?
@@ -2735,29 +2736,11 @@ extension KeelStore {
                 emptyState = TradeChartEmptyStateViewModel(message: message, actionTitle: nil, action: .none)
             }
         } else if computed.bars.isEmpty {
-            if !effectiveChartExtendedHours(for: contract) && isChartExtendedHoursAvailable(for: contract) && computed.spec.barInterval.isIntraday {
-                let rpClause: String
-                if replayEngine.isReplaying {
-                    if localizer.clock.isDefault {
-                        rpClause = localizer.format("trade.empty.atTime", KeelFormat.timeOfDay(minute: replayEngine.moment.calendarMinuteET))
-                    } else {
-                        rpClause = localizer.format("time.trade.empty.atTime", localizer.formattedTimeWithZone(of: replayEngine.moment.timestamp))
-                    }
-                } else {
-                    rpClause = ""
-                }
-                emptyState = TradeChartEmptyStateViewModel(
-                    message: localizer.format("trade.empty.noRegularBars", symbol, rpClause),
-                    actionTitle: localizer.string("trade.empty.showExtended"),
-                    action: .showExtendedHours
-                )
-            } else {
-                emptyState = TradeChartEmptyStateViewModel(
-                    message: localizer.format("trade.empty.noBars", computed.spec.localizedLongLabel(using: localizer).lowercased(), symbol),
-                    actionTitle: localizer.string("trade.empty.showDaily"),
-                    action: .showDailyBars
-                )
-            }
+            emptyState = TradeChartEmptyStateViewModel(
+                message: localizer.format("trade.empty.noBars", computed.spec.localizedLongLabel(using: localizer).lowercased(), symbol),
+                actionTitle: localizer.string("trade.empty.showDaily"),
+                action: .showDailyBars
+            )
         } else {
             emptyState = nil
         }
@@ -3210,8 +3193,6 @@ extension KeelStore {
         let symbol: String?
         let contractKind: AssetKind?
         let activeTool: ActiveChartTool?
-        let showExtendedHours: Bool
-        let isExtendedHoursAvailable: Bool
         let showMovingAverages: Bool
         let enabledMovingAverages: [Int]
         let showVolume: Bool
@@ -3231,7 +3212,6 @@ extension KeelStore {
         contract: Contract?
     ) -> TradeChartToolbarViewModel {
         let pinnedIds = ChartIntervalCatalog.normalizedPinnedIds(tradeChartState.pinnedIntervals)
-        let extAvailable = isChartExtendedHoursAvailable(for: contract)
         let cacheKey = TradeToolbarCacheKey(
             language: localizer.language,
             instanceId: instanceId,
@@ -3241,8 +3221,6 @@ extension KeelStore {
             symbol: contract?.symbol,
             contractKind: contract?.kind,
             activeTool: instance.activeTool,
-            showExtendedHours: tradeChartState.showExtendedHours,
-            isExtendedHoursAvailable: extAvailable,
             showMovingAverages: settings.showMovingAverages,
             enabledMovingAverages: tradeChartState.enabledMovingAverages,
             showVolume: tradeChartState.showVolume,
@@ -3358,8 +3336,6 @@ extension KeelStore {
             )
         )
 
-        let ext = tradeChartState.showExtendedHours && extAvailable
-        let extTip = chartExtendedHoursTooltip(for: contract)
         let replayText: String? = replayEngine.isReplaying
             ? localizer.format(
                 "replay.replayingDate",
@@ -3388,10 +3364,6 @@ extension KeelStore {
             patternTools: PatternKind.allCases,
             activeTool: instance.activeTool,
             toolBannerText: instance.activeTool?.guidanceText(using: localizer),
-            isExtendedHoursEnabled: ext,
-            isExtendedHoursAvailable: extAvailable,
-            extendedHoursLabel: localizer.string("trade.bar.extendedHours"),
-            extendedHoursTooltip: extTip,
             isHollowRisingCandles: settings.candleStyle == .hollowRising,
             areDetailsVisible: settings.showTradeDetails,
             isReplaying: replayEngine.isReplaying,
@@ -4171,7 +4143,7 @@ extension KeelStore {
         var request = ChartSeriesRequest(
             contract: contract,
             interval: .minute5,
-            extendedHours: tradeChartState.showExtendedHours,
+            extendedHours: true,
             visibleCount: 12,
             schedule: chartSchedule(for: contract)
         )

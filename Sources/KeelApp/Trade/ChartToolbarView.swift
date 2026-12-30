@@ -306,9 +306,6 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
     public let isMoreIntervalActive: Bool
     public let activeTool: ActiveChartTool?
     public let toolBannerText: String?
-    public let isExtendedHoursEnabled: Bool
-    public let isExtendedHoursAvailable: Bool
-    public let extendedHoursTooltip: String
     public let isReplaying: Bool
     public let replayBadgeText: String?
 
@@ -325,9 +322,6 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
         isMoreIntervalActive: Bool,
         activeTool: ActiveChartTool?,
         toolBannerText: String?,
-        isExtendedHoursEnabled: Bool,
-        isExtendedHoursAvailable: Bool = true,
-        extendedHoursTooltip: String,
         isReplaying: Bool,
         replayBadgeText: String?
     ) {
@@ -343,9 +337,6 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
         self.isMoreIntervalActive = isMoreIntervalActive
         self.activeTool = activeTool
         self.toolBannerText = toolBannerText
-        self.isExtendedHoursEnabled = isExtendedHoursEnabled
-        self.isExtendedHoursAvailable = isExtendedHoursAvailable
-        self.extendedHoursTooltip = extendedHoursTooltip
         self.isReplaying = isReplaying
         self.replayBadgeText = replayBadgeText
     }
@@ -390,9 +381,6 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
             isMoreIntervalActive: vm.isMoreIntervalActive,
             activeTool: vm.activeTool,
             toolBannerText: vm.toolBannerText,
-            isExtendedHoursEnabled: vm.isExtendedHoursEnabled,
-            isExtendedHoursAvailable: vm.isExtendedHoursAvailable,
-            extendedHoursTooltip: vm.extendedHoursTooltip,
             isReplaying: vm.isReplaying,
             replayBadgeText: vm.replayBadgeText
         )
@@ -1076,7 +1064,6 @@ public struct ChartBarLayoutPlan: Sendable, Equatable {
     public let rangeWidth: CGFloat
     public let intervalWidth: CGFloat
     public let toolsWidth: CGFloat
-    public let extendedHoursWidth: CGFloat
 
     public static let empty = ChartBarLayoutPlan(
         isRangeCollapsed: false,
@@ -1090,8 +1077,7 @@ public struct ChartBarLayoutPlan: Sendable, Equatable {
         groupGap: 16,
         rangeWidth: 0,
         intervalWidth: 0,
-        toolsWidth: 0,
-        extendedHoursWidth: 0
+        toolsWidth: 0
     )
 
     @MainActor
@@ -1107,8 +1093,7 @@ public struct ChartBarLayoutPlan: Sendable, Equatable {
         indicatorsTitle: String,
         measureTitle: String,
         patternsTitle: String,
-        toolsTitle: String,
-        extendedHoursTitle: String
+        toolsTitle: String
     ) -> ChartBarLayoutPlan {
         let stdEdge: CGFloat = 10
         let stdGap: CGFloat = 16
@@ -1117,7 +1102,6 @@ public struct ChartBarLayoutPlan: Sendable, Equatable {
         let rangePullW = CompactToolbarPullDownButton.measuredWidth(for: rangeCollapsedLabel)
         let toolsFullW = ChartToolsGroupView.fullWidth(indicators: indicatorsTitle, measure: measureTitle, patterns: patternsTitle)
         let toolsPullW = ChartToolsGroupView.collapsedWidth(tools: toolsTitle)
-        let extW = CompactToolbarToggleButton.measuredWidth(for: extendedHoursTitle)
 
         let calWidthById = Dictionary(uniqueKeysWithValues: calendarChips.map { ($0.id, CompactPinnedIntervalsView.chipWidth(for: $0.shortLabel)) })
         let pinWidthById = Dictionary(uniqueKeysWithValues: pinnedChips.map { ($0.id, CompactPinnedIntervalsView.chipWidth(for: $0.shortLabel)) })
@@ -1134,7 +1118,7 @@ public struct ChartBarLayoutPlan: Sendable, Equatable {
         }
 
         func fits(rangeW: CGFloat, ivW: CGFloat, toolsW: CGFloat, edge: CGFloat = stdEdge, gap: CGFloat = stdGap) -> Bool {
-            edge * 2 + rangeW + gap + ivW + gap + toolsW + gap + extW <= availableWidth + 0.01
+            edge * 2 + rangeW + gap + ivW + gap + toolsW <= availableWidth + 0.01
         }
 
         func makePlan(
@@ -1160,8 +1144,7 @@ public struct ChartBarLayoutPlan: Sendable, Equatable {
                 groupGap: gap,
                 rangeWidth: isRangeCollapsed ? rangePullW : rangeFullW,
                 intervalWidth: iv.width,
-                toolsWidth: isToolsCollapsed ? toolsPullW : toolsFullW,
-                extendedHoursWidth: extW
+                toolsWidth: isToolsCollapsed ? toolsPullW : toolsFullW
             )
         }
 
@@ -1211,34 +1194,34 @@ public struct ChartBarLayoutPlan: Sendable, Equatable {
             }
         }
 
-        // Below minimum width at 16 pt gaps (down to 340 pt): keep all four glass groups uncut and shrink the 3 gaps equally.
+        // Below minimum width at 16 pt gaps: keep all three glass groups uncut and shrink the 2 gaps equally (`A243`).
         let ivMin = intervalMetrics(calIds: [], pinIds: [])
-        let contentW = rangePullW + ivMin.width + toolsPullW + extW
+        let contentW = rangePullW + ivMin.width + toolsPullW
         let spare = max(0, availableWidth - contentW)
         let edge: CGFloat
         let gap: CGFloat
-        if spare >= stdEdge * 2 + 6 {
-            edge = min(stdEdge, floor(spare / 5))
-            gap = min(stdGap, max(2, floor((spare - edge * 2) / 3)))
+        if spare >= stdEdge * 2 + 4 {
+            edge = min(stdEdge, floor(spare / 4))
+            gap = min(stdGap, max(2, floor((spare - edge * 2) / 2)))
         } else {
-            edge = max(2, min(stdEdge, floor(spare / 5)))
-            gap = min(stdGap, max(2, floor(max(0, spare - edge * 2) / 3)))
+            edge = max(2, min(stdEdge, floor(spare / 4)))
+            gap = min(stdGap, max(2, floor(max(0, spare - edge * 2) / 2)))
         }
         return makePlan(isRangeCollapsed: true, visibleCal: [], visiblePins: [], isToolsCollapsed: true, edge: edge, gap: gap)
     }
 }
 
-/// `34 pt` Trade chart toolbar with four separate capsule glass groups (`16 pt` gaps, `10 pt` leading inset):
+/// `34 pt` Trade chart toolbar with three separate capsule glass groups (`16 pt` gaps, `10 pt` leading inset):
 /// lookback ranges (`5D 1M 3M YTD 1Y 5Y Max` or `Range ▾`), calendar & pinned intervals (`D W M Q Y`, pinned s/m/h) with `More ▾`,
-/// tools (`Indicators ▾`, `Measure ▾`, `Patterns ▾`, or `Tools ▾`), and `Extended Hours`, plus trailing active-tool guidance,
-/// `Clear`, and replay badge in leftover space (`A157`, `CHART-BAR.md`).
+/// and tools (`Indicators ▾`, `Measure ▾`, `Patterns ▾`, or `Tools ▾`), plus trailing active-tool guidance,
+/// `Clear`, and replay badge in leftover space (`A157`, `A243`, `CHART-BAR.md`).
 @MainActor
 public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     public static let barHeight: CGFloat = 34
 
     public let store: KeelStore
 
-    /// What VoiceOver calls each of the four groups.
+    /// What VoiceOver calls each of the three groups.
     /// Empty until the page has said it: a word that was already here would never reach the group.
     public var rangeGroupLabel = "" {
         didSet {
@@ -1313,7 +1296,6 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             rangePullButton.theme = theme
             pinnedStripView.theme = theme
             toolsGroupView.theme = theme
-            extendedHoursButton.theme = theme
             clearToolButton.theme = theme
             needsLayout = true
             needsDisplay = true
@@ -1327,9 +1309,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     public let pinnedStripView: CompactPinnedIntervalsView
     /// Group 3: `Indicators ▾ Measure ▾ Patterns ▾` or `Tools ▾` in ONE glass body.
     public let toolsGroupView: ChartToolsGroupView
-    /// Group 4: `Extended Hours` in its own glass body, always visible.
-    public let extendedHoursButton: CompactToolbarToggleButton
-    /// Trailing clear button for active measure/pattern tools; shown only in leftover space behind Group 4.
+    /// Trailing clear button for active measure/pattern tools; shown only in leftover space behind Group 3.
     public let clearToolButton: KeelButton
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
@@ -1340,7 +1320,6 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         self.rangePullButton = CompactToolbarPullDownButton(title: loc.string("trade.rangeLabel"), theme: theme)
         self.pinnedStripView = CompactPinnedIntervalsView(theme: theme)
         self.toolsGroupView = ChartToolsGroupView(theme: theme)
-        self.extendedHoursButton = CompactToolbarToggleButton(title: loc.string("trade.bar.extendedHours"), theme: theme)
         self.clearToolButton = KeelButton(
             title: loc.string("trade.clear"),
             role: .standard,
@@ -1354,10 +1333,9 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
 
-        // Four isolated glass groups: Group 1 (rangeStripView OR rangePullButton), Group 2 (pinnedStripView),
-        // Group 3 (toolsGroupView), Group 4 (extendedHoursButton).
+        // Three isolated glass groups: Group 1 (rangeStripView OR rangePullButton), Group 2 (pinnedStripView),
+        // Group 3 (toolsGroupView) (`A243`).
         rangePullButton.usesOwnGlass = true
-        extendedHoursButton.usesOwnGlass = true
         rangePullButton.isHidden = true
         clearToolButton.isHidden = true
 
@@ -1365,7 +1343,6 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         addSubview(rangePullButton)
         addSubview(pinnedStripView)
         addSubview(toolsGroupView)
-        addSubview(extendedHoursButton)
         addSubview(clearToolButton)
 
         rangeStripView.onSelectRange = { [weak self] rangeId in
@@ -1388,11 +1365,6 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             case .patterns: self.presentPatternsMenu()
             case .tools: self.presentToolsMenu()
             }
-        }
-        extendedHoursButton.onToggle = { [weak self] in
-            guard let self else { return }
-            let next = !(self.displayModel?.isExtendedHoursEnabled ?? true)
-            self.store.setTradeChartExtendedHours(next)
         }
         clearToolButton.onAction = { [weak self] in
             self?.store.clearTradeChartToolDrawing(leaveTool: true)
@@ -1549,7 +1521,6 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         toolsGroupView.toolsTitle = loc.string("trade.bar.tools")
         toolsGroupView.toolsToolTip = loc.string("trade.moreTools")
         toolsGroupView.openSegment = currentOpenToolSegment()
-        extendedHoursButton.title = loc.string("trade.bar.extendedHours")
         clearToolButton.title = loc.string("trade.clear")
 
         guard let vm = displayModel else {
@@ -1572,21 +1543,18 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         pinnedStripView.isMoreShowingOpen = store.overlays.popover?.id == TradeChartToolbarViewModel.intervalPopoverId
         toolsGroupView.isMeasureActive = (vm.activeTool?.isMeasure == true)
         toolsGroupView.isPatternActive = (vm.activeTool?.isPattern == true)
-        extendedHoursButton.isOn = vm.isExtendedHoursEnabled
-        extendedHoursButton.isEnabled = vm.isExtendedHoursAvailable
-        extendedHoursButton.toolTip = vm.extendedHoursTooltip
         if vm.activeTool == nil {
             clearToolButton.isHidden = true
         }
     }
 
-    /// Trailing edge of Group 4 (`Extended Hours`).
+    /// Trailing edge of Group 3 (`Tools`).
     public private(set) var groupsEnd: CGFloat = 0
 
-    /// The four visible glass group frames in order: `[Range, Interval+More, Tools, Extended Hours]`.
+    /// The three visible glass group frames in order: `[Range, Interval+More, Tools]` (`A243`).
     public var visibleGroupFrames: [CGRect] {
         let rangeFrame = rangePullButton.isHidden ? rangeStripView.frame : rangePullButton.frame
-        return [rangeFrame, pinnedStripView.frame, toolsGroupView.frame, extendedHoursButton.frame]
+        return [rangeFrame, pinnedStripView.frame, toolsGroupView.frame]
     }
 
     /// `Replaying Thu, Dec 3`, where the groups leave room for all of it.
@@ -1630,8 +1598,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
                 indicatorsTitle: loc.string("trade.indicators"),
                 measureTitle: loc.string("trade.measure"),
                 patternsTitle: loc.string("trade.patterns"),
-                toolsTitle: loc.string("trade.bar.tools"),
-                extendedHoursTitle: loc.string("trade.bar.extendedHours")
+                toolsTitle: loc.string("trade.bar.tools")
             )
             let visibleCalSet = Set(plan.visibleCalendarIds)
             let visiblePinSet = Set(plan.visiblePinnedIds)
@@ -1670,13 +1637,9 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         // Group 3: Tools (full 3-segment strip or collapsed Tools ▾)
         toolsGroupView.isCollapsed = plan.isToolsCollapsed
         toolsGroupView.frame = CGRect(x: x, y: y, width: plan.toolsWidth, height: h)
-        x += plan.toolsWidth + plan.groupGap
+        groupsEnd = toolsGroupView.frame.maxX
 
-        // Group 4: Extended Hours (always visible)
-        extendedHoursButton.frame = CGRect(x: x, y: y, width: plan.extendedHoursWidth, height: h)
-        groupsEnd = extendedHoursButton.frame.maxX
-
-        // Trailing Clear button only in leftover space behind Group 4; never pushes a group out.
+        // Trailing Clear button only in leftover space behind Group 3; never pushes a group out.
         var rightX = bounds.width - plan.edgeInset
         if let vm = displayModel, vm.isReplaying, let text = vm.replayBadgeText, !text.isEmpty {
             let tag = KeelTagModel(text: text, tone: .info, isCompact: false)

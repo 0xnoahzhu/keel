@@ -180,7 +180,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     case showsSidebar, sidebarWidth, listColumns, listColumnWidths
     case portfolioView, portfolioColumns, portfolioColumnWidths
     case tradeView, showsReplayBar, showsTradeDetails, tradeDetailHeight
-    case chartMode, pinnedIntervals, showsExtendedHours, showsVolume, showsVolumeProfile, showsMovingAverages, movingAverages
+    case chartMode, pinnedIntervals, showsVolume, showsVolumeProfile, showsMovingAverages, movingAverages
     case chartsInterval, chartsRange, chartsIntervalBySymbol, chartsRangeBySymbol, chartsSyncIntervals, chartsSyncCrosshair, chartsArrangement
     case quickLookHintClosed
     case chartInterval, chartRange, orderChartInterval, orderChartRange, chainColumns
@@ -189,7 +189,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
         switch self {
         case .showsMarketStrip, .showsMarketStripCharts, .attachesBracket, .notifiesInMacOS, .alertsHideTextWhileLocked,
              .alertsHideBalances, .alertsOnIndexes, .alertsPassFocus, .alertsFindMissed, .hidesBalancesInNotifications, .showsSidebar,
-             .showsReplayBar, .showsTradeDetails, .showsExtendedHours, .showsVolume, .showsVolumeProfile, .showsMovingAverages,
+             .showsReplayBar, .showsTradeDetails, .showsVolume, .showsVolumeProfile, .showsMovingAverages,
              .chartsSyncIntervals, .chartsSyncCrosshair, .quickLookHintClosed:
             .flag
         case .notificationDays, .alertQuietMinutes, .alertsPerMinute, .sidebarWidth, .tradeDetailHeight:
@@ -214,7 +214,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     }
 
     /// Setting names written by earlier versions of Keel that no longer exist: ignored silently on read and omitted on write.
-    static let retiredNames: Set<String> = ["textSize"]
+    static let retiredNames: Set<String> = ["textSize", "showsExtendedHours"]
 
     /// Whether `value` can be one of this setting. Whether Keel knows the choice that a text names, only its settings can say.
     public func accepts(_ value: SettingValue) -> Bool { value.has(form) }
@@ -222,7 +222,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     public var isLayout: Bool {
         switch self {
         case .showsSidebar, .sidebarWidth, .listColumns, .listColumnWidths, .portfolioView, .portfolioColumns, .portfolioColumnWidths,
-             .tradeView, .showsReplayBar, .showsTradeDetails, .tradeDetailHeight, .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume,
+             .tradeView, .showsReplayBar, .showsTradeDetails, .tradeDetailHeight, .chartMode, .pinnedIntervals, .showsVolume,
              .showsVolumeProfile, .showsMovingAverages, .movingAverages, .chartsInterval, .chartsRange, .chartsIntervalBySymbol, .chartsRangeBySymbol,
              .chartsSyncIntervals, .chartsSyncCrosshair, .chartsArrangement, .quickLookHintClosed, .chartInterval, .chartRange,
              .orderChartInterval, .orderChartRange, .chainColumns:

@@ -2385,7 +2385,7 @@ extension KeelStore {
               let index = ChartGeometry.indexAtTime(
                   bars: tile.bars,
                   wallTime: moment.wallTime,
-                  extendedHours: tradeChartState.showExtendedHours,
+                  extendedHours: effectiveChartExtendedHours(forSymbol: tile.symbol),
                   schedule: chartSchedule(forSymbol: tile.symbol)
               ),
               tile.bars.indices.contains(index),
@@ -2404,7 +2404,7 @@ extension KeelStore {
         ChartViewedPart.Subject(
             symbol: symbol,
             intervalId: interval.rawValue,
-            showsExtendedHours: tradeChartState.showExtendedHours,
+            showsExtendedHours: true,
             replayedDay: replayEngine.isReplaying ? replayEngine.moment.tradeDate : nil
         )
     }
@@ -2446,7 +2446,7 @@ extension KeelStore {
             contract: contract,
             spec: interval.spec,
             range: rangeId.map(ChartRangeCatalog.spec(for:)),
-            extendedHours: tradeChartState.showExtendedHours,
+            extendedHours: true,
             visibleCount: Self.fittingBarCount(plotWidth: width, interval: interval.barInterval, zoomLevel: 0),
             schedule: chartSchedule(for: contract)
         )

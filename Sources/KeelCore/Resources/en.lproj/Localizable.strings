@@ -332,7 +332,6 @@
 "trade.indicators" = "Indicators";
 "trade.measure" = "Measure";
 "trade.patterns" = "Patterns";
-"trade.extendedHours" = "Extended Hours";
 "trade.alertAtPrice" = "Alert at %@";
 "detail.tab.book" = "Book";
 "detail.tab.news" = "News";
@@ -2467,9 +2466,6 @@
 "trade.tag.frozenSince" = "Frozen since %@: the last price IB sent";
 "trade.tag.timeLeftBar" = "Last price; time left in this bar";
 "trade.tag.timeLeftSession" = "Last price; time left until the regular close";
-"trade.empty.atTime" = " at %@ ET";
-"trade.empty.noRegularBars" = "No regular-hours bars yet for %@%@.";
-"trade.empty.showExtended" = "Show Extended Hours";
 "trade.empty.noBars" = "No bars for %2$@ here (%1$@).";
 "trade.empty.showDaily" = "Show Daily Bars";
 "trade.extendedCloseLine" = "Close %@ %@ · %@ %@ %@";
@@ -2509,8 +2505,6 @@
 "portfolio.changePriceOrQuantity" = "Change the %@ or the quantity first.";
 "trade.alertsOnOne" = "%@ alert on %@: show them";
 "trade.alertsOnMany" = "%@ alerts on %@: show them";
-"trade.hideExtendedTip" = "Hide the bars outside regular hours: Early, Overnight, Pre-market, After-hours and Weekend";
-"trade.showExtendedTip" = "Show the bars outside regular hours: Early, Overnight, Pre-market, After-hours and Weekend";
 "trade.toolGuide.measure" = "Drag on the chart to measure. Esc leaves the tool.";
 "trade.toolGuide.pattern" = "Drag across the bars of the pattern. Esc leaves the tool.";
 "trade.ivGroup.secondsNote" = "1–30 s bars: last 6 months only";
@@ -5788,7 +5782,6 @@
 "trade.range.5Y" = "5 years, weekly candles";
 "trade.range.Max" = "All history, monthly candles";
 "trade.bar.tools" = "Tools";
-"trade.bar.extendedHours" = "Extended Hours";
 "trade.rangeTip" = "Choose how much history to show";
 "charts.intervalShort.D" = "1D";
 "a11y.group.range" = "Range";
@@ -5878,7 +5871,6 @@
 "dayHeading.weekend" = "Weekend, %@";
 
 /* A202 */
-"trade.extendedHours.indexRegularOnly" = "%@ is calculated in regular hours only.";
 "chart.note.noOlderCandles" = "No older candles came from IBKR.";
 "chart.note.madeOfDays" = "%@ (from daily candles)";
 
@@ -5984,7 +5976,6 @@
 "time.trade.lastTradeAt" = "Last trade %@";
 "time.trade.lastTradeTip" = "Last trade at %@";
 "time.trade.lastTradeReplayedTip" = "Last trade as replayed: %@, %@";
-"time.trade.empty.atTime" = " at %@";
 "time.tradeDetail.auctionFrom" = "Appear from %1$@ and %2$@";
 "time.options.expiry.help" = "%@: %@, expected move %@ (%@). Last trade %@.";
 "time.options.expiry.lastTrade" = "Last trade %@";
