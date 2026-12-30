@@ -3,6 +3,10 @@
 What changed in each released version of Keel, newest first.
 Release notes in English and Simplified Chinese stay on GitHub.
 
+## 0.0.4 - 2026-12-29
+
+- Update only downloads; Keel restarts when you press Restart to Update.
+
 ## 0.0.3 - 2026-12-29
 
 - The first drag of the preview is as smooth as every later one.
