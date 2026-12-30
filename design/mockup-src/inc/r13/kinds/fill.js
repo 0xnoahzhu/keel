@@ -16,16 +16,15 @@ function QK5(id, st, set, ctx) {
   // rec: a trade from an imported statement. It names no venue and no order, and the days between the statement and today can be missing, so nothing is worked out from today's position
   const rec = f.source === 'statement', ended = { Ep: 'Expired', A: 'Assigned', Ex: 'Exercised' }[f.end], qn = f.qty % 1 ? String(f.qty) : fm.n(f.qty, 0);
   const sold = f.side === 'SLD', verb = ended || (sold ? 'Sold' : 'Bought'), ses = KD.HOURS[f.session] || KD.HOURS.regular, src = KD.SOURCES[f.source] || { label: f.source || '', note: '' }, tab = st.tab || 'overview';
-  const when = fm.hm(f.minute), gross = f.px * f.qty * mult, net = sold ? gross - f.commission : gross + f.commission, range = st.range || '1D';
-  // a fill of an earlier trade date than the one shown (today, or the replayed day) charts its own trade date on 1D: that series' end is not now
   const td = f.tradeDay != null ? f.tradeDay : f.day, past = td !== T.td;
+  const when = fm.hmIn(f.day, f.minute, { refDay: td }), gross = f.px * f.qty * mult, net = sold ? gross - f.commission : gross + f.commission, range = st.range || '1D';
   // the position just after this fill and just before it: today's position less the later fills of the same contract (Keel computes it)
   const t = (x) => x.day * 1440 + x.minute, later = list.filter((x) => x.sym === f.sym && t(x) > t(f)).reduce((a, x) => a + (x.side === 'SLD' ? -x.qty : x.qty), 0);
   const heldNow = pos ? pos.qty : 0, heldAfter = heldNow - later, heldBefore = heldAfter + (sold ? f.qty : -f.qty);
   const unit = opt ? (Math.abs(heldAfter) === 1 ? ' contract' : ' contracts') : ' shares', unitB = opt ? (Math.abs(heldBefore) === 1 ? ' contract' : ' contracts') : ' shares';
   // the fill's own 5-minute bar (of the underlying, for an option), and where its price sits in the day's Regular range so far
   const b5 = past ? KD.bars(sym, '5m', { day: td }) : T.bars5(sym), bar5 = b5.filter((b) => b.day === f.day && b.minute <= f.minute).pop() || b5[b5.length - 1], reg = KD.HOURS.regular;
-  const sesTip = ses.label + ' session, ' + fm.hm(ses.start) + ' to ' + fm.hm(ses.end) + ' ET';
+  const sesTip = ses.label + ' session, ' + fm.hmIn(ses.start > ses.end ? td - 1 : td, ses.start) + ' to ' + fm.hmIn(td, ses.end, { tz: true });
   const atPx = opt ? KD.px(sym, f.day, f.minute) : f.px;
 
   // the stage: the fill is one moment, a dot at its time and price. Its time drops to the axis; its price runs as a line from the dot to the rail,
@@ -50,12 +49,12 @@ function QK5(id, st, set, ctx) {
     // R12: the bar is the Regular session's range (the 1D chart starts at the trade date's 8:00 PM and goes higher), so the label says so
     opt ? F.text(sym + ' then', n2(atPx), { tip: 'The underlying’s price at ' + when }) :
     !past ? F.range(reg.label + ' range', q.low, q.high, f.px, { tip: 'The dot is the fill, ' + n2(f.px) + ', not the last' })
-      : F.range('Its 5-minute bar', bar5.l, bar5.h, f.px, { tip: 'Low and high of the bar from ' + fm.hm(bar5.minute) + '; the dot is the fill' }),
+      : F.range('Its 5-minute bar', bar5.l, bar5.h, f.px, { tip: 'Low and high of the bar from ' + fm.hmIn(bar5.day, bar5.minute, { refDay: td }) + '; the dot is the fill' }),
   ]);
   const details = [
-    QP.group('Fill', [F.text('Side', verb), F.text('Quantity', qn + (opt ? (f.qty === 1 ? ' contract' : ' contracts') : ' shares')), F.text('Price', n2(f.px)), F.text('Time', fm.dayLabel(f.day) + ', ' + when + ' ET'),
+    QP.group('Fill', [F.text('Side', verb), F.text('Quantity', qn + (opt ? (f.qty === 1 ? ' contract' : ' contracts') : ' shares')), F.text('Price', n2(f.px)), F.text('Time', fm.dateTime(f.day, f.minute, { tz: true })),
       F.text(sold ? 'Proceeds' : 'Cost', n2(gross)), F.text(sold ? 'Net of commission' : 'With commission', n2(net)), ...(rec ? [] : [F.text('Venue', f.venue)]), F.text('Session', ses.label, { tip: sesTip }),
-      F.range('Its 5-minute bar' + (opt ? ' of ' + sym : '') + ', from ' + fm.hm(bar5.minute), bar5.l, bar5.h, atPx, { wide: true, tip: 'Low and high of that bar; the dot is the ' + (opt ? 'underlying at the fill' : 'fill') })]),
+      F.range('Its 5-minute bar' + (opt ? ' of ' + sym : '') + ', from ' + fm.hmIn(bar5.day, bar5.minute, { refDay: td }), bar5.l, bar5.h, atPx, { wide: true, tip: 'Low and high of that bar; the dot is the ' + (opt ? 'underlying at the fill' : 'fill') })]),
     ...(rec ? [] : [QP.group('Position', [F.text('Held before', fm.n(heldBefore, 0) + unitB), F.text('Held after', fm.n(heldAfter, 0) + unit),
       F.text('Average cost', pos ? n2(pos.avg) : 'None held'), f.realized != null ? F.signed('Realized on this fill', f.realized, 2) : F.text('Realized on this fill', 'None')], 'at ' + T.hm)]),
     QP.group('Record', [F.chip('Source', src.label, { tone: 'plain', icon: 'info' }), F.text('Trade date', fm.dayLabel(td)), F.sentence(src.note, { tone: 'muted' })]),
@@ -66,7 +65,7 @@ function QK5(id, st, set, ctx) {
     bodyH: 336, aria: 'Preview: ' + name + ', fill', bodyCls: 'qp-body scroll-y' + (tab === 'details' ? ' sc' : ''),
     bar: QP.bar({ glyph: 'check', title: name, kind: 'Fill', open: 'Replay this moment on Trade', close: go.closePanel, openIt: go.open, drag: go.drag, home: go.home }),
     tabs: QP.tabs(TABS, st, set), on: QP.on(st, TABS.map((x) => x[0])),
-    head: QP.head({ tick, sym, name: opt ? name : y.name, ans: verb + ' ' + qn + (ended ? '' : ' @ ' + n2(f.px)), word: f.day === 0 ? when : fm.dayShort(f.day) + ' ' + when,
+    head: QP.head({ tick, sym, name: opt ? name : y.name, ans: verb + ' ' + qn + (ended ? '' : ' @ ' + n2(f.px)), word: f.day === 0 ? when : fm.dayShort(fm.toZone(f.day, f.minute).day) + ' ' + fm.hmIn(f.day, f.minute),
       say: (f.realized != null ? 'Realized ' + fm.sg(f.realized, 2) + ' · ' : '') + (f.venue ? f.venue + ' · ' : '') + 'commission ' + n2(f.commission) }),
     stage, facts, details,
     cmds: QP.cmds([

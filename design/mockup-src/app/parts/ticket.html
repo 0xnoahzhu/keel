@@ -49,7 +49,7 @@ Every group is a fragment of its own; fld is internal (one price or quantity fie
 <sc-for list="{{ticket.fprice.fields}}" as="p" hint-placeholder-count="1">
 <sc-if value="{{p.unit}}" hint-placeholder-val="{{ false }}"><div class="tk-frow"><span class="tk-lab">{{p.unitLabel}}</span><div class="grow"></div><div class="seg sm tk-seg"><sc-for list="{{p.units}}" as="u" hint-placeholder-count="2"><div class="{{u.cls}}" data-k="{{u.k}}" onClick="{{u.pick}}">{{u.label}}</div></sc-for></div></div></sc-if>
 <!-- @@PART:ticket.fld as=p -->
-<sc-if value="{{p.quickOn}}" hint-placeholder-val="{{ true }}"><div class="tk-quick"><sc-for list="{{p.quick}}" as="b" hint-placeholder-count="3"><div class="btn sm" data-k="{{b.k}}" data-tip="{{b.tip}}" onClick="{{b.pick}}">{{b.label}}</div></sc-for></div></sc-if>
+<sc-if value="{{p.quickOn}}" hint-placeholder-val="{{ true }}"><div class="tk-quick"><sc-for list="{{p.quick}}" as="b" hint-placeholder-count="3"><span class="cr-why" data-tip="{{b.tip}}"><div class="{{b.cls}}" data-k="{{b.k}}" onClick="{{b.pick}}">{{b.label}}</div></span></sc-for></div></sc-if>
 <sc-if value="{{p.distOn}}" hint-placeholder-val="{{ true }}"><div class="tk-line" data-k="tk-dist">{{p.dist}}</div></sc-if>
 </sc-for>
 <sc-if value="{{ticket.fprice.mktOn}}" hint-placeholder-val="{{ false }}"><div class="tk-line">{{ticket.fprice.mkt}}</div></sc-if>
@@ -63,7 +63,7 @@ Every group is a fragment of its own; fld is internal (one price or quantity fie
 <sc-if value="{{ticket.fbracket.on}}" hint-placeholder-val="{{ false }}">
 <!-- @@PART:ticket.fld as=ticket.fbracket.stop -->
 <!-- @@PART:ticket.fld as=ticket.fbracket.target -->
-<sc-if value="{{ticket.fbracket.sumOn}}" hint-placeholder-val="{{ true }}"><div class="tk-line tk-sum num" data-k="tk-rr">{{ticket.fbracket.sum}}</div></sc-if>
+<sc-if value="{{ticket.fbracket.sumOn}}" hint-placeholder-val="{{ true }}"><div class="tk-line tk-sum" data-k="tk-rr">{{ticket.fbracket.sum}}</div></sc-if>
 <div class="tk-line">{{ticket.fbracket.oca}}</div>
 </sc-if>
 </div></sc-if>
@@ -99,7 +99,7 @@ Every group is a fragment of its own; fld is internal (one price or quantity fie
 <sc-if value="{{ticket.fmore.cond.has}}" hint-placeholder-val="{{ false }}"><div class="tk-cond" data-k="tk-cond-text">{{ticket.fmore.cond.text}}</div><div class="tk-line">{{ticket.fmore.cond.note}}</div></sc-if>
 <sc-if value="{{ticket.fmore.cond.none}}" hint-placeholder-val="{{ true }}"><div class="tk-line">None: the order works as soon as it is sent.</div></sc-if>
 <sc-if value="{{ticket.fmore.cond.whyOn}}" hint-placeholder-val="{{ false }}"><div class="tk-line">{{ticket.fmore.cond.why}}</div></sc-if>
-<div class="{{ticket.fmore.ga.wrap}}"><!-- @@PART:ticket.fld as=ticket.fmore.ga --><div class="tk-line">{{ticket.fmore.ga.hint}}</div><sc-if value="{{ticket.fmore.ga.whyOn}}" hint-placeholder-val="{{ false }}"><div class="tk-line">{{ticket.fmore.ga.why}}</div></sc-if></div>
+<div class="{{ticket.fmore.ga.wrap}}"><div class="tk-frow"><span class="tk-lab">Good after</span><div class="grow"></div><label class="{{ticket.fmore.ga.cls}}"><input aria-label="Good after" data-k="tk-f-goodAfter" data-tkf="goodAfter" value="{{ticket.fmore.ga.text}}" onChange="{{ticket.fmore.ga.type}}" onBlur="{{ticket.fmore.ga.blur}}" onWheel="{{ticket.fmore.ga.wheel}}"></label><span class="tk-tz" data-k="tk-f-goodAfter-tz">{{ticket.fmore.ga.tz}}</span><div class="tk-st"><div class="btn sm icon" data-k="tk-f-goodAfter-dn" data-tip="Earlier by 15 minutes" onClick="{{ticket.fmore.ga.dn}}"><svg class="ic s"><use href="#k-minus"/></svg></div><div class="btn sm icon" data-k="tk-f-goodAfter-up" data-tip="Later by 15 minutes" onClick="{{ticket.fmore.ga.up}}"><svg class="ic s"><use href="#k-plus"/></svg></div></div></div><sc-if value="{{ticket.fmore.ga.errOn}}" hint-placeholder-val="{{ false }}"><div class="tk-line tk-err" data-k="tk-f-goodAfter-err">{{ticket.fmore.ga.err}}</div></sc-if><sc-if value="{{ticket.fmore.ga.nyOn}}" hint-placeholder-val="{{ false }}"><div class="tk-line tk-ny" data-k="tk-ga-ny">{{ticket.fmore.ga.ny}}</div></sc-if><div class="tk-line">{{ticket.fmore.ga.hint}}</div><sc-if value="{{ticket.fmore.ga.whyOn}}" hint-placeholder-val="{{ false }}"><div class="tk-line">{{ticket.fmore.ga.why}}</div></sc-if></div>
 <div class="{{ticket.fmore.ice.wrap}}"><!-- @@PART:ticket.fld as=ticket.fmore.ice --><div class="tk-line">{{ticket.fmore.ice.hint}}</div><sc-if value="{{ticket.fmore.ice.whyOn}}" hint-placeholder-val="{{ false }}"><div class="tk-line">{{ticket.fmore.ice.why}}</div></sc-if></div>
 <sc-if value="{{ticket.fmore.adjOn}}" hint-placeholder-val="{{ false }}"><div class="tk-sub"><!-- @@PART:ticket.fld as=ticket.fmore.adjAt --><!-- @@PART:ticket.fld as=ticket.fmore.adjTo --><div class="tk-line" data-k="tk-adj">{{ticket.fmore.adjLine}}</div></div></sc-if>
 <sc-if value="{{ticket.fmore.adjOff}}" hint-placeholder-val="{{ true }}"><div class="tk-line tk-sep">{{ticket.fmore.adjNo}}</div></sc-if>
@@ -157,9 +157,16 @@ Every group is a fragment of its own; fld is internal (one price or quantity fie
 </div></sc-if>
 <sc-if value="{{ticket.ov.cond.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop tk-pop2" data-ov="pop" data-k="tk-cond-pop" style="{{ticket.ov.cond.style}}"><div class="{{ticket.ov.cond.arrowCls}}" style="{{ticket.ov.cond.arrowStyle}}"></div>
 <div class="seg sm tk-full"><sc-for list="{{ticket.ov.cond.kinds}}" as="i" hint-placeholder-count="2"><div class="{{i.cls}}" data-k="{{i.k}}" onClick="{{i.pick}}">{{i.label}}</div></sc-for></div>
+<div class="seg sm tk-full"><sc-for list="{{ticket.ov.cond.bys}}" as="i" hint-placeholder-count="2"><div class="{{i.cls}}" data-k="{{i.k}}" onClick="{{i.pick}}">{{i.label}}</div></sc-for></div>
+<sc-if value="{{ticket.ov.cond.isPrice}}" hint-placeholder-val="{{ true }}">
 <div class="tk-frow"><span class="tk-lab">Symbol</span><div class="grow"></div><label class="field tk-in2"><input aria-label="Condition symbol" data-k="tk-c-sym" value="{{ticket.ov.cond.sym}}" onChange="{{ticket.ov.cond.onSym}}"></label></div>
 <div class="tk-frow"><span class="tk-lab">Price is</span><div class="grow"></div><div class="seg sm tk-seg"><sc-for list="{{ticket.ov.cond.ops}}" as="i" hint-placeholder-count="2"><div class="{{i.cls}}" data-k="{{i.k}}" onClick="{{i.pick}}">{{i.label}}</div></sc-for></div><label class="field num tk-in2"><input aria-label="Condition price" data-k="tk-c-px" value="{{ticket.ov.cond.px}}" onChange="{{ticket.ov.cond.onPx}}"></label></div>
 <div class="tk-line">{{ticket.ov.cond.last}}</div>
+</sc-if>
+<sc-if value="{{ticket.ov.cond.isTime}}" hint-placeholder-val="{{ false }}">
+<div class="tk-frow"><span class="tk-lab">Time is</span><div class="grow"></div><div class="seg sm tk-seg"><sc-for list="{{ticket.ov.cond.tops}}" as="i" hint-placeholder-count="2"><div class="{{i.cls}}" data-k="{{i.k}}" onClick="{{i.pick}}">{{i.label}}</div></sc-for></div><label class="field num tk-tin"><input aria-label="Condition time" data-k="tk-c-tm" value="{{ticket.ov.cond.tm}}" onChange="{{ticket.ov.cond.onTm}}"></label><span class="tk-tz" data-k="tk-c-tz">{{ticket.ov.cond.tTz}}</span></div>
+<sc-if value="{{ticket.ov.cond.tNyOn}}" hint-placeholder-val="{{ false }}"><div class="tk-line tk-ny" data-k="tk-c-ny">{{ticket.ov.cond.tNy}}</div></sc-if>
+</sc-if>
 <sc-if value="{{ticket.ov.cond.errOn}}" hint-placeholder-val="{{ false }}"><div class="tk-line tk-err">{{ticket.ov.cond.err}}</div></sc-if>
 <div class="tk-cond">{{ticket.ov.cond.preview}}</div>
 <div class="tk-arow"><div class="grow"></div><div class="btn sm" data-k="tk-c-cancel" onClick="{{ticket.ov.cond.cancel}}">Cancel</div><span class="cr-why" data-tip="{{ticket.ov.cond.why}}"><div class="{{ticket.ov.cond.okCls}}" data-k="tk-c-done" onClick="{{ticket.ov.cond.done}}">Done</div></span></div>

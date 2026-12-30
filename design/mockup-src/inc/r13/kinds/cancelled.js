@@ -14,7 +14,7 @@ function QK6(id, st, set, ctx) {
   const sell = c.side === 'SELL', side = sell ? 'Sell' : 'Buy', tif = KD.TIFS.find((t) => t.id === c.tif) || { label: c.tif || 'Day', note: '' };
   const type = KD.ORDER_TYPES.find((t) => t.id === c.type) || { word: String(c.type || '').toLowerCase(), label: String(c.type || '') };
   const stop = /^(STP|TRAIL)/.test(String(c.type || '')), pw = stop ? 'stop' : 'limit', hasPx = c.px != null, px = hasPx ? c.px : null;
-  const when = fm.hm(c.minute), range = st.range || '1D', daily = range === '1M' || range === '1Y', tab = st.tab || 'overview';
+  const when = fm.hmIn(c.day, c.minute, { refDay: c.day }), range = st.range || '1D', daily = range === '1M' || range === '1Y', tab = st.tab || 'overview';
   // which way the market had to move: a buy limit or a sell stop waited for a lower price (its Low), a sell limit or a buy stop for a higher one (its High)
   const dn = !sell !== stop;
   // the order in words, from what the record holds (KD.CANCELLED has no trading hours, so none are named)
@@ -43,27 +43,28 @@ function QK6(id, st, set, ctx) {
   // the line starts with this trade date on 1D and 5D (with its bar on 1M and 1Y, where it has no length: no start mark there);
   // the fade covers at most a third of the drawn line, so a short run (5D) stays readable
   const xe = lim && /H([\d.]+)$/.exec(lim.line), mk = stage.markers[0], ly = m ? +m[2] : 0, runW = m && xe ? +xe[1] - +m[1] : 0;
+  const tdStartTxt = fm.hmIn(tdStart.startDay, tdStart.start) + (fm.toZone(tdStart.startDay, tdStart.start).day < c.day ? ' the evening before' : '');
   const start = { show: !!m && runW >= 12, x: m ? 16 + +m[1] : 0, cls: 'qx-start qp-tt ' + (m && +m[1] > 160 ? 'qp-tr' : 'qp-tl'), y: ly, fadeW: Math.round(Math.min(32, runW / 3)),
-    tip: 'The record has no time of placing: the line starts with this trade date, ' + fm.hm(tdStart.start) + ' the evening before' };
+    tip: 'The record has no time of placing: the line starts with this trade date, ' + tdStartTxt };
   const end = { show: !!(xe && mk), drop: xe && mk ? 'M' + xe[1] + ' ' + (ly + 5) + 'V' + (mk.y - 8) : '', cap: xe ? 'M' + xe[1] + ' ' + (ly - 4) + 'V' + (ly + 4) : '', capCls: 'qx-cap ' + (sell ? 'down' : 'up') };
 
   const facts = QP.place([
     F.text('Price at the cancel', n2(pxAtCancel), { tip: 'At ' + when + ': ' + gapWord(pxAtCancel) }),
     F.text('Time in force', tif.label, { tip: tif.note }),
     // R12: these cover this trade date only (from its 8:00 PM start), not the order's whole life, whose start the record does not hold
-    F.text(hw + ' to ' + when, n2(pk(nearB)), { tip: hwl + ' price on this trade date, from ' + fm.hm(tdStart.start) + ' the evening before to the cancel, at ' + fm.hm(nearB.minute) + ': ' + gapWord(pk(nearB)) }),
-    nearA ? F.text(hw + ' since ' + when, n2(pk(nearA)), { tip: hwl + ' after the cancel, at ' + fm.hm(nearA.minute) + (c.day === 0 ? '' : ', to the end of that trade date') }) : F.text(hw + ' since ' + when, 'None yet', { tone: 'muted' }),
+    F.text(hw + ' to ' + when, n2(pk(nearB)), { tip: hwl + ' price on this trade date, from ' + tdStartTxt + ' to the cancel, at ' + fm.hmIn(nearB.day, nearB.minute, { refDay: c.day }) + ': ' + gapWord(pk(nearB)) }),
+    nearA ? F.text(hw + ' since ' + when, n2(pk(nearA)), { tip: hwl + ' after the cancel, at ' + fm.hmIn(nearA.day, nearA.minute, { refDay: c.day }) + (c.day === 0 ? '' : ', to the end of that trade date') }) : F.text(hw + ' since ' + when, 'None yet', { tone: 'muted' }),
     F.text((sell ? 'Proceeds at the ' : 'Cost at the ') + (hasPx ? pw : 'cancel'), n2((hasPx ? px : pxAtCancel) * c.qty)),
     F.text('Held now', pos ? fm.n(pos.qty, 0) + ' shares' : 'None', { tip: pos ? 'The ' + sym + ' position at ' + T.hm : 'No ' + sym + ' position now' }),
   ]);
   const details = [
     QP.group('Order', [F.sentence(sentence), F.text('Type', type.label), F.text('Quantity', fm.n(c.qty, 0) + ' shares')].concat(hasPx ? [F.text(stop ? 'Stop' : 'Limit', n2(px))] : []).concat([F.text('Time in force', tif.label, { tip: tif.note }),
       F.text('Placed', 'Not in the record', { tone: 'muted', wide: true, tip: 'The record holds the cancel, not the time the order was placed' })])),
-    QP.group('How it ended', [F.text('Cancelled', fm.dayLabel(c.day) + ', ' + when + ' ET', { wide: true }), F.text('Reason', c.reason || 'IBKR gave no reason', { wide: true }),
+    QP.group('How it ended', [F.text('Cancelled', fm.dateTime(c.day, c.minute, { tz: true }), { wide: true }), F.text('Reason', c.reason || 'IBKR gave no reason', { wide: true }),
       F.text('Price at the cancel', n2(pxAtCancel), { note: gapWord(pxAtCancel), wide: true }),
-      F.text(hw + ' this trade date to ' + when, n2(pk(nearB)), { note: gapWord(pk(nearB)) + ', at ' + fm.hm(nearB.minute), wide: true,
-        tip: 'From ' + fm.hm(tdStart.start) + ' the evening before; the order may have worked on earlier days too' }),
-      nearA ? F.text(hw + ' since the cancel', n2(pk(nearA)), { note: gapWord(pk(nearA)) + ', at ' + fm.hm(nearA.minute), wide: true }) : F.text(hw + ' since the cancel', 'None yet', { tone: 'muted', wide: true })],
+      F.text(hw + ' this trade date to ' + when, n2(pk(nearB)), { note: gapWord(pk(nearB)) + ', at ' + fm.hmIn(nearB.day, nearB.minute, { refDay: c.day }), wide: true,
+        tip: 'From ' + tdStartTxt + '; the order may have worked on earlier days too' }),
+      nearA ? F.text(hw + ' since the cancel', n2(pk(nearA)), { note: gapWord(pk(nearA)) + ', at ' + fm.hmIn(nearA.day, nearA.minute, { refDay: c.day }), wide: true }) : F.text(hw + ' since the cancel', 'None yet', { tone: 'muted', wide: true })],
       'at ' + T.hm),
     QP.group('Record', [F.chip('Source', src.label, { tone: 'plain', icon: 'info' }), F.text('Trade date', fm.dayLabel(c.day)), F.sentence(src.note, { tone: 'muted' })]),
   ];

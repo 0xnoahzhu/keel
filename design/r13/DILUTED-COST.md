@@ -10,6 +10,15 @@ Check: Diluted cost = Avg cost − everything realized with the stock ÷ shares 
 
 **What counts.** Trades of the stock itself in the account that is shown: the imported statements (tab History) and today's fills, in the order of their time. A trade counts once. A trade in shares that comes from an assigned or exercised option, or from a reinvested dividend, stands in the statement as a trade and counts at its price. **Not counted:** money of options, dividends, interest and fees that are not commissions.
 
+**The line below it: with options and dividends** (the owner, 2026-12-30). The number itself, the column and the head of the preview stay the stock alone, because it is compared with the price of the stock. In the explanation one line follows the sum:
+`With options and dividends | Options −143.90, dividends +127.50 | 145.49`
+= Diluted cost − (money of the settled options + dividends) ÷ shares held now, signed for a short position as the formula above.
+- *Options:* those of this stock that are settled: closed, expired, assigned or exercised, over the same statements and today's fills. What they brought in less what they cost, commissions included, **by the money of their trades, never by IBKR's Realized P/L**: an assigned option has 0 there, because IBKR moves its premium into the basis of the shares. The shares of the assignment stand among the trades of the stock at the strike, so the premium is counted here once and nowhere else. Example: a put of 100 sold at 3.00 and assigned: Diluted cost 100.00, with options 97.00. Of a part that was closed only that part counts, at the average of its opening; what is open does not.
+- *Dividends:* as they were paid, less the withholding tax, from the statements alone: IB Gateway does not tell of paid dividends. What is announced or accrued does not count. A payment in lieu counts like a dividend; for a short position it is money paid. A reinvested dividend is income here and a purchase above.
+- With only one of the two the line says "With options" or "With dividends"; with neither it is not there. When the diluted cost has no number, neither has this line, and it is not there.
+- "Options and dividends are not counted." goes. "Open options are not counted." stands there only while an option of this stock is open.
+- When the trades of an option do not add up (it was closed in the statements and opened before them), the line has a dash and says why.
+
 ## Where it stands
 1. *Preview of a stock position, head, on every tab:* "Held 600 @ 176.20 · Diluted cost 145.46 ›". The share of net liquidation left this line; it is a fact of Overview already.
 2. *A click on it* opens the tab Details, where the group stands under Position. The other tabs lead back. The number is not repeated among the facts of Position.
@@ -46,7 +55,9 @@ Check: Diluted cost = Avg cost − everything realized with the stock ÷ shares 
 | Since Oct 26 / Today | `10\u670826\u65e5\u8d77 / \u4eca\u5929` |
 | 105,720.25 paid / received | `\u5171\u4ed8 105,720.25 / \u5171\u6536` |
 | ÷ 600 shares | `÷ 600 \u80a1` |
-| Options and dividends are not counted. | `\u4e0d\u8ba1\u671f\u6743\u548c\u80a1\u606f\u3002` |
+| With options and dividends / With options / With dividends | `\u542b\u671f\u6743\u548c\u80a1\u606f / \u542b\u671f\u6743 / \u542b\u80a1\u606f` |
+| Options −143.90, dividends +127.50 | `\u671f\u6743 −143.90\uff0c\u80a1\u606f +127.50` |
+| Open options are not counted. | `\u672a\u5e73\u4ed3\u7684\u671f\u6743\u4e0d\u8ba1\u5165\u3002` |
 | Dec 1 – Dec 3 are not imported yet. | `12\u67081\u65e5\u81f33\u65e5\u5c1a\u672a\u5bfc\u5165\u3002` |
 | Earlier trades are not imported. | `\u66f4\u65e9\u7684\u6210\u4ea4\u6ca1\u6709\u5bfc\u5165\u3002` |
 | The imported trades add up to 100 shares, not 200. | `\u5bfc\u5165\u7684\u6210\u4ea4\u5408\u8ba1 100 \u80a1\uff0c\u4e0d\u662f 200 \u80a1\u3002` |

@@ -24,6 +24,29 @@ const scenario = A => {
 };
 const setMove = (A, m) => {m = Math.max(-20, Math.min(20, Math.round(m * 2) / 2)); A.put('account', {moveText: null}); return A.do.whatIf({on: true, move: m});};
 const level = (ex, nl) => {const r = nl ? ex / nl : 0; return r >= 0.25 ? ['comfortable', 'lvl'] : r >= 0.1 ? ['watch', 'lvl warn'] : ['low', 'lvl crit'];};
+// measure one text string in the tile's font so 1-row layout only runs when every caption, figure and sub-line fits whole
+let TX = null; const TW = new Map();
+const tw = (txt, sz, wt, mono, ls) => {
+  const s = String(txt || ''); if (!s) return 0;
+  const k = wt + (mono ? 'm' : 'u') + sz + '|' + s; let w = TW.get(k);
+  if (w == null) {
+    if (!TX && typeof document !== 'undefined') TX = document.createElement('canvas').getContext('2d');
+    if (TX) {TX.font = wt + ' ' + sz + 'px ' + (mono ? 'Menlo,"PingFang SC",monospace' : '-apple-system,"SF Pro Text","PingFang SC",sans-serif'); w = TX.measureText(s).width;}
+    else w = s.length * sz * (mono ? 0.602 : 0.56);
+    if (TW.size > 400) TW.clear(); TW.set(k, w);
+  }
+  return w + (ls ? s.length * ls * sz : 0);
+};
+const rowMode = (items, w) => {
+  if (!(w > 0)) return '';
+  const need = (t, i, hsz) => {
+    const cap = tw(t.cap, 11, 400, false, 0), val = tw(t.val, i ? 18 : hsz, i ? 500 : 600, true, i ? 0 : -0.02);
+    const sub = Math.max(t.hasSub ? tw(t.sub, 12, 400, true, 0) : 0, t.hasScen ? tw(t.scen, 12, 400, true, 0) : 0, t.bar ? 30 + tw(t.word, 11, 400, false, 0) : 0);
+    return Math.ceil(Math.max(cap, val, sub)) + (i ? 25 : 16) + 2;
+  };
+  const fits = (hsz, f0) => {const tot = f0 + 5; return items.every((t, i) => need(t, i, hsz) <= w * ((i ? 1 : f0) / tot));};
+  return fits(32, 1.52) ? '' : fits(28, 1.34) ? ' ac-h28' : w >= 590 ? ' ac-g3' : ' ac-g2';
+};
 
 // tiles: the six figures
 const tiles = (A, o, ac, sc) => {
@@ -39,9 +62,9 @@ const tiles = (A, o, ac, sc) => {
     it('excess', 'Excess liquidity', nn(ac.excessLiquidity), 'num ac-fig', H.excessLiquidity + ' Click for the margin outlook.', {click: pop, bar: ac.excessLiquidity != null, barCls: exL[1] + ' ac-bar', barStyle: 'width: ' + share.toFixed(1) + '%', word: ac.excessLiquidity != null ? exL[0] : '', ...scen(sc && sc.excessLiquidityAfter, nn)}),
     it('bp', 'Buying power', nn(ac.buyingPower), 'num ac-fig', H.buyingPower + ' Click for the margin outlook.', {click: pop, ...scen(sc && sc.buyingPowerAfter, nn)}),
   ];
-  const stamp = ac.replay ? 'As of ' + ac.asOf + ' on ' + F.dayLabel(st.replay.day) + '. IB keeps no other figures for past days.' : frz ? A.T.frozenSince(st.conn.lostAt) : 'as of ' + ac.asOf + (st.acct === 'demo' ? '' : ' · IB updates these about every 3 minutes');
-  const lay = o.layout === 'column' || o.layout === 'line' ? o.layout : 'row';
-  return {cls: 'ac-tiles ac-' + lay + (frz ? ' ac-frozen' : ''), items: lay === 'line' ? [{...items[0], cap: 'Net liq'}, {...items[1], hasSub: false}, {...items[4], cap: 'Excess liq', bar: false, tip: items[4].tip + ' Now: ' + items[4].word + '.'}] : items, stamp, stampCls: 'ac-stamp t-sub ' + (frz ? 'ac-warn' : 'muted'), line: lay === 'line', grid: lay !== 'line'};
+  const stamp = ac.replay ? (F.isNY() ? 'As of ' + ac.asOf + ' on ' + F.dayLabel(st.replay.day) : 'As of ' + F.dateTime(st.replay.minute < 0 ? st.replay.day - 1 : st.replay.day, st.replay.minute < 0 ? st.replay.minute + 1440 : st.replay.minute, {tz: true})) + '. IB keeps no other figures for past days.' : frz ? A.T.frozenSince(st.conn.lostAt) : 'as of ' + ac.asOf + (st.acct === 'demo' ? '' : ' · IB updates these about every 3 minutes');
+  const lay = o.layout === 'column' || o.layout === 'line' ? o.layout : 'row', rm = lay === 'row' ? rowMode(items, o.w) : '';
+  return {cls: 'ac-tiles ac-' + lay + rm + (frz ? ' ac-frozen' : ''), items: lay === 'line' ? [{...items[0], cap: 'Net liq'}, {...items[1], hasSub: false}, {...items[4], cap: 'Excess liq', bar: false, tip: items[4].tip + ' Now: ' + items[4].word + '.'}] : items, stamp, stampCls: 'ac-stamp t-sub ' + (frz ? 'ac-warn' : 'muted'), line: lay === 'line', grid: lay !== 'line'};
 };
 const detail = (A, ac) => {
   const d = (k, cap, v, help) => ({k: 'ac-d-' + k, cap, val: v, tip: help});
@@ -71,7 +94,7 @@ const whatif = (A, ac, sc) => {
       yHi: sg(hi, 0), yLo: sg(lo, 0), fill: 'width: ' + pct.toFixed(1) + '%', knob: 'left: ' + pct.toFixed(1) + '%',
       top, after: [{k: 'nl', cap: 'Net liquidation', val: nn(sc.netLiqAfter)}, {k: 'ex', cap: 'Excess liquidity', val: nn(sc.excessLiquidityAfter)}, {k: 'bp', cap: 'Buying power', val: nn(sc.buyingPowerAfter)}],
       total: sg(sc.total), totalCls: pnlCls(sc.total) + ' ac-big',
-      steps: [-10, -5, 5, 10].map(v => ({k: 'ac-m' + (v < 0 ? 'm' : 'p') + Math.abs(v), label: (v < 0 ? M : '+') + Math.abs(v) + '%', cls: 'btn sm' + (v === m ? ' pri' : ''), pick: () => setMove(A, v)})),
+      steps: [-10, -5, 5, 10].map(v => ({k: 'ac-m' + (v < 0 ? 'm' : 'p') + Math.abs(v), label: (v < 0 ? M : '+') + Math.abs(v) + '%', cls: 'seg-i' + (v === m ? ' on' : ''), pick: () => setMove(A, v)})),
       press: e => {const r = e.currentTarget.getBoundingClientRect(); setAt(e, r); A.drag(e, {threshold: 0, move: p => setAt(p.e, r)});},
       type: e => A.put('account', {moveText: e.target.value}),
       commit: () => {const t = st.account.moveText; if (t == null) return; const v = parseFloat(String(t).replace(M, '-').replace('%', '')); if (isFinite(v)) setMove(A, v); else A.put('account', {moveText: null});},
@@ -84,7 +107,7 @@ const marginPop = (A, ac) => {
   const p = A.st.ui.pop; if (!p || p.id !== 'account.margin') return {on: false};
   const la = ac.lookAhead || {}, pe = ac.postExpiration || {}, dt = ac.dayTradesLeft;
   return {on: true, ...KA.place(A, {w: 320, h: 330}, {side: 'bottom', align: 'start'}),
-    la: {title: 'Next margin change (IB look-ahead)', when: la.at ? 'at ' + la.at + ' ET' : '', val: nn(la.excessLiquidity), help: H.lookAhead},
+    la: {title: 'Next margin change (IB look-ahead)', when: la.at ? (/^[A-Z]/.test(la.at) ? la.at : 'at ' + la.at) + ' ' + F.tzName() : '', val: nn(la.excessLiquidity), help: H.lookAhead},
     pe: {title: 'After the options expiring ' + (pe.label || 'Dec 18'), val: nn(pe.excess), help: H.postExpiration},
     cushion: ac.cushion == null ? '–' : F.n(ac.cushion * 100, 1) + '%', cushionHelp: H.cushion,
     trades: dt == null ? '–' : String(dt), tradesHelp: H.dayTradesLeft,
@@ -97,7 +120,7 @@ KA.part('account', {
   vals: (A, o) => {
     o = o || {};
     const ac = KA.account(A), sc = scenario(A);
-    return A.memo('account.v.' + (o.layout || 'row'), [ac, sc, A.st.conn, A.st.ui.pop, A.st.account, A.st.whatIf, A.st.replay], () => ({
+    return A.memo('account.v.' + (o.layout || 'row'), [ac, sc, A.st.conn, A.st.ui.pop, A.st.account, A.st.whatIf, A.st.replay, F.timeKey(), o.w], () => ({
       tiles: tiles(A, o, ac, sc), detail: detail(A, ac), whatif: whatif(A, ac, sc), pop: marginPop(A, ac),
     }));
   },

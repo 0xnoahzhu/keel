@@ -2,8 +2,8 @@
    builder (320 to 440 wide), overlay (the column chooser popover options.cols). Options {sym, box: {w, h}, split, gateway}. Slice st.options. Prefix op-.
    Commands: options.exercise (positionId), options.prevExpiry, options.nextExpiry, options.clear, options.review, options.template (id), options.columns */
 (() => {
-const INNER = [['bid', 'Bid', 60], ['ask', 'Ask', 60], ['last', 'Last', 50], ['mark', 'Mark', 50], ['iv', 'IV', 46], ['delta', 'Delta', 56], ['gamma', 'Gamma', 60], ['theta', 'Theta', 56], ['vega', 'Vega', 52], ['oi', 'Open int.', 64], ['volume', 'Volume', 56]];
-const DEF = ['bid', 'ask', 'last', 'iv', 'delta', 'oi', 'volume'], SW = 96, ROWH = 26, CHIPW = 132;
+const INNER = [['bid', 'Bid', 70], ['ask', 'Ask', 70], ['last', 'Last', 58], ['mark', 'Mark', 58], ['iv', 'IV', 53], ['delta', 'Delta', 65], ['gamma', 'Gamma', 70], ['theta', 'Theta', 65], ['vega', 'Vega', 60], ['oi', 'Open int.', 74], ['volume', 'Volume', 65]];
+const DEF = ['bid', 'ask', 'last', 'iv', 'delta', 'oi', 'volume'], SW = 96, ROWH = 28, CHIPW = 140;
 const TIPS = {bid: 'Click to sell one of this contract', ask: 'Click to buy one of this contract', last: 'Last trade price', mark: 'IB mark price (theoretical)', iv: 'Implied volatility (IB model)', delta: 'Delta (IB model)', gamma: 'Gamma (IB model)', theta: 'Theta per day (IB model)', vega: 'Vega per volatility point (IB model)', oi: 'Open interest (yesterday, from IB)', volume: 'Volume today'};
 const WORDS = {bid: 'bid', mid: 'mid', ask: 'ask'}, F = () => KD.fmt, r2 = v => Math.round(v * 100) / 100, abs = Math.abs;
 const sdp = step => (step % 1 ? (abs(step * 10 - Math.round(step * 10)) > 1e-9 ? 2 : 1) : 0);
@@ -15,7 +15,7 @@ const tickOf = st => (st.conn.up ? st.tick : st.conn.lostTick);
 const fitCols = (chosen, w) => {
   const want = INNER.filter(c => chosen.includes(c[0])), out = [];
   let used = SW + 20;
-  for (const c of want) {if (used + 2 * c[2] > w && out.length >= 2) break; out.push(c); used += 2 * c[2];}
+  for (const c of want) {const cw = c[2]; if (used + 2 * cw > w && out.length >= 2) break; out.push([c[0], c[1], cw]); used += 2 * cw;}
   return out;
 };
 // strikes inside the expected move (±1 sigma)
@@ -106,7 +106,7 @@ KA.part('options', {
     const index = I.type === 'IND';
     const up = q && q.chg >= 0;
     const head = {sym, name: I.name, last: q ? Fm.n(q.last, Fm.dp(sym)) : '—', chg: q ? Fm.sg(q.chg) + ' (' + Fm.pct(q.chgPct) + ')' : '', chgCls: 'num op-chg ' + (up ? 'up' : 'down'),
-      arrowUp: !!up, arrowDn: !up, frozen, frozenText: frozen ? 'Frozen since ' + conn.lostAt + ' ET' : '', frozenTip: 'Not connected to IB Gateway: quotes and the chain stopped at ' + conn.lostAt + ' ET.',
+      arrowUp: !!up, arrowDn: !up, frozen, frozenText: frozen ? 'Frozen since ' + conn.lostAt + ' ' + Fm.tzName() : '', frozenTip: 'Not connected: quotes and the chain stopped at ' + conn.lostAt + ' ' + Fm.tzName() + '.',
       delayed: !!q && q.dataType === 'delayed', replay: !mom.live, replayText: 'IB keeps no history of option chains. This is today\'s chain.',
       tradeCls: 'btn sm' + (can.ok && !index ? '' : ' off'), why: index ? sym + ' is an index: it cannot be traded. Trade its ETF or its options.' : can.ok ? '' : can.why,
       tradable: !index, buy: () => A.do.ticket({sym, side: 'BUY'}), sell: () => A.do.ticket({sym, side: 'SELL'}), buyTip: 'Open the order ticket to buy ' + sym + ' shares', sellTip: 'Open the order ticket to sell ' + sym + ' shares'};
@@ -126,11 +126,11 @@ KA.part('options', {
     if (o.chipFit !== fit) A.after('options.fit', 0, () => A.put('options', {chipFit: fit}));
     const off = Math.min(o.chipOff[sym] || 0, Math.max(0, ex.length - fit)), more = ex.length > fit;
     const chips = {items: ex.slice(more ? off : 0, more ? off + fit : ex.length).map(e => ({k: 'op-exp-' + e.id, label: e.label, dte: e.dte ? e.dte + 'd' : 'Today', em: '±' + Fm.n(e.expectedMove, 2), earn: !!e.spansEarnings,
-      cls: 'op-chip' + (e.id === exp.id ? ' on' : ''), tip: e.long + ': ' + (e.dte ? e.dte + ' days left' : 'expires today') + ', expected move ±$' + Fm.n(e.expectedMove, 2) + ' (±' + Fm.n(e.expectedMovePct, 1) + '%). Last trade 4:00 PM ET.',
+      cls: 'seg-i op-chip' + (e.id === exp.id ? ' on' : ''), tip: e.long + ': ' + (e.dte ? e.dte + ' days left' : 'expires today') + ', expected move ±$' + Fm.n(e.expectedMove, 2) + ' (±' + Fm.n(e.expectedMovePct, 1) + '%). Last trade ' + Fm.hmIn(e.dte, 960, {tz: true, refDay: e.dte}) + '.',
       pick: () => A.put('options', x => ({exp: {...x.exp, [sym]: e.id}}))})),
       more, lCls: 'btn sm icon plain' + (more && off > 0 ? '' : ' off'), rCls: 'btn sm icon plain' + (more && off + fit < ex.length ? '' : ' off'),
       left: () => A.put('options', x => ({chipOff: {...x.chipOff, [sym]: Math.max(0, off - 1)}})), right: () => A.put('options', x => ({chipOff: {...x.chipOff, [sym]: Math.min(ex.length - fit, off + 1)}}))};
-    const grp = {exp: exp.long + ' · ' + (exp.dte ? exp.dte + (exp.dte === 1 ? ' day' : ' days') : 'expires today') + ' · Last trade 4:00 PM ET', expTip: 'IB\'s last trading time for this expiry (from contract details)'};
+    const grp = {exp: exp.long + ' · ' + (exp.dte ? exp.dte + (exp.dte === 1 ? ' day' : ' days') : 'expires today') + ' · Last trade ' + Fm.hmIn(exp.dte, 960, {tz: true, refDay: exp.dte}), expTip: 'IB\'s last trading time for this expiry (from contract details)'};
     // columns that fit, the grid template, the header
     const cols = fitCols(o.cols, chainW), n = cols.length, gc = cols.map(x => 'minmax(' + x[2] + 'px,1fr)');
     const tmpl = '--cols: ' + gc.slice().reverse().concat(['minmax(' + SW + 'px,1.2fr)'], gc).join(' ');
@@ -191,7 +191,7 @@ KA.part('options', {
     const chain = {focus: () => {if (!A.st.options.focus) A.put('options', {focus: true});}, blur: () => {if (A.st.options.focus) A.put('options', {focus: false});}, tmpl, ths, colMenu,
       colsBtn: e => A.do.pop('options.cols', e), em: 'Dashed lines: the expected move by ' + exp.label + ' (±$' + Fm.n(exp.expectedMove, 2) + ')'};
     // the column chooser popover
-    const pop = st.ui.pop, cp = pop && pop.id === 'options.cols' ? {on: true, ...KA.place(A, {w: 220, h: 24 * INNER.length + 80}, {side: 'bottom', align: 'end'}),
+    const pop = st.ui.pop, cp = pop && pop.id === 'options.cols' ? {on: true, ...KA.place(A, {w: 220, h: 26 * INNER.length + 80}, {side: 'bottom', align: 'end'}),
       items: INNER.map(x => {const fixed = x[0] === 'bid' || x[0] === 'ask', on = fixed || o.cols.includes(x[0]); return {k: 'op-col-' + x[0], t: x[1], box: 'chk' + (on ? ' on' : '') + (fixed ? ' off' : ''), cls: 'op-ci' + (fixed ? ' op-fixed' : ''), tip: fixed ? 'Bid and Ask are always shown' : '',
         pick: fixed ? null : () => A.put('options', y => ({cols: y.cols.includes(x[0]) ? y.cols.filter(z => z !== x[0]) : INNER.map(z => z[0]).filter(z => y.cols.includes(z) || z === x[0])}))};}),
       hasDropped: fitCols(o.cols, chainW).length < o.cols.length, dropped: 'Columns that do not fit this width are left out from the outside in.'} : {on: false};
@@ -258,7 +258,7 @@ function builder(A, sym, exp, c, gw) {
     {l: 'Largest loss', v: stats.unlimitedLoss ? 'Unlimited' : usd(stats.maxLoss), tip: 'The most the strategy can lose at expiry (IB model)', cls: 'down'},
     {l: 'Breakevens', v: stats.breakevens.length ? stats.breakevens.map(b => Fm.n(b, 2)).join(' · ') : 'None', tip: 'Prices at expiry where the strategy neither makes nor loses money'},
     {l: 'Chance of profit (IB model)', v: Fm.n(stats.pop * 100, 0) + '%', tip: 'Probability of profit at expiry from IB\'s implied volatility'},
-    {l: 'Buying power used', v: usd(stats.buyingPower), tip: gw >= 10.53 ? 'IB margin preview (IB Gateway 10.53+)' : 'Keel estimate: IB preview for combinations needs IB Gateway 10.53'},
+    {l: 'Buying power used', v: usd(stats.buyingPower), tip: gw >= 10.53 ? 'IB margin preview' : 'Keel estimate: IB preview for combinations needs version 10.53 of IBKR’s program'},
     {l: 'Delta', v: Fm.sg(stats.delta, 1), tip: 'Share-equivalent exposure to the stock (IB model)'},
     {l: 'Theta', v: Fm.sg(stats.theta, 2), tip: 'Dollars gained or lost per day from time decay (IB model)'},
     {l: 'Vega', v: Fm.sg(stats.vega, 2), tip: 'Dollars gained or lost per volatility point (IB model)'}].map(x => ({...x, cls: 'op-fv num' + (x.cls && x.v !== 'Unlimited' ? '' : '')})) : [];
@@ -280,9 +280,9 @@ function builder(A, sym, exp, c, gw) {
       tifs: ['DAY', 'GTC'].map(t => ({t, k: 'op-tif-' + t, cls: 'seg-i' + (s.tif === t ? ' on' : ''), pick: () => setSym(A, sym, {tif: t}), tip: t === 'DAY' ? 'Works until today\'s close' : 'Works until filled or cancelled'})),
       model: ivAvg != null ? 'IB model price at ' + Fm.n(ivAvg * 100, 0) + '% IV: ' + Fm.n(abs(px.mid), 2) : 'IB model price: Not offered by IBKR for this contract', hasImplied: implied != null,
       implied: implied != null ? Fm.n(typed, 2) + ' = IV ' + Fm.n(implied, 1) + '% (IB model)' : ''},
-    margin: gw >= 10.53 ? 'Margin: IB margin preview (IB Gateway 10.53+)' : 'Margin: Keel estimate. IB preview for combinations needs IB Gateway 10.53. Older versions show Keel\'s estimate.', marginTip: 'IB preview for combinations needs IB Gateway 10.53. Older versions show Keel\'s estimate.',
-    gwLine: gw >= 10.53 ? '' : 'IB preview for combinations needs IB Gateway 10.53. Older versions show Keel\'s estimate.',
-    hours: 'Regular hours, until ' + F().hm(KD.optionHours(sym).close) + ' ET', hoursTip: KD.optionHours(sym).ext ? 'To trade one contract in extended hours too, open it in the order window' : KD.HOURS.sentences.opt, reviewCls: 'btn pri' + (rv ? '' : ' off'), why: !has ? 'Add a leg first.' : !can.ok ? can.why : bad ? 'Type a valid net price first.' : '', whyText: has && !can.ok ? can.why : '',
+    margin: gw >= 10.53 ? 'Margin: IB margin preview' : 'Margin: Keel estimate. IB preview for combinations needs version 10.53 of IBKR’s program. Older versions show Keel\'s estimate.', marginTip: 'IB preview for combinations needs version 10.53 of IBKR’s program. Older versions show Keel\'s estimate.',
+    gwLine: gw >= 10.53 ? '' : 'IB preview for combinations needs version 10.53 of IBKR’s program. Older versions show Keel\'s estimate.',
+    hours: 'Regular hours, until ' + Fm.hmIn(0, KD.optionHours(sym).close, {tz: true, refDay: 0}), hoursTip: KD.optionHours(sym).ext ? 'To trade one contract in extended hours too, open it in the order window' : KD.HOURS.sentences.opt, reviewCls: 'btn pri' + (rv ? '' : ' off'), why: !has ? 'Add a leg first.' : !can.ok ? can.why : bad ? 'Type a valid net price first.' : '', whyText: has && !can.ok ? can.why : '',
     review: () => review(A, sym), clear: () => clearLegs(A, sym), clearCls: 'btn' + (has ? '' : ' off'), clearWhy: has ? '' : 'There is nothing to clear.'};
 }
 

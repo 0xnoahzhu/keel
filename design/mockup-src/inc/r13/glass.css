@@ -1,90 +1,239 @@
-/* ── r13/glass.css: the Liquid Glass of the controls (the owner, 2026-12-24: "the Liquid Glass effect of the controls has not been made"). Pasted last. Prefix lq.
+/* ── r13/glass.css: Liquid Glass on every button and choice control (the owner, 2026-12-25: GLASS-ALL.md). Pasted last. Prefix lq.
    One material in a few variables: a clear body, the rim of light with the glow it throws inward (--lq-in), the hairline and the shadow outside (--lq-out), the light under the
-   pointer (--lq-spot, --lq-lc), the lens at rest and on its way. A button wears it on ::before, so its own box never changes when it gives under a press (popovers measure that box);
-   a row of tabs or of time frames wears it itself: its ::before is the lens at rest, its ::after the lens on its way. r13/glass.js places and moves them.
-   Glass: the toolbar, the two buttons of the lock screen, rows of tabs, time frames, the buttons of a page's or a panel's bar, the main button of a window, menus and popovers.
-   Never glass: tables, rows and the buttons in them, charts, cards, figures, sheets; controls on a menu or a popover stay plain (no glass on glass). ── */
+   pointer (--lq-spot, --lq-lc), and the lens at rest and on its way. A button wears glass on ::before, so its own box never changes
+   when it gives under a press (popovers measure that box); a row of tabs or a segmented control wears it itself: ::before is the lens at rest, ::after the clear lens on its way.
+   Glass: every button, pop-up, pull-down, chip, tab row, segment row, stepper capsule, every field one writes in, the round close, tick boxes, and the knobs of switches and sliders — on pages, panels, sheets, popovers, menus and alerts.
+   Never glass: tables, rows, heads, sidebar/menu rows, charts, cards, figures, the track of a switch or slider (its colour says on or off), static tags, inline text links, sheet/panel/page grounds. ── */
 @property --lit{syntax:"<number>";inherits:false;initial-value:0}
 @property --lq-m{syntax:"<percentage>";inherits:false;initial-value:100%}
+@property --lq-ka{syntax:"<number>";inherits:true;initial-value:1}
+@property --lq-kb{syntax:"<number>";inherits:true;initial-value:.7}
+@property --lq-kc{syntax:"<number>";inherits:true;initial-value:.9}
 .keel{
---lq-body:rgba(255,255,255,.1);--lq-spot:.17;--lq-lc:#fff;--lq-ring:0 0 transparent;--lq-behind:blur(12px) saturate(1.5);--lq-over:rgba(62,62,70,.55);
+--lq-body:rgba(255,255,255,.1);--lq-choice:var(--lq-body);--lq-spot:.17;--lq-fspot:.12;--lq-lc:#fff;--lq-ring:0 0 transparent;--lq-behind:blur(12px) saturate(1.5);--lq-over:rgba(62,62,70,.55);
 --lq-in:inset 0 0 0 1px rgba(255,255,255,.075),inset 0 1px 0 rgba(255,255,255,.27),inset 0 -1px 0 rgba(255,255,255,.13),inset 0 6px 8px -5px rgba(255,255,255,.17),inset 0 -6px 9px -6px rgba(255,255,255,.13);
 --lq-out:0 0 0 .5px rgba(0,0,0,.5),0 1px 2px rgba(0,0,0,.3),0 5px 14px -2px rgba(0,0,0,.4);
 --lq-in-s:inset 0 0 0 1px rgba(255,255,255,.06),inset 0 1px 0 rgba(255,255,255,.2),inset 0 -1px 0 rgba(255,255,255,.09),inset 0 4px 5px -4px rgba(255,255,255,.15);
 --lq-out-s:0 0 0 .5px rgba(0,0,0,.45),0 1px 2px rgba(0,0,0,.28),0 2px 6px -1px rgba(0,0,0,.3);
 --lq-tint-in:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 1px 0 rgba(255,255,255,.34),inset 0 -1px 0 rgba(255,255,255,.13),inset 0 5px 6px -5px rgba(255,255,255,.36);
 --lq-tint-in-s:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 1px 0 rgba(255,255,255,.34),inset 0 -1px 0 rgba(255,255,255,.12),inset 0 3px 3px -3px rgba(255,255,255,.36);
---lq-pri:var(--tint);--lq-glow:rgba(var(--tint-rgb),.6);
+--lq-pri:var(--tint);--lq-tspot:.4;--lq-bspot:.7;--lq-glow:rgba(var(--tint-rgb),.6);
+--lq-on:rgba(var(--accent-rgb),.22);--lq-on-ring:inset 0 0 0 1px rgba(var(--accent-rgb),.42);
+--lq-red:rgba(205,58,50,.28);--lq-red-ink:#FFD4CF;
+--lq-warn:rgba(var(--warn-rgb),.18);--lq-warn-ink:#F2CA85;
+--lq-row-body:rgba(28,30,38,.74);--lq-row-red:rgba(68,26,30,.84);
 --lq-cell:rgba(255,255,255,.07);--lq-cell-p:rgba(255,255,255,.13);--lq-n:var(--ink2);--lq-n-on:rgba(255,255,255,.88);
 --lq-lens:linear-gradient(rgba(255,255,255,.2),rgba(255,255,255,.125));--lq-lifted:linear-gradient(#515159,#43434B);
 --lq-lens-sh:inset 0 0 0 .5px rgba(255,255,255,.12),inset 0 1px 0 rgba(255,255,255,.3),inset 0 -1px 0 rgba(255,255,255,.12),0 0 0 .5px rgba(0,0,0,.28),0 1px 3px rgba(0,0,0,.34);
 --lq-run:linear-gradient(155deg,rgba(255,255,255,.2),rgba(255,255,255,.03) 42%,rgba(255,255,255,.02) 62%,rgba(255,255,255,.13));
 --lq-run-sh:inset 0 0 0 1px rgba(255,255,255,.2),inset 1px 1.5px 1px rgba(255,255,255,.5),inset -1px -1.5px 1px rgba(255,255,255,.3),inset 5px 0 5px -4px rgba(130,190,255,.32),inset -5px 0 5px -4px rgba(255,190,150,.24),0 0 0 .5px rgba(0,0,0,.4),0 3px 9px rgba(0,0,0,.45)}
 .keel.light{
---lq-body:rgba(30,46,74,.034);--lq-spot:.95;--lq-over:rgba(240,243,243,.62);
+--lq-body:rgba(30,46,74,.034);--lq-spot:.95;--lq-fspot:.48;--lq-over:rgba(240,243,243,.62);
 --lq-in:inset 0 0 0 1px rgba(255,255,255,.82),inset 0 1.5px 0 rgba(255,255,255,.6),inset 0 2.5px 5px rgba(30,46,74,.085),inset 0 -5px 7px -3px rgba(255,255,255,.95);
 --lq-out:0 0 0 .5px rgba(30,46,74,.15),0 1px 1.5px rgba(30,46,74,.08),0 5px 12px -2px rgba(30,46,74,.14);
 --lq-in-s:inset 0 0 0 1px rgba(255,255,255,.8),inset 0 2px 3px rgba(30,46,74,.07),inset 0 -3px 4px -2px rgba(255,255,255,.9);
 --lq-out-s:0 0 0 .5px rgba(30,46,74,.16),0 1px 1.5px rgba(30,46,74,.09),0 2px 5px -1px rgba(30,46,74,.1);
 --lq-tint-in:inset 0 0 0 1px rgba(255,255,255,.14),inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.16),inset 0 5px 6px -5px rgba(255,255,255,.5);
 --lq-tint-in-s:inset 0 0 0 1px rgba(255,255,255,.14),inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.16),inset 0 3px 3px -3px rgba(255,255,255,.5);
+--lq-on:rgba(var(--accent-rgb),.16);--lq-on-ring:inset 0 0 0 1px rgba(var(--accent-rgb),.4);
+--lq-red:rgba(var(--c-r-rgb),.14);--lq-red-ink:var(--c-r-ink);
+--lq-warn:rgba(var(--warn-rgb),.16);--lq-warn-ink:var(--warn-ink);
+--lq-row-body:rgba(255,255,255,.86);--lq-row-red:rgba(255,236,234,.92);
 --lq-cell:rgba(30,46,74,.055);--lq-cell-p:rgba(30,46,74,.1);--lq-n-on:var(--ink2);
 --lq-lens:linear-gradient(rgba(255,255,255,.97),rgba(255,255,255,.84));--lq-lifted:linear-gradient(#FFFFFF,#FBFCFC);
 --lq-lens-sh:inset 0 0 0 .5px #fff,inset 0 -2px 3px -1px rgba(30,46,74,.07),0 0 0 .5px rgba(30,46,74,.15),0 1px 2.5px rgba(30,46,74,.2);
 --lq-run:linear-gradient(155deg,rgba(255,255,255,.42),rgba(255,255,255,.05) 42%,rgba(255,255,255,.04) 62%,rgba(255,255,255,.42));
 --lq-run-sh:inset 0 0 0 1px rgba(255,255,255,.92),inset 0 0 6px rgba(30,46,74,.2),inset 5px 0 5px -4px rgba(60,130,255,.3),inset -5px 0 5px -4px rgba(255,140,80,.22),0 0 0 .5px rgba(30,46,74,.24),0 3px 9px rgba(30,46,74,.24)}
 
-/* == 1. a glass button: in the toolbar, on the lock screen, in the bar of a page or of a panel (the same bars stand in r13/glass.js) == */
-.keel :is(.pk-win>.tb :is(.tb-group,.tb-search),:is(.lk-pick,.lk-unl).btn,:is(.pf-bar,.pk-gal-head,.ch-bar,.ch-acts,.gr-bar,.gr-otitle,.hs-bar,.op-head,.qp-bar,.qp-cmds) :is(.btn,.pull):not(.plain)){
-  position:relative;isolation:isolate;border-radius:999px;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
+/* == 1. glass buttons and controls everywhere (uniform (0,3,0) base specificity via :where so role overrides win cleanly by order; same set stands in r13/glass.js) == */
+.keel.keel.keel :where(.pk-win>.tb :is(.tb-group,.tb-search),.field.search,.btn,.pull,.popup,.chip,.x-ctl,.aw-one>.aw-kb,.ch-ivi,.gr-iv:not(.fixed),.pf-chip,.pf-x,.hs-chip,.nc-b,.tl-bl.tl-away,.lg-acct.lg-many,.lg-view,.dt-reader .dt-h>.link,.dt-arow .dt-rp):where(:not(.ch-strip *,.gr-tools *,.gr-end *,.gr-acts *,.tk-st *,.aw-st *,.sg-chip *,.hs-chip *,.ch-ivi *)){
+  position:relative;isolation:isolate;border-radius:999px;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--ink);
+  &:is(:hover,:active,.hov,.act){background:none;box-shadow:none}
   &::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
     background:radial-gradient(circle var(--lq-r,36px) at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--lq-lc) min(100%,calc(100%*var(--lq-spot)*var(--lit))),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));
     box-shadow:var(--lq-ring),var(--lq-i,var(--lq-in-s)),var(--lq-o,var(--lq-out-s));transition:transform .34s cubic-bezier(.3,1.55,.5,1),--lit .22s ease-out}
   &:hover::before{--lit:1}
   /* pressed: it gives a little; --fx and --fy are 3 px in its own size (r13/glass.js) */
   &:active::before{--lit:1.7;transform:scale(var(--fx,1),var(--fy,1));transition:transform .1s ease-out,--lit .08s}
-  &.off{--lq-body:var(--ctl-f);--lq-i:0 0 transparent;--lq-o:0 0 0 .5px rgba(var(--text-rgb),.1)}
+  &:is(.off,[disabled]){--lq-body:var(--ctl-f);--lq-i:0 0 transparent;--lq-o:0 0 0 .5px rgba(var(--text-rgb),.14);--lq-spot:0;color:var(--faint);opacity:1}
 }
+/* keep position:absolute on the three positioned glass controls */
+.keel.keel.keel :where(.lk-unl,.cd-l>.x-ctl,.cd-day .btn){position:absolute}
+/* keep 4.5:1 pressed on dark glass popovers, menus and alerts */
+.keel:not(.light) :is(.pop,.menu,.alert){--lq-spot:.1;--lq-fspot:.06}
+/* 3h: on white surfaces in the light look, give one-of-several capsules a darker ground so the white lens stands out at once */
+.keel.light:not(.g-reduced,.g-contrast) :is(.sheet,.pop,.alert,.gbox,.qp-panel,.ac-wi){--lq-choice:rgba(30,46,74,.095)}
+/* shape and geometry adjustments for kit controls that were plain or square */
+.keel.keel.keel :where(.btn.icon.mini){width:var(--h-ctl-mini);padding:0}
+.keel.keel.keel :where(.btn.plain:not(.icon)){padding:0 9px}
+.keel.keel.keel :where(.btn.plain.mini:not(.icon)){padding:0 8px}
+.keel.keel.keel :where(.btn.plain.icon){padding:0}
+.keel.keel.keel :where(.popup.plain){height:var(--h-ctl);margin-right:0;padding:0 24px 0 10px;
+  &::before{inset:0;width:auto;height:auto;border-radius:inherit}
+  &::after{right:4px}
+}
+.keel.keel.keel :where(.tk-day.btn){border-radius:12px}
+.keel.keel.keel :where(.pf-chip){padding:0 8px}
+.keel.keel.keel :where(.pf-x){border-radius:50%}
+.keel.keel.keel :where(.dt-reader .dt-h>.link,.dt-arow .dt-rp){display:inline-flex;align-items:center;height:var(--h-ctl-s);padding:0 9px;text-decoration:none}
+.keel.keel.keel :where(.lg-acct.lg-many,.lg-view){height:19px;padding:0 7px}
+/* round close: secondary word ink at rest, full under pointer */
+.keel.keel.keel :where(.x-ctl){border-radius:50%;color:var(--ink2);
+  &:hover{color:var(--text)}
+  &:active{color:var(--ink)}
+}
+/* search and find fields wear the glass of the search field in the toolbar (the owner, 2026-12-25); they do not give under a press, for one also drags in them to mark words */
+.keel.keel.keel :where(.field.search,.tb-search){&:active::before{transform:none}}
+.keel.keel.keel :where(.field.search){--lq-spot:var(--lq-fspot);padding:0 9px;gap:5px;
+  > .ic{flex:none;color:var(--ink2)}
+}
+/* and so does every other field (the owner, the same morning): price, quantity, note, name, address, date, the level of an alert, a cell of a table while one writes in it, the six places of the PIN.
+   Painted on the box itself, for an <input> has no ::before. A wrong value has a red rim; a field that is off lies flat */
+.keel.keel.keel :where(.field:not(.search),.gr-ren,.lk-cell){--lq-spot:var(--lq-fspot);border-radius:999px;color:var(--text);
+  background:radial-gradient(circle var(--lq-r,36px) at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--lq-lc) min(100%,calc(100%*var(--lq-spot)*var(--lit))),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));
+  box-shadow:var(--lq-ring),var(--lq-i,var(--lq-in-s)),var(--lq-o,var(--lq-out-s));transition:--lit .22s ease-out;
+  &:hover{--lit:1}
+  &:is(.err,.aw-bad){--lq-ring:inset 0 0 0 1.5px var(--c-r)}
+  &:is(.off,[disabled]){--lq-body:var(--ctl-f);--lq-i:0 0 transparent;--lq-o:0 0 0 .5px rgba(var(--text-rgb),.14);--lq-spot:0;color:var(--faint);opacity:1}
+}
+.keel.keel.keel :where(.lk-cells.bad .lk-cell){--lq-ring:inset 0 0 0 1.5px var(--c-r)}
+.keel.keel.keel :where(.field:not(.search)){padding:0 10px}
+.keel.keel.keel :where(.field.sm:not(.search,.wl-ren,.hs-d)){padding:0 9px}
+.keel.keel.keel :where(textarea.field){padding:9px 13px;border-radius:14px}
+.keel.keel.keel :where(.lk-cell){border-radius:11px}
+/* textarea placeholders missed in kit; dark placeholders tuned to keep >= 4.5:1 under the pointer */
+.keel .field::placeholder,.keel textarea.field::placeholder,.keel .gr-ren::placeholder{color:var(--ink2);opacity:1}
+.keel:not(.light) .field ::placeholder,.keel:not(.light) input.field::placeholder,.keel:not(.light) textarea.field::placeholder,.keel:not(.light) .gr-ren::placeholder,.keel:not(.light) .pal-in input::placeholder,.keel:not(.light) .tb-search .pal-ph{color:#C9C9CF;opacity:1}
+.keel.light.light :where(.tb-search){--lq-spot:var(--lq-fspot)}
+/* disabled order sub-field and its stepper lie flat instead of fading the glass to 0.4 */
+.keel.keel.keel .tk-sub.tk-dim :where(.field,.tk-st){--lq-body:var(--ctl-f);--lq-i:0 0 transparent;--lq-o:0 0 0 .5px rgba(var(--text-rgb),.14);--lq-spot:0;color:var(--faint);opacity:1}
+.keel.keel.keel .tk-sub.tk-dim .tk-st>.btn{color:var(--faint)}
+/* hide the tab lens behind an inline set rename in Charts */
+.keel .tabs[data-lq]:has(.gr-ren)::before{opacity:0}
+/* on the blue of a chosen row a cell one writes in is frosted, as the buttons there */
+.keel.keel.keel .tr:is(.on,.cur,.pk-msel) :where(.pf-cin){--lq-body:var(--lq-row-body);color:var(--text)}
 /* toolbar and lock screen: larger, and blurred behind, for something may lie there; under the buttons of a page there is only its flat ground */
-.keel :is(.pk-win>.tb :is(.tb-group,.tb-search),:is(.lk-pick,.lk-unl).btn){--lq-i:var(--lq-in);--lq-o:var(--lq-out);--lq-r:62px;
+.keel.keel.keel :where(.pk-win>.tb :is(.tb-group,.tb-search),:is(.lk-pick,.lk-unl).btn){--lq-i:var(--lq-in);--lq-o:var(--lq-out);--lq-r:62px;
   &::before{-webkit-backdrop-filter:var(--lq-behind);backdrop-filter:var(--lq-behind)}
 }
-.keel .lk-unl.lk-unl.btn{position:absolute}
-/* the one button of a group lights with its glass, not on a disc of its own; the bell stays lit while its popover is open */
 .keel .pk-win>.tb .tb-group .tb-btn:is(:hover,:active,.on){background:none}
 .keel .pk-win>.tb .tb-group:has(.tb-btn.on)::before{--lit:1}
-.keel:not(.light) :is(.tb-search,.lk-pick){--lq-spot:.075} /* grey words: they keep 4.5:1 under the light */
-/* on: a breath of the accent */
-.keel .ch-bar .btn.on{--lq-body:rgba(var(--accent-rgb),.2)}
-.keel:not(.light) .ch-bar .btn.on{--lq-spot:.045}
-.keel :is(.pf-bar,.pk-gal-head) .btn.danger{--lq-body:rgba(var(--c-r-rgb),.2)}
-/* tinted: lit in its own colour (white would turn it milky), deeper around the light, so that its words keep 4.5:1 */
-.keel .ch-acts .btn.up{--lq-c:var(--up)}
-.keel .ch-acts .btn.down{--lq-c:var(--down)}
-.keel :is(.tb-group.lg-tint,.pull.on,.btn.up,.btn.down):is(.tb *,.ch-bar *,.ch-acts *):not(.off){--lq-spot:.4;--lq-lc:color-mix(in srgb,var(--lq-c,var(--tint)) 90%,#fff);--lq-body:color-mix(in srgb,var(--lq-c,var(--tint)) var(--lq-m),#000);--lq-i:var(--lq-tint-in-s);transition:--lq-m .22s ease-out;
+.keel.keel:not(.light) :where(.tb-search,.lk-pick){--lq-spot:.075;color:var(--text)} /* muted hints keep 4.5:1 under the light */
+
+/* active toggle: a breath of the accent */
+.keel.keel.keel :where(.btn.on):where(:not(.off,[disabled],.ch-strip *,.pull,.tk-day)){--lq-body:var(--lq-on);--lq-ring:var(--lq-on-ring)}
+.keel.keel:not(.light) :where(.btn.on):where(:not(.off,[disabled],.ch-strip *,.pull,.tk-day)){--lq-spot:.07;color:var(--ink)}
+.keel.light.light :where(.btn.on):where(:not(.off,[disabled],.ch-strip *,.pull,.tk-day)){color:var(--accent-ink)}
+
+/* breath of red: words that delete, cancel or reset keep it at rest; icon-only delete/remove stays neutral at rest and turns red under pointer or press */
+.keel.keel.keel :where(.btn.danger,[data-k="pf-cancel-all"],[data-k^="pf-can-"],[data-k^="pf-wc-"],[data-k^="pf-wwc-"],[data-k="cmd-cancelorder"],[data-k="insp-del"],[data-k="pf-cols-reset"],[data-k="ac-wi-reset"],.pf-stmp .btn,:is([data-k^="wl-mg-x-"],[data-k="nt-del"],[data-k$="-del"].icon,[data-k="ll-rm"]):is(:hover,:active)):where(:not(.off,[disabled])){--lq-body:var(--lq-red);color:var(--lq-red-ink)}
+.keel.keel:not(.light) :where(.btn.danger,[data-k="pf-cancel-all"],[data-k^="pf-can-"],[data-k^="pf-wc-"],[data-k^="pf-wwc-"],[data-k="cmd-cancelorder"],[data-k="insp-del"],[data-k="pf-cols-reset"],[data-k="ac-wi-reset"],.pf-stmp .btn,:is([data-k^="wl-mg-x-"],[data-k="nt-del"],[data-k$="-del"].icon,[data-k="ll-rm"]):is(:hover,:active)):where(:not(.off,[disabled])){--lq-spot:.04}
+.keel.light.light :where(.btn.danger,[data-k="pf-cancel-all"],[data-k^="pf-can-"],[data-k^="pf-wc-"],[data-k^="pf-wwc-"],[data-k="cmd-cancelorder"],[data-k="insp-del"],[data-k="pf-cols-reset"],[data-k="ac-wi-reset"],.pf-stmp .btn,:is([data-k^="wl-mg-x-"],[data-k="nt-del"],[data-k$="-del"].icon,[data-k="ll-rm"]):is(:hover,:active)):where(:not(.off,[disabled])){--lq-spot:.4}
+
+/* warning amber on live Confirm and alert badge */
+.keel.keel.keel :where(.btn.rv-live):where(:not(.off,[disabled])){--lq-body:var(--lq-warn);--lq-ring:inset 0 0 0 1px var(--warn);color:var(--lq-warn-ink)}
+.keel.keel:not(.light) :where(.btn.rv-live,.ch-aln):where(:not(.off,[disabled])){--lq-spot:.04;color:var(--lq-warn-ink)}
+
+/* tinted: main buttons share one --tint blue (with Buy green and Sell red); chosen values wear the grey lens instead */
+.keel.keel.keel :where(.btn.up,.op-bs.op-buy,[data-k="op-buy-sh"],[data-k="op-buy100"],[data-k="cmd-buy"],[data-k="cmd-buyagain"]):where(:not(.off,[disabled])){--lq-c:var(--up);color:var(--on-accent)}
+.keel.keel.keel :where(.btn.down,.op-bs.op-sell,[data-k="op-sell-sh"],[data-k="op-sell100"],[data-k="cmd-sell"],[data-k="cmd-sellagain"]):where(:not(.off,[disabled])){--lq-c:var(--down);color:var(--on-accent)}
+.keel.keel.keel :where(.btn.pri,.tb-group.lg-tint,.tl-bl.tl-away,.btn.up,.btn.down,.op-bs.op-buy,.op-bs.op-sell,[data-k="op-buy-sh"],[data-k="op-sell-sh"],[data-k="op-buy100"],[data-k="op-sell100"],[data-k="cmd-buy"],[data-k="cmd-sell"],[data-k="cmd-buyagain"],[data-k="cmd-sellagain"]):where(:not(.off,[disabled],.ch-strip *)){
+  --lq-spot:var(--lq-tspot);--lq-lc:color-mix(in srgb,var(--lq-c,var(--lq-pri)) 90%,#fff);--lq-body:color-mix(in srgb,var(--lq-c,var(--lq-pri)) var(--lq-m),#000);--lq-i:var(--lq-tint-in-s);transition:--lq-m .22s ease-out;
   &:hover{--lq-m:88%}
   &:active{--lq-m:78%}
   &.lg-tint{--lq-i:var(--lq-tint-in)}
 }
-.keel:not(.light) .ch-acts.ch-acts .btn:is(.up,.down):not(.off){--lq-m:100%;--lq-spot:.7;--lq-lc:color-mix(in srgb,var(--lq-c) 72%,#fff)} /* dark words: more light only helps them */
-/* the tools of a chart: one strip of glass, the tools on it plain; Extended Hours, while it is on, is a breath of the accent in it */
-.keel .ch-bar .ch-strip{display:flex;align-items:center;flex:none;border-radius:999px;transition:--lit .22s ease-out;box-shadow:var(--lq-ring),var(--lq-in-s),var(--lq-out-s);
+.keel.keel.keel :where(.btn.pri,.tb-group.lg-tint,.tl-bl.tl-away):where(:not(.off,[disabled])){color:var(--on-tint)}
+.keel.keel.keel :where(.btn.pri):where(:not(.sm,.mini,.off,[disabled])){--lq-i:var(--lq-tint-in);--lq-o:0 1px 2px rgba(0,0,0,.22),0 4px 10px -4px var(--lq-glow);--lq-r:70px}
+.keel.keel.keel :where(.btn.pri:is(.sm,.mini)):where(:not(.off,[disabled])){--lq-o:0 1px 2px rgba(0,0,0,.22),0 3px 7px -3px var(--lq-glow)}
+.keel.keel:not(.light) :where(.btn.up,.btn.down,.op-bs.op-buy,.op-bs.op-sell,[data-k="op-buy-sh"],[data-k="op-sell-sh"],[data-k="op-buy100"],[data-k="op-sell100"],[data-k="cmd-buy"],[data-k="cmd-sell"],[data-k="cmd-buyagain"],[data-k="cmd-sellagain"]):where(:not(.off,[disabled])){--lq-m:100%;--lq-spot:var(--lq-bspot);--lq-lc:color-mix(in srgb,var(--lq-c) 72%,#fff)}
+.keel :is([data-k="cmd-buy"],[data-k="cmd-sell"],[data-k="cmd-buyagain"],[data-k="cmd-sellagain"]):not(.off)>.kbd{color:var(--on-accent);background:rgba(0,0,0,.14)}
+.keel.light :is([data-k="cmd-buy"],[data-k="cmd-sell"],[data-k="cmd-buyagain"],[data-k="cmd-sellagain"]):not(.off)>.kbd{background:rgba(255,255,255,.2)}
+
+/* single-piece chosen capsule: inner grey lens with the same inset (3 px standard, 2 px small), never blue */
+.keel.keel.keel :where(.aw-one>.aw-kb,.ch-ivi,.tk-day,.chip.on,.pull.on):where(:not(.off,[disabled],.ch-strip *,.gr-tools *,.gr-end *)){--lq-body:var(--lq-choice)}
+.keel.keel.keel :where(.chip.on,.aw-one>.aw-kb.on,.ch-ivi.on,.tk-day.on):where(:not(.off,[disabled],.ch-strip *,.gr-tools *,.gr-end *)){
+  --lq-li:3px;color:var(--ink);font-weight:600;
+  &::before{z-index:-2}
+  &::after{content:"";position:absolute;inset:var(--lq-li);z-index:-1;border-radius:inherit;pointer-events:none;background:var(--lq-lens);box-shadow:var(--lq-lens-sh)}
+}
+.keel.keel.keel :where(.chip.on,.aw-one>.aw-kb.on,.ch-ivi.on):where(:not(.off,[disabled])){--lq-li:2px}
+.keel.keel.keel :where(.tk-day.on):where(:not(.off,[disabled]))::after{border-radius:8px}
+.keel .ch-rpi:hover{background:var(--lq-cell)}
+.keel .ch-rpi:active{background:var(--lq-cell-p)}
+.keel .ch-rpi.on{background:var(--lq-lens);box-shadow:var(--lq-lens-sh);color:var(--ink)}
+.keel .ch-rpi.on .ch-rplab{font-weight:600}
+.keel.keel.keel :where(.pull.on):where(:not(.off,[disabled],.ch-strip *,.gr-tools *,.gr-end *)){
+  color:var(--ink);font-weight:600;
+  background:radial-gradient(circle var(--lq-r,36px) at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--lq-lc) min(100%,calc(100%*var(--lq-spot)*var(--lit))),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));
+  box-shadow:var(--lq-ring),var(--lq-i,var(--lq-in-s)),var(--lq-o,var(--lq-out-s));
+  &:hover{--lit:1}
+  &::before{inset:2px;background:var(--lq-lens);box-shadow:var(--lq-lens-sh)}
+  &:active::before{transform:none}
+}
+.keel:not(.light) :is(.op-chip.on .op-dte,.aw-rb.on .aw-rc,.ch-ivi.on .ch-ivsub,.ch-rpi.on .ch-rpsub){color:var(--ink2);opacity:1}
+
+/* buttons and order chips on a selected accent row: frosted glass so they keep 4.5:1 over the blue fill */
+.keel.keel.keel :where(.tr:is(.on,.pk-msel) :is(.btn,.pf-chip)):where(:not(.off,[disabled])){--lq-body:var(--lq-row-body);color:var(--ink)}
+.keel.keel.keel :where(.tr:is(.on,.pk-msel) :is(.btn.danger,[data-k^="pf-can-"],[data-k^="pf-wc-"],[data-k^="pf-wwc-"])):where(:not(.off,[disabled])){--lq-body:var(--lq-row-red);color:var(--lq-red-ink)}
+.keel.keel.keel .tr:is(.on,.pk-msel) :where(.btn):is(.off,[disabled]){--lq-body:rgba(255,255,255,.12);--lq-o:0 0 0 .5px rgba(255,255,255,.3);color:rgba(255,255,255,.68)}
+
+/* compound glass capsules: one piece of glass around inner parts, the parts inside plain */
+/* chart tools strip and Charts page grouped controls */
+.keel :is(.ch-bar .ch-strip,.gr-bar .gr-tools,.gr-bar .gr-end){display:flex;align-items:center;flex:none;border-radius:999px;transition:--lit .22s ease-out;box-shadow:var(--lq-ring),var(--lq-in-s),var(--lq-out-s);
   background:radial-gradient(circle 62px at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--lq-lc) min(100%,calc(100%*var(--lq-spot)*var(--lit))),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));
   &:hover{--lit:.6}
-  & :is(.btn,.pull):not(.plain){background:none;&::before,&:active::before{inset:2px;background:none;box-shadow:none;transform:none}
+  & :is(.btn,.pull,.gr-lens){position:relative;isolation:isolate;border-radius:999px;background:none;box-shadow:none;color:var(--ink);
+    &::before{content:"";position:absolute;inset:2px;z-index:-1;border-radius:inherit;pointer-events:none}
+    &:is(:hover,:active){background:none}
     &:hover::before{background:var(--lq-cell)}
     &:active::before{background:var(--lq-cell-p)}
-    &.btn.on::before{background:rgba(var(--accent-rgb),.2)}
-    &.pull.on::before{background:var(--tint)}}
+    &.btn.on::before{background:var(--lq-on)}
+    &.pull.on{color:var(--ink);font-weight:600;&::before{background:var(--lq-lens);box-shadow:var(--lq-lens-sh)}}}
 }
-/* two small buttons over a chart tile: one piece of glass, the buttons on it plain */
+/* two small buttons over a chart tile */
 .keel .gr-acts{border-radius:999px;background:var(--lq-over);box-shadow:var(--lq-ring),var(--lq-in-s),var(--lq-out-s);-webkit-backdrop-filter:var(--lq-behind);backdrop-filter:var(--lq-behind);
-  & :is(.btn,.gr-x){border-radius:999px;background:none;color:var(--text)}
+  & :is(.btn,.gr-x){border-radius:999px;background:none;box-shadow:none;color:var(--ink)}
   & :is(.btn,.gr-x):not(.off):hover{background:var(--lq-cell)}
   & :is(.btn,.gr-x):not(.off):active{background:var(--lq-cell-p)}
 }
+/* minus and plus beside a number: one capsule of glass with two halves and a hairline between them */
+.keel :is(.tk-st,.aw-st){position:relative;isolation:isolate;gap:0;border-radius:999px;
+  &::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
+    background:radial-gradient(circle 36px at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--lq-lc) min(100%,calc(100%*var(--lq-spot)*var(--lit))),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));
+    box-shadow:var(--lq-ring),var(--lq-in-s),var(--lq-out-s);transition:transform .34s cubic-bezier(.3,1.55,.5,1),--lit .22s ease-out}
+  &:hover::before{--lit:1}
+  &:active::before{--lit:1.7;transform:scale(var(--fx,1),var(--fy,1));transition:transform .1s ease-out,--lit .08s}
+  &::after{content:"";position:absolute;pointer-events:none;background:rgba(var(--text-rgb),.18)}
+}
+.keel .tk-st{height:var(--h-ctl);
+  &::after{left:50%;top:5px;bottom:5px;width:1px;margin-left:-.5px}
+  &>.btn{position:relative;isolation:isolate;width:24px;height:24px;padding:0;background:none;box-shadow:none;color:var(--ink);border-radius:999px 0 0 999px;
+    &::before{content:"";position:absolute;inset:2px 1px 2px 2px;z-index:-1;border-radius:999px 2px 2px 999px;pointer-events:none}
+    &:last-child{border-radius:0 999px 999px 0;&::before{inset:2px 2px 2px 1px;border-radius:2px 999px 999px 2px}}
+    &:is(:hover,:active){background:none}
+    &:hover::before{background:var(--lq-cell)}
+    &:active::before{background:var(--lq-cell-p)}}
+}
+.keel .aw-st{width:18px;height:var(--h-ctl);
+  &::after{top:50%;left:3px;right:3px;height:1px;margin-top:-.5px}
+  &>.aw-sb{position:relative;isolation:isolate;width:18px;height:12px;background:none;color:var(--ink2);border-radius:999px 999px 0 0;
+    &::before{content:"";position:absolute;inset:1.5px 1.5px .5px;z-index:-1;border-radius:999px 999px 2px 2px;pointer-events:none}
+    &:last-child{border-radius:0 0 999px 999px;&::before{inset:.5px 1.5px 1.5px;border-radius:2px 2px 999px 999px}}
+    &:hover{background:none;color:var(--ink);&::before{background:var(--lq-cell)}}
+    &:active{background:none;color:var(--ink);&::before{background:var(--lq-cell-p)}}}
+}
+/* inner dismiss/star icon inside a glass chip stays plain */
+.keel :is(.sg-chip .sg-x,.hs-chip .btn,.ch-ivi .ch-star:not(.on)){border-radius:50%;background:none;box-shadow:none;color:inherit;
+  &:hover{background:var(--lq-cell)}
+  &:active{background:var(--lq-cell-p)}
+}
+.keel .ch-ivi .ch-star.on{border-radius:50%;background:none;box-shadow:none;
+  &:hover{background:var(--lq-cell)}
+  &:active{background:var(--lq-cell-p)}
+}
 
-/* == 2. rows of tabs and time frames: a glass bar, and the chosen one under a lens == */
+/* == 2. rows of tabs, time frames and segments: a glass capsule, and the chosen one as a grey lens == */
 .keel :is(.tabs,.seg)[data-lq]{position:relative;isolation:isolate;
   &::before,&::after{content:"";position:absolute;left:calc(var(--lx)*1px + var(--li,0px));width:calc(var(--lw)*1px - 2*var(--li,0px));top:var(--ly,0px);bottom:var(--ly,0px);border-radius:999px;pointer-events:none;transform:scale(var(--sx,1),var(--sy,1))}
   &::before{z-index:0}
@@ -92,21 +241,43 @@
   &>*{position:relative;z-index:1}
 }
 .keel :is(.tabs,.seg)[data-lq=none]::before{opacity:0}
+.keel .seg[data-lq=none]>.seg-i{position:relative;isolation:isolate;
+  &::before{content:"";position:absolute;inset:2px;z-index:-1;border-radius:inherit;pointer-events:none}
+  &:hover::before{background:var(--lq-cell)}
+  &:active::before{background:var(--lq-cell-p)}
+}
 .keel .tabs[data-lq]{--ly:4px}
 .keel .tabs.sm[data-lq]{--ly:3px}
 .keel .tabs[data-lq]>.tab.on,.keel .tabs[data-lq]>.tab.on:hover,.keel .seg[data-lq]>.seg-i.on,.keel .seg[data-lq]>.seg-i.on:hover{background:none}
-.keel :is(.tabs,.seg.ch-pins,.seg.gr-ivs){border-radius:999px;color:var(--ink);transition:--lit .22s ease-out;
-  background:radial-gradient(circle 62px at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--lq-lc) min(100%,calc(100%*var(--lq-spot)*var(--lit))),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));box-shadow:var(--lq-ring),var(--lq-in),var(--lq-out);
+.keel .tabs>.tab.on,.keel .seg>.seg-i:not(.aw-rb).on{font-weight:600}
+.keel .seg>.seg-i.off{color:var(--faint);opacity:1;pointer-events:none}
+.keel [data-lq-t]{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;row-gap:0}
+.keel [data-lq-t]::after{content:attr(data-lq-t);height:0;overflow:hidden;visibility:hidden;font-weight:600;white-space:nowrap;pointer-events:none}
+.keel :is(.aw-seg,.op-expseg)>.seg-i:not(.on)+.seg-i:not(.on){background:linear-gradient(rgba(var(--text-rgb),.18),rgba(var(--text-rgb),.18)) 0/1px 14px no-repeat}
+.keel .aw-rules>.seg-i:not(.on)+.seg-i:not(.on){background:linear-gradient(rgba(var(--text-rgb),.18),rgba(var(--text-rgb),.18)) 0/1px 22px no-repeat}
+.keel :is(.tabs,.seg,.seg.sm,.seg.mini){border-radius:999px;color:var(--ink);transition:--lit .22s ease-out;
+  background:radial-gradient(circle 62px at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--lq-lc) min(100%,calc(100%*var(--lq-spot)*var(--lit))),transparent),transparent),linear-gradient(var(--lq-choice),var(--lq-choice));box-shadow:var(--lq-ring),var(--lq-in),var(--lq-out);
   &:hover{--lit:.6}
-  &[data-lq]::before{background:var(--lq-lens);box-shadow:var(--lq-lens-sh)}
 }
+.keel .tabs[data-lq]::before{background:var(--lq-lens);box-shadow:var(--lq-lens-sh)}
 .keel .tabs>.tab:hover{background:var(--lq-cell)}
 .keel .tabs>.tab:active{background:var(--lq-cell-p)}
-.keel .seg:is(.ch-pins,.gr-ivs){--ly:2px;--li:2px;box-shadow:var(--lq-ring),var(--lq-in-s),var(--lq-out-s);
-  &>.seg-i{border-radius:999px;background-clip:content-box}
-  &>.seg-i:not(.on):hover{background:none}
-  &>.seg-i.on{color:var(--ink);background:none}
+.keel .seg{--sh:var(--h-ctl);--ly:3px;--li:3px;box-shadow:var(--lq-ring),var(--lq-in-s),var(--lq-out-s);
+  &>.seg-i{border-radius:999px;background-clip:content-box;color:var(--ink);transition:color .14s ease-out}
+  &>.seg-i:not(.on):is(:hover,:active,.hov,.act){background:none}
+  &.seg>.seg-i{min-width:calc(1.5*var(--sh))}
+  &>.seg-i>.ic:only-child{width:calc(.3*var(--sh) + 7.5px);height:calc(.3*var(--sh) + 7.5px);vertical-align:0}
+  &.off{--lq-spot:0;background:var(--ctl-f);box-shadow:0 0 0 .5px rgba(var(--text-rgb),.14);opacity:1;
+    &::before{background:rgba(var(--text-rgb),.12);box-shadow:none}
+    &>.seg-i,&>.seg-i.on{color:var(--faint)}}
 }
+.keel .seg.sm{--sh:var(--h-ctl-s);--ly:2px;--li:2px}
+.keel .seg.mini{--sh:var(--h-ctl-mini);--ly:2px;--li:2px}
+.keel .tb .seg{--sh:var(--h-bar)}
+.keel :is(.pf-bar,.pk-gal-head,.gr-bar) .seg.sm,.keel .qp-range{--sh:var(--h-ctl-l);--ly:3px;--li:3px}
+.keel .tl-hd .tl-sp{--sh:var(--h-ctl-s)}
+.keel .tk-seg.sm{--sh:var(--h-ctl)}
+.keel :is(.pf-bar,.pk-gal-head,.gr-bar) .btn.sm.icon>.ic.s{width:calc(.3*var(--h-ctl-l) + 7.5px);height:calc(.3*var(--h-ctl-l) + 7.5px)}
 /* the number beside a name: readable on the bar, on the lens and under the light */
 .keel .tabs>.tab>.pf-n{color:var(--lq-n);transition:color .16s}
 .keel .tabs>.tab:is(.on,:hover)>.pf-n{color:var(--lq-n-on)}
@@ -114,79 +285,78 @@
 .keel .pf{isolation:isolate}
 .keel .pf-bar{position:relative;z-index:1}
 /* before the script has run the chosen one still shows */
-.keel :is(.tabs,.seg.ch-pins,.seg.gr-ivs):not([data-lq])>.on{background:var(--g-sel);border-radius:999px}
-/* on a popover: plain, the chosen one a quiet fill (no glass on glass) */
-.keel :is(.pop,.menu,.alert) .tabs{background:var(--ctl-f);box-shadow:none;
-  &[data-lq]::before{background:var(--g-sel);box-shadow:none}
-  &[data-lq]::after{display:none}
-  &>.tab:hover{background:var(--g-hov)}
-}
+.keel .tabs:not([data-lq])>.on{background:var(--g-sel);border-radius:999px}
+.keel .seg:not([data-lq])>.seg-i.on{background:var(--lq-lens);box-shadow:var(--lq-lens-sh);border-radius:999px}
 /* a tab that is carried to another place is the lens, lifted; opaque, for it passes over the other names. The chosen one that waits meanwhile keeps its lens */
 .keel .tabs.cr-mv[data-lq]::before{opacity:0}
 .keel .tabs.cr-mv[data-lq]>.tab.on:not(.cr-lift){border-radius:999px;background:var(--lq-lens);box-shadow:var(--lq-lens-sh)}
 .keel .tabs.cr-mv[data-lq]>.tab.cr-lift{border-radius:999px;background:var(--lq-lifted);box-shadow:var(--lq-lens-sh),0 5px 12px rgba(0,0,0,.24)}
 
-/* == 3. segmented controls: the system's shape at rest; pressed or dragged the thumb is a lens (data-lq=live) == */
-.keel .seg[data-lq]:not(.ch-pins,.gr-ivs)::before{border-radius:inherit;background:var(--tint)}
+/* == 3. one of several: the same grey lens everywhere (tabs, time frames, filters, alert choices, single-piece capsules), always half as wide again as high. Blue stays only for
+   the main button, switches that are on, tick boxes, radios, selected table rows, and picture rings. Pressed or dragged a segment lens turns clear (data-lq=live) == */
+.keel .seg[data-lq]:not(.off)::before{background:var(--lq-lens);box-shadow:var(--lq-lens-sh)}
 .keel .seg[data-lq]::before,.keel .seg[data-lq]::after{transition:opacity .16s ease-out}
-.keel .seg[data-lq]>.seg-i{transition:color .14s ease-out}
 .keel .seg[data-lq=live]::before{opacity:0}
 .keel .seg[data-lq=live]::after{opacity:1}
-.keel .seg[data-lq=live]:not(.ch-pins,.gr-ivs)>.seg-i.on{color:var(--text)}
-.keel .seg[data-lq=live]>.seg-i:hover,.keel .seg[data-lq=live]>.seg-i:active{background-image:none;background-color:transparent}
+.keel .seg[data-lq=live]>.seg-i.on{color:var(--ink)}
+.keel .seg[data-lq=live]>.seg-i:hover,.keel .seg[data-lq=live]>.seg-i:active{background:none}
 
-/* == 4. the main button of a window or of a sheet: tinted glass. Small ones confirm something inside a page or stand for a chosen value (What If): they stay a plain fill == */
-.keel .btn.pri:is(:not(.sm,.mini),.pf-drop *):not(.off,[disabled],.pop *,.menu *,.alert *,.nt-rb *){
-  --lq-body:color-mix(in srgb,var(--lq-pri) var(--lq-m),#000);position:relative;isolation:isolate;overflow:visible;background:none;box-shadow:none;transition:--lq-m .2s;
-  &::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
-    background:radial-gradient(circle 70px at var(--mx,50%) var(--my,50%),color-mix(in srgb,color-mix(in srgb,var(--tint) 90%,#fff) calc(45%*var(--lit)),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));
-    box-shadow:var(--lq-ring),var(--lq-tint-in),0 1px 2px rgba(0,0,0,.22),0 4px 10px -4px var(--lq-glow);transition:transform .34s cubic-bezier(.3,1.55,.5,1),--lit .22s ease-out}
-  &:hover{--lq-m:88%}
-  &:hover::before{--lit:1}
-  &:active{--lq-m:78%}
-  &:active::before{--lit:1.55;transform:scale(var(--fx,1),var(--fy,1));transition:transform .1s ease-out,--lit .08s}
-}
-
-/* == 5. the system's own controls: their knob is a lens while it is pressed == */
-.keel{--lq-knob:linear-gradient(155deg,rgba(255,255,255,.72),rgba(255,255,255,.3) 50%,rgba(255,255,255,.55));--lq-knob-sh:inset 0 0 0 .5px rgba(255,255,255,.85),inset 0 0 4px rgba(20,30,50,.18),0 0 0 .5px rgba(20,30,50,.2),0 2px 6px rgba(0,0,0,.32)}
+/* == 4. switches, sliders, tick boxes: the knob is glass, milky at rest and a clear lens while it is held (macOS: only while held; the owner wants one look, 2026-12-25). The track keeps its colour and
+   gets the rim of light: on or off has to be seen at a glance == */
+.keel{--lq-knob0-sh:inset 0 0 0 .5px #fff,inset 0 -2px 2.5px -.5px rgba(20,30,50,.2),0 0 0 .5px rgba(20,30,50,.2),0 1px 3px rgba(0,0,0,.32);--lq-off:rgba(var(--text-rgb),.17);--lq-tick:inset 0 0 0 1px rgba(var(--text-rgb),.26);--lq-on-out:0 0 0 .5px rgba(0,0,0,.2);
+--lq-knob-sh:inset 0 0 0 .5px rgba(255,255,255,.85),inset 0 0 4px rgba(20,30,50,.18),0 0 0 .5px rgba(20,30,50,.2),0 2px 6px rgba(0,0,0,.32)}
+.keel.keel .sw{background:var(--lq-off);box-shadow:var(--lq-ring),var(--lq-in-s),var(--lq-out-s)}
+.keel.keel .sw.on{background:var(--tint);box-shadow:var(--lq-ring),var(--lq-tint-in-s),var(--lq-on-out)}
+.keel.keel .sw.on.tk-bad{background:var(--down)}
+.keel.keel .sw::after,.keel.keel .slider-knob{background:var(--lq-knob0,linear-gradient(160deg,rgba(255,255,255,var(--lq-ka)),rgba(255,255,255,var(--lq-kb)) 55%,rgba(255,255,255,var(--lq-kc))));box-shadow:var(--lq-knob0-sh)}
+.keel.keel :is(.chk:not(.mi),.radio){background:var(--lq-body);box-shadow:var(--lq-tick),var(--lq-in-s),var(--lq-out-s)}
+.keel.keel :is(.chk.on:not(.mi),.chk.mix,.radio.on){background:var(--tint);box-shadow:var(--lq-ring),var(--lq-tint-in-s),var(--lq-on-out)}
 .keel .sw{transition:background-color .22s;
-  &::after{transition:transform .32s cubic-bezier(.32,1.35,.5,1),background-color .16s,box-shadow .16s}
+  &::after{transition:transform .32s cubic-bezier(.32,1.35,.5,1),--lq-ka .16s ease-out,--lq-kb .16s ease-out,--lq-kc .16s ease-out,box-shadow .16s ease-out}
   &:active{filter:none}
 }
-.keel :is(.sw:active,.gr-lens:active .sw)::after{transform:scale(1.2,1.34);background:var(--lq-knob);box-shadow:var(--lq-knob-sh)}
-.keel :is(.sw.on:active,.gr-lens:active .sw.on)::after{transform:translateX(12px) scale(1.2,1.34)}
-.keel .slider-knob{transition:transform .26s cubic-bezier(.32,1.4,.5,1),background-color .16s,box-shadow .16s}
-.keel :is(.slider,.ac-wi-sl):active .slider-knob{transform:scale(1.22,1.3);background:var(--lq-knob);box-shadow:var(--lq-knob-sh)}
+.keel.keel :is(.sw:active,.sw[data-lq-sw],.gr-lens:active .sw,.tk-swrow:active .sw):not(.off)::after{--lq-ka:.72;--lq-kb:.3;--lq-kc:.55;transform:scale(1.2,1.34);box-shadow:var(--lq-knob-sh)}
+.keel.keel :is(.sw.on:active,.gr-lens:active .sw.on,.tk-swrow:active .sw.on):not(.off,[data-lq-sw])::after{transform:translateX(12px) scale(1.2,1.34)}
+.keel.keel .sw[data-lq-sw]::after{transform:translateX(var(--swx,0px)) scale(1.2,1.34);transition:--lq-ka .12s ease-out,--lq-kb .12s ease-out,--lq-kc .12s ease-out,box-shadow .12s ease-out}
+.keel .slider-knob{transition:transform .26s cubic-bezier(.32,1.4,.5,1),--lq-ka .16s ease-out,--lq-kb .16s ease-out,--lq-kc .16s ease-out,box-shadow .16s ease-out}
+.keel.keel :is(.slider,.ac-wi-sl):active .slider-knob{--lq-ka:.72;--lq-kb:.3;--lq-kc:.55;transform:scale(1.22,1.3);box-shadow:var(--lq-knob-sh)}
 
-/* == 6. the message that comes out of the bell: the bell's own glass grows to the left and goes back == */
+/* == 5. the message that comes out of the bell: the bell's own glass grows to the left and goes back == */
 .keel .pk-win>.tb .nc-g::before{transition:transform .34s cubic-bezier(.3,1.55,.5,1),--lit .22s ease-out,opacity .1s linear .28s}
 .keel .pk-win>.tb .nc-g:has(>.nc-pill.on)::before{opacity:0;transition:opacity .06s linear}
 .keel .nc-in{right:0;-webkit-mask:linear-gradient(to left,transparent 30px,#000 36px);mask:linear-gradient(to left,transparent 30px,#000 36px)} /* its words end before the bell, also while it still grows */
 .keel .nc-pill{box-shadow:var(--lq-ring),var(--lq-in),var(--lq-out);-webkit-backdrop-filter:var(--lq-behind);backdrop-filter:var(--lq-behind)}
 
-/* == 7. on its way the lens bends the letters it passes; held under the pointer it does not, so that the word below it stays sharp (r13/glass.js puts the filter in where the browser can draw it) == */
+/* == 6. on its way the lens bends the letters it passes; held under the pointer it does not, so that the word below it stays sharp (r13/glass.js puts the filter in where the browser can draw it) == */
 .keel[data-lq-bend]:not(.g-reduced,.g-contrast) :is(.tabs,.seg)[data-lq=run]::after{-webkit-backdrop-filter:url(#lq-bend);backdrop-filter:url(#lq-bend)}
 .keel[data-lq-bend]:not(.g-reduced,.g-contrast) .seg[data-lq=run]::after{-webkit-backdrop-filter:url(#lq-bend-s);backdrop-filter:url(#lq-bend-s)}
 
-/* == 8. the system's settings, and a window that is not in front == */
+/* == 7. the system's settings, and a window that is not in front == */
 /* the two ends of the Liquid Glass slider */
 .keel.g-clear{--lq-body:rgba(255,255,255,.055);--lq-over:rgba(62,62,70,.3);--nc-bg:rgba(50,50,58,.66);--pal-fill:rgba(46,46,53,.6)}
 .keel.light.g-clear{--lq-body:rgba(30,46,74,.016);--lq-over:rgba(240,243,243,.4);--nc-bg:rgba(238,241,241,.7);--pal-fill:rgba(250,251,250,.68)}
-.keel.g-tinted{--lq-body:rgba(255,255,255,.17);--lq-over:rgba(66,66,74,.94);--nc-bg:rgba(58,58,66,.97);--pal-fill:rgba(46,46,53,.97)}
-.keel.light.g-tinted{--lq-body:rgba(255,255,255,.8);--lq-over:rgba(250,251,250,.95);--nc-bg:rgba(250,251,250,.97);--pal-fill:rgba(250,251,250,.98)}
+.keel.g-tinted{--lq-body:rgba(255,255,255,.17);--lq-spot:.11;--lq-fspot:.06;--lq-over:rgba(66,66,74,.94);--nc-bg:rgba(58,58,66,.97);--pal-fill:rgba(46,46,53,.97)}
+.keel.g-tinted:not(.light) :is(.pop,.menu,.alert){--lq-spot:.08;--lq-fspot:.05}
+.keel.light.g-tinted{--lq-body:rgba(255,255,255,.8);--lq-spot:.95;--lq-fspot:.48;--lq-over:rgba(250,251,250,.95);--nc-bg:rgba(250,251,250,.97);--pal-fill:rgba(250,251,250,.98)}
 /* Reduce Transparency: opaque, nothing shines through and nothing bends */
-.keel.g-reduced{--lq-body:#34343C;--lq-over:#34343C;--lq-behind:none;--lq-spot:.08;--nc-bg:#34343C;--pal-fill:#2B2B33;--lq-lens:#5A5A64;--lq-glow:transparent;--lq-knob:var(--knob)}
-.keel.light.g-reduced{--lq-body:#E9ECEA;--lq-over:#F6F8F6;--lq-spot:.5;--nc-bg:#ECEFED;--pal-fill:#F9FAF9;--lq-lens:#FFFFFF}
+.keel.g-reduced{--lq-body:#34343C;--lq-over:#34343C;--lq-behind:none;--lq-spot:.08;--lq-fspot:.06;--lq-tspot:.08;--lq-bspot:.18;--nc-bg:#34343C;--pal-fill:#2B2B33;--lq-lens:#5A5A64;--lq-on:#243754;--lq-red:#4B2426;--lq-warn:#4A3921;--lq-row-body:#252730;--lq-row-red:#4B2426;--lq-glow:transparent;--lq-off:#42424A;--lq-knob0:var(--knob);--lq-knob0-sh:0 .5px 2px rgba(0,0,0,.28),0 0 0 .5px rgba(0,0,0,.16);--lq-knob-sh:var(--lq-knob0-sh)}
+.keel.light.g-reduced{--lq-body:#E9ECEA;--lq-over:#F6F8F6;--lq-spot:.5;--lq-fspot:.25;--lq-tspot:.32;--nc-bg:#ECEFED;--pal-fill:#F9FAF9;--lq-lens:#FFFFFF;--lq-on:#D8E4F5;--lq-red:#F7DFDD;--lq-warn:#F5E8D4;--lq-row-body:#FFFFFF;--lq-row-red:#FBE9E7;--lq-off:#C8CBC9}
 /* Show Borders */
-.keel.g-borders{--lq-ring:inset 0 0 0 1px rgba(var(--text-rgb),.3)}
+.keel.g-borders{--lq-ring:inset 0 0 0 1px rgba(var(--text-rgb),.3);--lq-tick:var(--lq-ring)}
 /* Increase Contrast: black or white with an edge, no light and no shadow */
-.keel.g-contrast{--lq-body:#0A0A0C;--lq-over:#0A0A0C;--lq-behind:none;--lq-spot:.16;--nc-bg:#0E0E10;--pal-fill:#0A0A0C;--lq-lens:#4A4A52;--lq-lens-sh:inset 0 0 0 1px #FFFFFF;--lq-glow:transparent;--lq-n-on:var(--ink);--lq-knob:var(--knob);
+.keel.g-contrast{--lq-body:#0A0A0C;--lq-over:#0A0A0C;--lq-behind:none;--lq-spot:.16;--lq-fspot:.08;--lq-tspot:0;--lq-bspot:0;--nc-bg:#0E0E10;--pal-fill:#0A0A0C;--lq-lens:#4A4A52;--lq-lens-sh:inset 0 0 0 1px #FFFFFF;--lq-on:#193056;--lq-on-ring:inset 0 0 0 1px #FFFFFF;--lq-red:#4E1616;--lq-red-ink:#FFFFFF;--lq-warn:#4C3308;--lq-warn-ink:#FFFFFF;--lq-row-body:#0A0A0C;--lq-row-red:#4E1616;--lq-glow:transparent;--lq-n-on:var(--ink);--lq-off:#26262C;--lq-knob0:#FFFFFF;--lq-knob0-sh:0 0 0 1px rgba(0,0,0,.7);--lq-knob-sh:var(--lq-knob0-sh);--lq-tick:var(--lq-ring);--lq-on-out:0 0 transparent;
 --lq-ring:inset 0 0 0 1px rgba(255,255,255,.72);--lq-in:0 0 transparent;--lq-in-s:0 0 transparent;--lq-tint-in:0 0 transparent;--lq-tint-in-s:0 0 transparent;--lq-out:0 0 transparent;--lq-out-s:0 0 transparent;--lq-cell:rgba(255,255,255,.2);--lq-cell-p:rgba(255,255,255,.3)}
-.keel.light.g-contrast{--lq-body:#FFFFFF;--lq-over:#FFFFFF;--lq-spot:0;--nc-bg:#FFFFFF;--pal-fill:#FFFFFF;--lq-lens:#D9DCDC;--lq-lens-sh:inset 0 0 0 1px #000000;--lq-ring:inset 0 0 0 1px rgba(0,0,0,.75);--lq-cell:rgba(0,0,0,.1);--lq-cell-p:rgba(0,0,0,.18)}
+.keel.light.g-contrast{--lq-body:#FFFFFF;--lq-over:#FFFFFF;--lq-spot:0;--lq-fspot:0;--lq-tspot:0;--lq-bspot:0;--nc-bg:#FFFFFF;--pal-fill:#FFFFFF;--lq-lens:#D9DCDC;--lq-lens-sh:inset 0 0 0 1px #000000;--lq-on:#D2E0F7;--lq-on-ring:inset 0 0 0 1px #000000;--lq-red:#FCDAD6;--lq-red-ink:#7A140C;--lq-warn:#FBE8C6;--lq-warn-ink:#5A3600;--lq-row-body:#FFFFFF;--lq-row-red:#FCDAD6;--lq-off:#B6B6BC;--lq-ring:inset 0 0 0 1px rgba(0,0,0,.75);--lq-cell:rgba(0,0,0,.1);--lq-cell-p:rgba(0,0,0,.18)}
 .keel:is(.g-reduced,.g-contrast) .seg[data-lq]::after{display:none}
-/* a window that is not in front: the glass recedes, the lens turns grey, nothing lights up under the pointer */
-.keel :is(.inactive .win,.win.inactive){--lq-spot:0;--lq-pri:var(--tint);--lq-glow:transparent;--lq-in:inset 0 0 0 1px rgba(255,255,255,.05);--lq-out:0 0 0 .5px rgba(0,0,0,.3);--lq-in-s:var(--lq-in);--lq-out-s:var(--lq-out);--lq-tint-in:0 0 transparent;--lq-tint-in-s:0 0 transparent;--lq-lens:rgba(255,255,255,.11);--lq-lens-sh:0 0 transparent}
-.keel.light :is(.inactive .win,.win.inactive){--lq-in:inset 0 0 0 1px rgba(255,255,255,.5);--lq-out:0 0 0 .5px rgba(30,46,74,.13);--lq-lens:rgba(255,255,255,.62);--lq-lens-sh:0 0 0 .5px rgba(30,46,74,.1)}
-.keel:not(.g-reduced,.g-contrast,.g-tinted) :is(.inactive .win,.win.inactive){--lq-body:rgba(var(--text-rgb),.05)}
-.keel :is(.inactive .win,.win.inactive) .tb-search .kbd{color:inherit} /* the hint dims with the words beside it */
-.keel :is(.inactive .win,.win.inactive) :is(.tb-group.lg-tint,.btn.on):is(.tb *,.ch-bar *):not(.off){--lq-body:rgba(var(--text-rgb),.1);--lq-i:var(--lq-in)}
+/* a window that is not in front: the glass recedes, the lens and tinted buttons turn grey, nothing lights up under the pointer */
+:is(.keel.inactive .win,.keel .win.inactive){--lq-spot:0;--lq-fspot:0;--lq-tspot:0;--lq-bspot:0;--lq-pri:rgba(var(--text-rgb),.14);--lq-glow:transparent;--lq-in:inset 0 0 0 1px rgba(255,255,255,.05);--lq-out:0 0 0 .5px rgba(0,0,0,.3);--lq-in-s:var(--lq-in);--lq-out-s:var(--lq-out);--lq-tint-in:0 0 transparent;--lq-tint-in-s:0 0 transparent;--lq-lens:rgba(255,255,255,.11);--lq-lens-sh:0 0 transparent;--lq-on:rgba(var(--text-rgb),.1);--lq-on-ring:0 0 transparent;--lq-red:rgba(var(--text-rgb),.08);--lq-red-ink:var(--text);--lq-warn:rgba(var(--text-rgb),.08);--lq-warn-ink:var(--text)}
+:is(.keel.light.inactive .win,.keel.light .win.inactive){--lq-in:inset 0 0 0 1px rgba(255,255,255,.5);--lq-out:0 0 0 .5px rgba(30,46,74,.13);--lq-lens:rgba(255,255,255,.62);--lq-lens-sh:0 0 0 .5px rgba(30,46,74,.1)}
+:is(.keel.inactive:not(.g-reduced,.g-contrast,.g-tinted) .win,.keel:not(.g-reduced,.g-contrast,.g-tinted) .win.inactive){--lq-body:rgba(var(--text-rgb),.05)}
+:is(.keel.inactive .win,.keel .win.inactive) .tb-search :is(.kbd,.pal-ph){color:inherit} /* the hint dims with the words beside it */
+:is(.keel.inactive .win,.keel .win.inactive) :where(.btn.pri,.tb-group.lg-tint,.pull.on,.tl-bl.tl-away,.op-chip.on,.chip.on,.aw-kb.on,.aw-rb.on,.ch-ivi.on,.ch-rpi.on,.tk-day.on,.seg>.seg-i.on):where(:not(.off,[disabled])){color:var(--text)}
+:is(.keel.inactive .win,.keel .win.inactive) :where(.op-chip.on .op-dte,.aw-rb.on .aw-rc){color:var(--muted)}
+:is(.keel.inactive .win,.keel .win.inactive) :where(.tb-group.lg-tint,.btn.on):where(:not(.off)){--lq-body:rgba(var(--text-rgb),.1);--lq-i:var(--lq-in)}
+
+/* == 8. figures in Menlo (Regular below 600, Bold from 600); heads, labels and non-figure runs keep the UI font == */
+.keel :is(.num,.wl-c,.pf-n,.qp-last,.qp-ba span,.qp-rp,.qp-v,.qp-fr,.ch-tx.ch-yt,.ch-tx.ch-hlt,.lk-yt,.aw-labs .ch-lt,.aw-labs .ch-tx,.aw-tag,.op-strike .op-v,.qp-chg,.tw-cv){font-family:Menlo,"PingFang SC",monospace}
+.keel :is(.wl-th,.wl-head .wl-c,.th,.th .num,.dt-ch *,.hs-s.h>*,.hs-r.h>*,.hs-r>.l,.op-grp *,.sg-ml,.sg-ml .num,.aw-rc,.pf-day .num,.qp-sess,.qp-sess *,.tab *,.tl-time,.tl-time *,.side-row .badge){font-family:inherit}

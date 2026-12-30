@@ -13,7 +13,8 @@ const sane = v => (typeof v === 'number' ? isFinite(v) : v !== undefined && !/^(
 const fin = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d), txt = v => (typeof v === 'string' ? v : '');
 const isSym = s => typeof s === 'string' && own(KD.SY, s), fx = (v, dp) => F.n(v, dp == null ? 2 : dp), f0 = v => F.n(v, 0);
 const mmss = s => floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-const clock = tk => {const s = N.minute * 60 + round(tk * 1.5); return F.hm(floor(s / 60) % 1440).replace(' ', ':' + String(s % 60).padStart(2, '0') + ' ');}; // '1:52:18 PM'
+const syncTime = p => KD.setTime((p && p.timeZone) || 'ny', (p && p.timeFormat) || '12');
+const clock = tk => {const s = N.minute * 60 + round(tk * 1.5); return F.hmIn(N.day, floor(s / 60), {sec: s % 60});}; // '1:52:18 PM' / '13:52:18'
 const qtick = st => (st.conn.up ? st.tick : st.conn.lostTick);
 const cal = rp => (rp.minute < 0 ? [rp.day - 1, rp.minute + 1440] : [rp.day, rp.minute]);
 // known(rp): IB gives the fills and the finished orders of the current New York day only, so positions, orders, fills and the account are known from midnight ET on;
@@ -41,14 +42,15 @@ signed: 'paper', acct: 'paper', accts: {}, // what IB Gateway is signed in to (a
 tick: 0, nav: {page: 'portfolio', sym: 'NVDA', view: 'chart', back: [], fwd: []}, sel: null,
 ui: {menu: null, ctx: null, pop: null, sheet: null, alert: null, aux: null, tip: null, note: {}},
 book: sampleBook(),
-draft: null, parked: {}, review: null,
+draft: null, parked: {}, review: null, twFlap: false,
 conn: {up: true, lostAt: null, lostTick: null, restoredAt: null, tries: 0, viewOnly: false, back: null, nid: null},
-prefs: {...KG.settingsDefaults(), glass: 'default', reduced: false, contrast: false, borders: false, inactive: false, udSwap: false, hollow: true, motionOff: false, sidebar: true, inspector: true, toolbar: true, vap: false, ma: true, onTop: false, hold: false, details: true},
+prefs: {...KG.settingsDefaults(), timeZone: 'ny', timeFormat: '12', glass: 'default', reduced: false, contrast: false, borders: false, inactive: false, udSwap: false, hollow: true, motionOff: false, sidebar: true, inspector: true, toolbar: true, vap: false, ma: true, onTop: false, hold: false, details: true, twPrice: 'live', holdOpt: false},
 lists: {items: KD.LISTS.slice(), sel: 'mine', hidden: []}, alerts: KD.ALERTS.slice(), notifs: {items: KD.NOTIFS.slice(), tab: 'all', filter: 'all', sel: null},
 replay: {on: false, day: 0, minute: N.minute}, whatIf: {on: false, move: -5, iv: 0, days: 0}, lock: {on: false, held: null}, undo: {last: null, redo: null}, own: {},
 };
 ORDER.forEach(n => {const f = PARTS[n].init, s = f ? f() : undefined, k = n === 'lock' || !own(st, n) ? n : n + 'Ui'; if (s !== undefined) st[k] = isObj(s) && isObj(st[k]) ? {...s, ...st[k]} : s;}); // a part named like a core slice gets <name>Ui
 if (isObj(over)) for (const k in over) {const v = over[k]; if (v !== undefined) st[k] = isObj(v) && isObj(st[k]) ? {...st[k], ...v} : v;}
+syncTime(st.prefs);
 INITS.set(st, isObj(over) ? over : null);
 return st;
 };
@@ -64,7 +66,7 @@ get st() {return S(R);}, get tick() {return S(R).tick;}, get own() {return S(R).
 get light() {const t = S(R).prefs.theme; return t === 'light' || (t !== 'dark' && light(R));},
 get moment() {const rp = S(R).replay; return memo(R, 'moment', [rp.on && rp], () => (rp.on ? {day: rp.day, minute: rp.minute, live: false} : {day: N.day, minute: N.minute, live: true}));},
 put: (slice, patch) => put(R, slice, patch), putOwn: patch => put(R, 'own', patch), cmd: (id, arg) => K.command(A, id, arg), q: sym => quote(R, sym),
-pt: e => KU.pt(e, rootOf(R, e), 1440), drag: (e, h) => KU.drag(e, {root: rootOf(R, e), w: 1440, ...h}),
+pt: e => {const rt = rootOf(R, e); return KU.pt(e, rt, (rt && rt.offsetWidth) || 1440);}, drag: (e, h) => {const rt = rootOf(R, e); return KU.drag(e, {root: rt, w: (rt && rt.offsetWidth) || 1440, ...h});},
 after: (key, ms, fn) => after(R, 'p:' + key, ms, fn), memo: (key, deps, fn) => memo(R, 'p:' + key, deps, fn),
 });
 for (const k in ACT) A.do[k] = (a, b, c) => tx(R, w => {const p = R.call; R.call = [k, a, b, c]; try {return ACT[k](R, w, a, b, c);} finally {R.call = p;}}, k === 'tip');
@@ -83,7 +85,7 @@ const tx = (R, fn, quiet) => {
 if (R.w) return fn(R.w);
 const st = S(R), w = (R.w = {...st});
 let out, patch = null;
-try {out = fn(w); if (!quiet) {engine(w); arm(w);}} finally {R.w = null;}
+try {out = fn(w); if (!quiet) {engine(w); syncEx(R, w); arm(w);}} finally {R.w = null;}
 for (const k in w) if (w[k] !== st[k]) (patch || (patch = {}))[k] = w[k];
 if (patch) {R.st = w; R.cmp.setState(patch);}
 return out;
@@ -146,16 +148,17 @@ const tell = (w, where, text, kind) => setNote(w, where, {text, kind: kind || nu
 const setO = (w, id, p) => {B(w, {orders: w.book.orders.map(o => (o.id === id ? {...o, ...p} : o))});};
 const ROW = () => ({day: 0, minute: N.minute, source: 'ib', fresh: true});
 const GO = {filled: 'Show in Filled', orders: 'Show in Orders', chart: 'Show Chart'};
-const notify = (w, n) => {const id = nextId(w, 'm'); NF(w, {items: [{id, acct: w.acct, day: 0, minute: N.minute, fresh: true, sym: null, body: '', lead: '', todo: '', go: 'none', goLabel: GO[n.go] || '', facts: [], needsAction: false, unread: true, ...n}].concat(w.notifs.items)}); if (!['fill', 'reject', 'order', 'conn'].includes(n.kind)) speak(w, {tone: n.needsAction ? 'warn' : 'info', icon: 'k-bell', title: String(n.title || '').replace(/\.$/, ''), text: '', where: 'notifs'}); return id;};
+const notify = (w, n) => {const id = nextId(w, 'm'); NF(w, {items: [{id, acct: w.acct, day: 0, minute: N.minute, fresh: true, sym: null, body: '', lead: '', todo: '', go: 'none', goLabel: GO[n.go] || '', facts: [], needsAction: false, unread: true, ...n}].concat(w.notifs.items)}); if (!['fill', 'reject', 'order', 'conn'].includes(n.kind)) speak(w, {tone: n.needsAction ? 'warn' : 'info', icon: 'k-bell', title: String(n.title || '').replace(/\.$/, ''), text: '', where: 'notifs', ...n.say}); return id;};
 const ask = (title, text, buttons, suppress) => ({title, text, buttons: buttons.map(b => ({label: b[0], role: b[1] || null, act: b[2] || null, run: b[3] || null})), suppress: suppress || null}); // buttons [label, role, act, run]
 const gate = st => {
 const c = st.conn, rp = st.replay;
-const why = st.lock.on ? 'Keel is locked.' : rp.on ? 'Replaying ' + (rp.day ? KD.dayInfo(rp.day).label : 'today at ' + F.hm(cal(rp)[1]) + ' ET') + '. Back to Today to trade.'
-: !c.up ? 'Not connected to IB Gateway. Orders cannot be sent until the connection is back.' : c.viewOnly ? 'View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled.'
+const rpAt = () => {const q = cal(rp), z = F.toZone(q[0], q[1]); return (z.day === 0 && F.toZone(0, N.minute).day === 0 ? 'today at ' : F.wd(z.day) + ' ') + F.hmIn(q[0], q[1], {tz: true});};
+const why = st.lock.on ? 'Keel is locked.' : rp.on ? 'Replaying ' + (rp.day ? KD.dayInfo(rp.day).label : rpAt()) + '. Back to Today to trade.'
+: !c.up ? 'Not connected. Orders cannot be sent until the connection is back.' : c.viewOnly ? 'View only: Read-Only API is on. Orders cannot be sent, changed or cancelled.'
 : st.prefs.viewOnly ? 'Keel is set to view only. To send, change or cancel orders, turn off View only in Keel in Settings › Connection.' : '';
 return {ok: !why, why};
 };
-const gates = R => {const st = S(R); return memo(R, 'can', [st.lock.on, st.replay, st.conn.up, st.conn.viewOnly, st.prefs.viewOnly], () => ({trade: gate(st)}));};
+const gates = R => {const st = S(R); return memo(R, 'can', [st.lock.on, st.replay, st.conn.up, st.conn.viewOnly, st.prefs.viewOnly, F.timeKey()], () => ({trade: gate(st)}));};
 const deny = (w, why) => {if (!w.lock.on) shut(w, {alert: ask('Orders cannot be sent right now', why, [['OK', 'default']])}); return false;};
 
 // -- quotes
@@ -177,20 +180,40 @@ R.qc.set(sym, (e = {k: key, q}));
 }
 return e.q;
 };
+// One price-state classifier for the order window, its chart, its book, its ticket and Exercise Option
+const twPrice = (st, sym, opt) => {
+const rp = st.replay, up = st.conn.up, tk = qtick(st), mode = (st.prefs && st.prefs.twPrice) || 'live';
+const sq = isSym(sym) ? (rp && rp.on ? pastQ(sym, rp.day, rp.minute) : KD.quote(sym, tk)) : null;
+const oc = opt && okOpt(opt), oq = oc && optQ(sym, oc, tk);
+const prior = () => {const pd = tday(-1, -1), ds = isSym(sym) ? KD.dayStats(sym, pd) : null, di = KD.dayInfo(pd); return {price: ds ? ds.close : sq ? sq.prevClose : null, day: pd, minute: (di && di.closeMinute) || 960};};
+if (!up && !(rp && rp.on)) {
+const p0 = mode === 'none' || (mode === 'flap' && st.twFlap) ? {price: null, day: null, minute: null}
+: mode === 'olderTime' ? prior() : mode === 'olderNoTime' ? {price: prior().price, day: null, minute: null}
+: {price: sq ? sq.last : null, day: 0, minute: N.minute + floor((st.conn.lostTick || 0) * 1.5 / 60)};
+return {state: 'frozen', showQuote: false, live: false, delayed: false, frozen: true, ...p0, q: null, oq: null};
+}
+if (mode === 'none' || (mode === 'flap' && st.twFlap)) return {state: 'none', showQuote: false, live: false, delayed: false, frozen: false, price: null, day: null, minute: null, q: null, oq: null};
+if (mode === 'olderTime') {const p0 = prior(); return {state: 'olderTime', showQuote: false, live: false, delayed: false, frozen: false, ...p0, q: null, oq: null};}
+if (mode === 'olderNoTime') {const p0 = prior(); return {state: 'olderNoTime', showQuote: false, live: false, delayed: false, frozen: false, price: p0.price, day: null, minute: null, q: null, oq: null};}
+if (!sq || (oc && !oq)) return {state: 'none', showQuote: false, live: false, delayed: false, frozen: false, price: sq ? sq.last : null, day: null, minute: null, q: null, oq: null};
+if (mode === 'delayed' || sq.dataType === 'delayed') return {state: 'delayed', showQuote: true, live: false, delayed: true, frozen: false, price: sq.last, day: 0, minute: N.minute, q: {...sq, dataType: 'delayed'}, oq};
+return {state: 'live', showQuote: true, live: true, delayed: false, frozen: false, price: sq.last, day: 0, minute: N.minute, q: sq, oq};
+};
 
 // -- orders: words, drafts, ledger
 const words = (title, detail, stateNote, sentence) => ({title, detail, distancePct: 0, distanceText: '', state: 'Working', stateNote, hours: 'regular', hoursMark: '', hoursText: 'Regular hours', sentence});
 // the window's words for a stop limit and a trailing stop (r13/ORDER-WINDOW-TYPES.md 4.1); KD.describeOrder keeps its own for the other boards
 const trW = t => (t.pct != null && !(t.amt > 0) ? +t.pct + ' %' : fx(t.amt));
-const winWords = (o, d, tk) => {
-let a = null, b = null;
+const winWords = (o, d, tk, noLive) => {
+let a = null, b = null, sent = d.sentence;
 if (o.type === 'STP LMT' && o.stop != null && o.px != null) {a = 'stop limit ' + fx(o.px); b = 'stop ' + fx(o.stop) + ', then limit ' + fx(o.px);}
-if (o.type === 'TRAIL' && o.trail) {const q = KD.quote(o.sym, tk), amt = o.trail.amt > 0 ? +o.trail.amt : q ? (q.last * (+o.trail.pct || 0)) / 100 : 0, now = o.initStop > 0 ? +o.initStop : q && amt ? r2(q.last + (o.side === 'BUY' ? amt : -amt)) : null; a = 'trailing stop ' + trW(o.trail); b = a + ' behind' + (now ? ' (now ' + fx(now) + ')' : '');}
+if (o.type === 'TRAIL' && o.trail) {const q = noLive ? null : KD.quote(o.sym, tk), amt = o.trail.amt > 0 ? +o.trail.amt : q ? (q.last * (+o.trail.pct || 0)) / 100 : 0, now = o.initStop > 0 ? +o.initStop : q && amt ? r2(q.last + (o.side === 'BUY' ? amt : -amt)) : null; a = 'trailing stop ' + trW(o.trail); b = a + ' behind' + (now ? ' (now ' + fx(now) + ')' : '');}
+if (noLive && !(o.initStop > 0) && /^TRAIL/.test(o.type)) sent = sent.replace(/ \((?:trigger )?now [^)]+\)/, '');
 const sn = o.type === 'STP LMT' && o.stop != null && o.px != null && d.stateNote ? d.stateNote.replace('until ' + fx(o.px) + ' trades', 'until ' + fx(o.stop) + ' trades') : d.stateNote; // a stop limit waits for its stop, not its limit
-return a && d.sentence.includes(', ' + a + ',') ? {...d, stateNote: sn, sentence: d.sentence.replace(', ' + a + ',', ', ' + b + ',')} : sn !== d.stateNote ? {...d, stateNote: sn} : d;
+return a && sent.includes(', ' + a + ',') ? {...d, stateNote: sn, sentence: sent.replace(', ' + a + ',', ', ' + b + ',')} : sn !== d.stateNote || sent !== d.sentence ? {...d, stateNote: sn, sentence: sent} : d;
 };
-const desc = (o, tk) => {
-const d = o.words ? o.words : winWords(o, KD.describeOrder(o, tk), tk);
+const desc = (o, tk, noLive) => {
+const d = o.words ? o.words : winWords(o, KD.describeOrder(o, tk), tk, noLive);
 const lb = o.label + (o.qty > 1 && / (Call|Put)$/.test(o.label || '') ? 's' : ''); // 'Buy 2 NVDA Dec 11 185 Calls' (r13/ORDER-WINDOW-TYPES.md 4.1)
 return o.kind === 'opt' ? {...d, detail: d.detail.replace(' ' + o.sym, ' ' + o.label), sentence: d.sentence.replace(' ' + o.sym + ',', ' ' + lb + ','), distancePct: 0, distanceText: ''} : d;
 };
@@ -201,7 +224,7 @@ const dpatch = p => {
 const o = {};
 for (const k in p) {
 let v = p[k];
-if (!sane(v) || /^(id|sym|page|touched)$/.test(k) || (k === 'hours' && typeof v !== 'string')) continue;
+if (!sane(v) || /^(id|sym|page|touched|suggestQty)$/.test(k) || (k === 'hours' && typeof v !== 'string')) continue;
 if (D_NUM.includes(k)) {const z = v === null || v === 0 || v === ''; v = z ? null : num(v); if (!z && !v) continue; if (k === 'qty') v = floor(v || 0);} // null, 0, '' clear
 else if (D_NUM0.includes(k)) {if (v === null || v === '') v = null; else {if (!/^(number|string)$/.test(typeof v)) continue; v = +v; if (!isFinite(v) || v < 0) continue;}} // an offset can be 0
 else if (k === 'tifBefore') {if (v !== null && !KD.TIFS.some(t => t.id === v)) continue;}
@@ -215,8 +238,19 @@ return o;
 const okOpt = v => (isObj(v) && KD.EXPIRIES.some(e => e.id === v.expiryId) && num(v.strike) && /^[CP]$/.test(v.right) ? {expiryId: v.expiryId, strike: +v.strike, right: v.right} : null);
 const optKey = (sym, c) => sym + ' ' + c.expiryId + ' ' + c.strike + ' ' + c.right, pkey = d => (d.opt ? optKey(d.sym, d.opt) : d.sym); // where a draft is parked
 const optQ = (sym, c, tk) => (c && KD.optionQuote ? KD.optionQuote(sym, c, tk) : null);
-const optRec = (sym, c) => {const e = KD.EXPIRIES.find(x => x.id === c.expiryId), short = sym + ' ' + e.label + ' ' + c.strike + ' ' + c.right, q = optQ(sym, c, 0); // as legOf names a leg, so fills land on the same position
-return {label: q ? q.label : short, posId: (KD.POSITIONS.find(p => p.label === short) || {id: short.replace(/ /g, '-')}).id, opt: {right: c.right, strike: c.strike, expiryId: c.expiryId, label: short, expiry: e.long, dte: e.dte, longLabel: q ? q.longLabel : short}};};
+const SIM_OPT_ID = 'NVDA-C185';
+let SIM_OPT = null;
+const simOpt = () => {
+if (SIM_OPT) return SIM_OPT;
+const exp = KD.EXPIRIES.find(e => e.dte >= 5 && e.dte <= 10) || KD.EXPIRIES[1], last0 = KD.quote('NVDA', 0).last;
+const rows = KD.chain('NVDA', exp.id, 0).rows, row = rows.find(r => r.strike > last0) || rows[rows.length - 1];
+const oq0 = optQ('NVDA', {expiryId: exp.id, strike: row.strike, right: 'C'}, 0);
+return (SIM_OPT = {id: SIM_OPT_ID, sym: 'NVDA', expiryId: exp.id, expiry: exp.long, dte: exp.dte, strike: row.strike, right: 'C',
+label: 'NVDA ' + exp.label + ' ' + row.strike + ' C', longLabel: 'NVDA ' + exp.long + ' ' + row.strike + ' Call', avg: oq0 ? oq0.mid : 4.65});
+};
+const heldQtyOf = (st, pid) => {const h = ledger(st.book.fills).pos[pid]; return (h ? h.qty : 0) + (st.prefs && st.prefs.holdOpt && pid === SIM_OPT_ID ? 2 : 0);};
+const optRec = (sym, c) => {const e = KD.EXPIRIES.find(x => x.id === c.expiryId), short = sym + ' ' + e.label + ' ' + c.strike + ' ' + c.right, q = optQ(sym, c, 0), s0 = simOpt(), isSim = sym === s0.sym && c.expiryId === s0.expiryId && +c.strike === s0.strike && c.right === s0.right; // as legOf names a leg, so fills land on the same position
+return {label: q ? q.label : short, posId: isSim ? s0.id : (KD.POSITIONS.find(p => p.label === short) || {id: short.replace(/ /g, '-')}).id, opt: {right: c.right, strike: c.strike, expiryId: c.expiryId, label: short, expiry: e.long, dte: e.dte, longLabel: q ? q.longLabel : short}};};
 const dist = (s, e, r) => {const v = parseFloat(s); return !(v > 0) ? 0 : /%/.test(s) ? (e * v) / 100 : /r/i.test(s) ? r * v : v;}; // '2%', '2R' or dollars
 const brk = (p, e, buy) => {const s = buy ? 1 : -1, sd = e ? dist(p.bracketStop, e, 0) : 0, br = sd > 0 && sd < e, tp = br ? r2(e + s * dist(p.bracketTarget, e, sd)) : 0; return {stop: br ? r2(e - s * sd) : null, target: tp > 0 && tp !== e ? tp : null, bracket: br};};
 const nb = (w, o, d) => { // a bracket turned on bare takes the settings' stop and target
@@ -226,22 +260,22 @@ if (!d.bracket) tell(w, 'draft', 'The stop distance in Settings is not usable: n
 return d;
 };
 const fresh = (st, sym, side, id, opt) => {
-const oc = opt && okOpt(opt), oq = oc && optQ(sym, oc, qtick(st));
-if (oc && oq) {const f = fresh(st, sym, side, id), buy = side !== 'SELL'; return {...f, opt: oc, qtyMode: 'shares', qty: 1, usd: null, entry: buy ? oq.ask : oq.bid, stop: null, target: null, bracket: false, hours: 'regular', tif: f.tif};} // an option ticket: contracts, regular hours, no stop and target (2.5)
-const q = KD.quote(sym, qtick(st)), p = st.prefs, buy = side !== 'SELL', e = q ? (buy ? q.ask : q.bid) : null;
+const oc = opt && okOpt(opt), oq = oc && optQ(sym, oc, qtick(st)), ps = twPrice(st, sym, oc);
+if (oc && oq) {const f = fresh(st, sym, side, id), buy = side !== 'SELL'; return {...f, opt: oc, qtyMode: 'shares', qty: 1, usd: null, entry: ps.showQuote ? (buy ? oq.ask : oq.bid) : null, stop: null, target: null, bracket: false, hours: 'regular', tif: f.tif};} // an option ticket: contracts, regular hours, no stop and target (2.5)
+const q = ps.showQuote ? ps.q : null, p = st.prefs, buy = side !== 'SELL', e = q ? (buy ? q.ask : q.bid) : null;
 return {id, sym, side: buy ? 'BUY' : 'SELL', type: 'LMT', qtyMode: D_SET.qtyMode.includes(p.qtyMode) ? p.qtyMode : 'shares', qty: 100, usd: null, risk: num(p.riskAmount) || 500, entry: e, ...brk(p, p.bracket && e, buy), tif: p.tif === 'GTC' ? 'GTC' : 'DAY', gtd: null,
 hours: p.hours === 'extended' ? 'extended' : 'regular', trail: null, algo: null, priority: null, conditions: [], cancelIf: null, adjust: null, trigger: null, goodAfter: null, iceberg: null, note: '', closes: null, from: null, touched: false,
 initStop: null, lmtOffset: null, offset: null, offsetMode: 'amt', cap: null, tifBefore: null, keepLmt: null, keepStp: null, keepTrg: null, opt: null};
 };
 const park = w => {const d = w.draft; if (d && d.touched) w.parked = {...w.parked, [pkey(d)]: d}; w.draft = null;};
 const unpark = (w, sym) => {const p = {...w.parked}; delete p[sym]; w.parked = p;};
-const follow = w => {const d = w.draft, f = d && !d.touched && !w.review && fresh(w, d.sym, d.side, d.id, d.opt); if (f && (f.entry !== d.entry || f.stop !== d.stop)) w.draft = {...f, from: d.from};}; // an untouched draft follows the quote, not under review
+const follow = w => {const d = w.draft, f = d && !d.touched && !w.review && fresh(w, d.sym, d.side, d.id, d.opt); if (f && (f.entry !== d.entry || f.stop !== d.stop)) w.draft = {...f, qty: d.qty, from: d.from};}; // an untouched draft follows the quote, not under review
 const orderOf = (d, t) => {
 const ty = d.type, tg = num(d.target);
 const L = t.levels || {}, nu = !KD.ORDER_TYPES.some(x => x.id === ty), tr = /^TRAIL/.test(ty);
 if (d.opt) {const R0 = optRec(d.sym, d.opt), o = orderOf({...d, opt: null, bracket: false}, t); return {...o, kind: 'opt', mult: 100, ...R0, initStop: tr ? num(d.initStop) || L.start || null : null, bracket: null};}
 return {...O0, sym: d.sym, side: d.side, type: ty, qty: t.shares, px: nu ? (/^(LIT)$/.test(ty) ? L.limit : /^(MIDPRICE|REL)$/.test(ty) ? L.cap : null) : /^(MKT|MOC|TRAIL)$/.test(ty) ? null : t.price, stop: ty === 'STP LMT' ? num(d.trigger) || t.price : /^(MIT|LIT)$/.test(ty) ? L.trigger : null,
-initStop: tr ? num(d.initStop) || L.start || null : null, lmtOffset: ty === 'TRAIL LIMIT' ? d.lmtOffset : null, offset: /^(REL|SNAP)/.test(ty) ? d.offset : null, offsetMode: ty === 'REL' ? d.offsetMode || 'amt' : null, cap: /^(MIDPRICE|REL)$/.test(ty) ? num(d.cap) || null : null, tif: d.tif, gtd: d.gtd, hours: d.hours, trail: d.trail, algo: d.algo, priority: d.priority, conditions: d.conditions, close: !!d.closes, bracket: d.bracket && (t.stop || tg) ? {stop: t.stop || null, target: tg} : null};
+initStop: tr ? num(d.initStop) || L.start || null : null, lmtOffset: ty === 'TRAIL LIMIT' ? d.lmtOffset : null, offset: /^(REL|SNAP)/.test(ty) ? d.offset : null, offsetMode: ty === 'REL' ? d.offsetMode || 'amt' : null, cap: /^(MIDPRICE|REL)$/.test(ty) ? num(d.cap) || null : null, tif: d.tif, gtd: d.gtd, hours: d.hours, trail: d.trail, algo: d.algo, priority: d.priority, conditions: d.conditions, goodAfter: d.goodAfter, close: !!d.closes, bracket: d.bracket && (t.stop || tg) ? {stop: t.stop || null, target: tg} : null};
 };
 const mpatch = (p, b) => {
 const o = {};
@@ -370,6 +404,7 @@ let n = 0, al = null;
 follow(w);
 if (!w.conn.up) return 0;
 followRv(w);
+syncClose(w);
 for (let i = 0; i < len; i++) {const o = w.book.orders[i]; if (LIVE[o.status]) n += stepO(w, o, tk);}
 w.alerts.forEach((a, i) => { // alerts (r13/ALERTS2.md): a field of the quote against a level; Only Once turns itself off, Once a Day waits for the next trading day, Every Time re-arms past the band and keeps the quiet time
 const t = alertTest(a), q = a.on && !a.done && t && KD.quote(a.sym, tk);
@@ -379,8 +414,8 @@ const met = t.op === 'above' ? v >= t.v : t.op === 'below' ? v <= t.v : t.op ===
 const set = p => {(al || (al = w.alerts.slice()))[i] = {...a, ...p};};
 if (!met) {if (a.armed === false && (t.op === 'above' ? v <= t.v - bd : t.op === 'below' ? v >= t.v + bd : t.op === 'in' ? v < t.v - aBand(t.v) || v > t.v2 + aBand(t.v2) : true)) set({armed: true}); return;}
 if (a.armed === false || (a.rule === 'every' && a.hit != null && tk - a.hit < (a.quiet == null ? 5 : a.quiet) * 40)) return;
-const rule = a.rule || 'off', at = F.hm(N.minute + floor(tk * 1.5 / 60));
-set({on: rule !== 'off', done: rule === 'day', armed: false, hit: tk, hitAt: at, hits: (a.hits || 0) + 1, side: t.op === 'cross' ? side : a.side});
+const rule = a.rule || 'off', hm0 = N.minute + floor(tk * 1.5 / 60), at = F.hmIn(0, hm0, {refDay: 0});
+set({on: rule !== 'off', done: rule === 'day', armed: false, hit: tk, hitMin: hm0, hitAt: at, hits: (a.hits || 0) + 1, side: t.op === 'cross' ? side : a.side});
 if (w.prefs.nAlerts !== false) notify(w, {kind: 'price', sym: a.sym, title: a.text ? a.text + (a.note ? ' \u00b7 ' + a.note : '') : a.sym + (a.op === 'above' ? ' crossed above ' : ' fell below ') + fx(a.px),
   body: (a.note ? a.note + ' \u00b7 ' : '') + 'Last ' + (t.f === 'last' ? 'price ' : t.f + ' ') + (/^(last|bid|ask)$/.test(t.f) ? fx(v) : f0(v)) + '. ' + (rule === 'off' ? 'The alert is now off.' : rule === 'day' ? 'It can sound again next trading day.' : 'It watches on.'), go: 'chart', lead: a.note || ''});
 });
@@ -389,11 +424,55 @@ return n;
 };
 
 // -- the review sheet
+const nowMs = R => (R.live ? Date.now() : R.clock);
+// Exercise Option / Do Not Exercise warning line (Part B)
+const exWarn = (w, o) => {
+if (!o || o.kind !== 'exercise' || o.short) return {warn: null, sig: 'short', state: 'short'};
+const ps = twPrice(w, o.sym), lapse = o.action === 'lapse', call = o.right !== 'P';
+if (ps.price == null) {
+const text = lapse ? 'Keel has no price of ' + o.sym + ' now, so it cannot say whether letting the option lapse gives money away.'
+: 'Keel has no price of ' + o.sym + ' now, so it cannot say whether exercising costs more than trading the shares in the market.';
+return {warn: {id: 'exercise', text, mustTick: true}, sig: 'none:' + o.action, state: ps.state};
+}
+const px = ps.price, k = o.strike || 0, sh = (o.qty || 0) * (o.mult || 100);
+const diff = lapse ? (call ? px - k : k - px) : (call ? k - px : px - k), loss = r2(sh * diff);
+if (!(loss > 0)) return {warn: null, sig: 'ok', state: ps.state};
+const pre = ps.state === 'live' ? o.sym + ' is at ' + fx(px)
+: ps.state === 'delayed' ? o.sym + ' is at ' + fx(px) + ' (delayed)'
+: (ps.state === 'olderTime' || ps.state === 'frozen') && ps.day != null && ps.minute != null
+? o.sym + ' was at ' + fx(px) + ' on ' + F.wdl(F.toZone(ps.day, ps.minute).day) + ' at ' + F.hmIn(ps.day, ps.minute, {tz: true})
+: o.sym + ' was at ' + fx(px) + ' (an older price whose time Keel does not know)';
+const tail = lapse ? 'letting the option lapse gives away $' + fx(loss) + '.'
+: call ? 'exercising pays $' + fx(loss) + ' more than buying the shares in the market.'
+: 'exercising brings $' + fx(loss) + ' less than selling the shares in the market.';
+return {warn: {id: 'exercise', text: pre + ': ' + tail, mustTick: true}, sig: ps.state + ':loss:' + (lapse ? 'lapse' : call ? 'call' : 'put'), state: ps.state};
+};
+const syncEx = (R, w) => {
+const rv = w.review, o = rv && rv.order;
+if (!rv || rv.kind !== 'exercise' || rv.state !== 'open' || o.short) return;
+const prev = rv.ex || {sig: '', state: '', at: [], unsteady: false}, next = exWarn(w, o);
+const changed = next.sig !== prev.sig || next.state !== prev.state;
+const cur = rv.warnings.find(x => x.id === 'exercise');
+if (!changed && ((cur && next.warn && cur.text === next.warn.text) || (!cur && !next.warn))) return;
+const rest = rv.warnings.filter(x => x.id !== 'exercise');
+const ws = next.warn ? rest.concat([{...next.warn, ticked: changed ? false : !!(cur && cur.ticked)}]) : rest;
+let ex = {...prev, sig: next.sig, state: next.state}, waited = rv.waited;
+if (changed) {
+const now = nowMs(R), at = prev.at.filter(t => now - t <= 10000).concat(now), unsteady = prev.unsteady || at.length >= 3;
+ex = {sig: next.sig, state: next.state, at, unsteady};
+waited = false;
+after(R, 'ka.arm', 600, () => tx(R, w2 => {if (w2.review && !w2.review.waited) w2.review = {...w2.review, waited: true};}));
+if (unsteady) after(R, 'ka.settle', 3000, () => tx(R, w2 => {if (w2.review && w2.review.ex && w2.review.ex.unsteady) w2.review = {...w2.review, ex: {...w2.review.ex, unsteady: false, at: []}};}));
+}
+w.review = {...rv, warnings: ws, ex, waited};
+};
 const warnOf = (w, o, cancels, prev, extra) => {
-const pid = o.posId || o.sym, h = ledger(w.book.fills).pos[pid], sell = o.side === 'SELL', av = max(0, h ? (sell ? h.qty : -h.qty) : 0), oc = {}, use = !o.legs && (sell || (!!o.posId && !!h && h.qty < 0)); // a buy is checked only against a short it covers: an option with no position has a posId too
+const pid = o.posId || o.sym, hq = heldQtyOf(w, pid), sell = o.side === 'SELL', av = max(0, sell ? hq : -hq), oc = {}, use = !o.legs && (sell || (!!o.posId && hq < 0)); // a buy is checked only against a short it covers: an option with no position has a posId too
 // other working orders on its side (a bracket's pair counts once)
 const ot = use ? w.book.orders.filter(x => wk(x) && !x.held && !x.legs && x.id !== o.id && !cancels.includes(x.id) && (x.posId || x.sym) === pid && x.side === o.side && !(x.oca && oc[x.oca]) && (oc[x.oca] = 1)) : [], own1 = use ? o.qty - o.filled - av : 0, ex = own1 + ot.reduce((s, x) => s + x.qty - x.filled, 0);
-const ws = (o.legs || o.kind === 'exercise' ? [] : KD.reviewWarnings({...o, qTick: w.tick, orders: w.book.orders.filter(x => cancels.includes(x.id))}).filter(x => x.id !== 'short')).concat((extra || []).map((t, i) => ({id: 'note-' + i, mustTick: false, ...(isObj(t) ? t : {text: String(t)})})));
+const noLive = !twPrice(w, o.sym, o.opt).showQuote;
+const ws = (o.legs || o.kind === 'exercise' ? [] : KD.reviewWarnings({...o, qTick: w.tick, orders: w.book.orders.filter(x => cancels.includes(x.id))}).filter(x => x.id !== 'short' && (!noLive || (x.id !== 'W4' && x.id !== 'W8' && (x.id !== 'size' || o.px > 0))))).concat((extra || []).map((t, i) => ({id: 'note-' + i, mustTick: false, ...(isObj(t) ? t : {text: String(t)})})));
+if (o.kind === 'exercise') {const ew = exWarn(w, o).warn; if (ew) ws.push(ew);}
 if (!openNow(o)) ws.push({id: 'session', text: KD.hoursStatus(o.hours, o.tif), mustTick: false});
 if (ex > 0 && (sell || ot.length)) ws.push({id: 'short', mustTick: true, text: sell && own1 > 0 && o.kind === 'opt' ? (av ? 'Sells ' + f0(own1) + ' more than you hold: that part opens a short option position, and IBKR may assign you.' : 'You hold no ' + nm(o) + ': this opens a short option position, and IBKR may assign you.') : sell && own1 > 0 ? (av ? 'Sells ' + f0(own1) + ' more than you hold: that part is a short sale.' : 'You hold no ' + nm(o) + ': this is a short sale.') : 'With your working orders (' + ot.map(x => desc(x, w.tick).title + ' × ' + f0(x.qty - x.filled)).join(', ') + ') this ' + (sell ? 'sells ' : 'buys ') + f0(ex) + ' more than you ' + (sell ? 'hold: that part would be a short sale.' : 'are short: that part would open a long position.')});
 return ws.map(x => ({...x, ticked: !!(prev && prev.some(p => p.id === x.id && p.ticked))}));
@@ -402,11 +481,22 @@ return ws.map(x => ({...x, ticked: !!(prev && prev.some(p => p.id === x.id && p.
 const closeAt = (sym, c, sell, tk) => {const q = c ? optQ(sym, c, tk) : KD.quote(sym, tk); return (q && r2(sell ? q.bid : q.ask)) || 0;};
 // until Confirm the review of a closing order follows the market: at every tick its limit is that price again, so what is sent is the number that stands there.
 // Without a connection it stands still, like the quotes
+// A closing order is a limit order always, as in the app (ClosingAtTheMarket.swift): an older price stands still and the review says from when it is; without any price there is no limit and Confirm waits for one
+const closeSays = (o, ps) => {
+const s = o.side === 'SELL' ? 'bid' : 'ask', old = !ps.showQuote && ps.price > 0;
+if (o.px == null) return {problems: ['IBKR sends no ' + s + ' now: the order waits for a price.'], notes: []};
+return {problems: [], notes: ps.showQuote ? [] : [{id: 'closepx', mustTick: false, text: old ? 'The ' + s + ' of ' + fx(o.px) + ' is from ' + (ps.day != null ? F.wdl(F.toZone(ps.day, ps.minute).day) + ' at ' + F.hmIn(ps.day, ps.minute, {tz: true}) : 'earlier') + ' and does not move: the limit does not follow the market.' : 'IBKR sends no ' + s + ' now: the limit does not follow the market.'}]};
+};
+const syncClose = w => {
+const rv = w.review; if (!rv || rv.kind !== 'close' || rv.state !== 'open' || !rv.follow) return;
+const n = closeSays(rv.order, twPrice(w, rv.order.sym, rv.follow.c)), cur = rv.warnings.filter(x => x.id === 'closepx').map(x => x.text).join(), nx = n.notes.map(x => x.text).join();
+if (cur !== nx || rv.problems.join() !== n.problems.join()) w.review = {...rv, problems: n.problems, warnings: rv.warnings.filter(x => x.id !== 'closepx').concat(n.notes.map(x => ({...x, ticked: false})))};
+};
 const followRv = w => {
 const rv = w.review, o = rv && rv.order, f = rv && rv.follow;
-if (!f || rv.state !== 'open' || rv.tick === w.tick) return;
+if (!f || rv.state !== 'open' || rv.tick === w.tick || !twPrice(w, o.sym, f.c).showQuote) return;
 const sell = o.side === 'SELL', order = {...o, px: closeAt(o.sym, f.c, sell, w.tick) || o.px};
-w.review = {...rv, order, tick: w.tick, sentence: desc(order, w.tick).sentence, realized: r2((order.px - f.avg) * o.qty * o.mult * (sell ? 1 : -1))};
+w.review = {...rv, order, tick: w.tick, sentence: desc(order, w.tick).sentence, realized: r2((order.px - f.avg) * o.qty * o.mult * (sell ? 1 : -1)), ...(o.px == null ? {warnings: warnOf(w, order, rv.cancels, rv.warnings)} : null)}; // the first price of an order that waited for one: the size can be judged only now
 };
 const openRv = (R, w, spec) => {
 spec = isObj(spec) ? spec : {};
@@ -414,7 +504,7 @@ const g = gate(w), kind = spec.kind || 'new', tk = w.tick, live = w.book.orders.
 if (!g.ok) return deny(w, g.why);
 let o, x, ex;
 if (kind === 'new') {
-const d = sd === undefined ? w.draft : isObj(sd) && isSym(sd.sym) ? {...fresh(w, sd.sym, sd.side, null), ...dpatch(sd)} : null, t = d && tkOf(d, tk), bad = t && ((t.fieldProblems || [])[0] || {}).text || t && t.problems.filter(p => p !== BP)[0];
+const d = sd === undefined ? w.draft : isObj(sd) && isSym(sd.sym) ? {...fresh(w, sd.sym, sd.side, null), ...dpatch(sd)} : null, noLive = !!d && !twPrice(w, d.sym, d.opt).showQuote, t = d && tkOf(d, tk, noLive), bad = t && ((t.fieldProblems || [])[0] || {}).text || t && t.problems.filter(p => p !== BP)[0];
 if (!d) return false;
 if (bad) return tell(w, 'draft', bad, 'warn'), false;
 o = orderOf(d, t); x = {draftId: d.id, refPx: t.price};
@@ -436,23 +526,26 @@ o = {...b, ...p}; x = {orderId: b.id, patch: p, before: {px: b.px, qty: b.qty, .
 } else if (pos && /^(close|exercise)$/.test(kind) && !(n >= 1 && n % 1 === 0)) return say(w, 'The quantity must be a whole number from 1 to ' + f0(all) + '.', 'warn'), false;
 else if (kind === 'close' && pos) {
 if (live.some(z => z.close && z.posId === pos.id)) return say(w, 'A closing order for ' + pos.label + ' is already working.', 'warn'), false;
-const sell = pos.qty > 0, opt = pos.kind === 'OPT', c = opt ? okOpt(pos) : null, px = (opt && !c ? 0 : closeAt(pos.sym, c, sell, tk)) || r2(pos.last), full = n >= all;
+const sell = pos.qty > 0, opt = pos.kind === 'OPT', c = opt ? okOpt(pos) : null, ps = twPrice(w, pos.sym, c), px = ps.showQuote ? ((opt && !c ? 0 : closeAt(pos.sym, c, sell, tk)) || r2(pos.last)) : ps.price > 0 ? r2(opt ? pos.last : ps.price) : null, full = n >= all;
 o = {...O0, sym: pos.sym, side: sell ? 'SELL' : 'BUY', type: 'LMT', qty: n, px, close: full, posId: pos.id, kind: opt ? 'opt' : null, label: opt ? pos.label : null, mult: pos.mult};
-x = {positionId: pos.id, held: pos.qty, follow: opt && !c ? null : {c, avg: pos.avg}, cancels: full ? live.filter(z => (z.posId || z.sym) === pos.id && !z.cancelling && !z.legs).map(z => z.id) : [], realized: r2((px - pos.avg) * n * pos.mult * (sell ? 1 : -1))};
+x = {positionId: pos.id, held: pos.qty, follow: opt && !c ? null : {c, avg: pos.avg}, cancels: full ? live.filter(z => (z.posId || z.sym) === pos.id && !z.cancelling && !z.legs).map(z => z.id) : [], realized: px != null ? r2((px - pos.avg) * n * pos.mult * (sell ? 1 : -1)) : null, ...closeSays(o, ps)};
+ex = x.notes; delete x.notes;
 } else if (kind === 'combo') {
 const legs = Array.isArray(spec.legs) && isSym(spec.sym) ? spec.legs.map(leg(spec.sym)) : [], s = legs[0] && legs.every(Boolean) && legs.some(l => !l.held) ? KD.strategyStats(legs, spec.sym) : null, mid = s ? abs(s.net) : 0;
 if (!s) return false;
 const side = s.netLabel === 'credit' ? 'SELL' : 'BUY', px = r2(num(spec.net) || mid), label = spec.sym + ' ' + (txt(spec.name) || 'combination'), title = (side === 'BUY' ? 'Buy ' : 'Sell ') + label, detail = legs.length + (legs[1] ? ' legs' : ' leg') + ' · net ' + s.netLabel + ' ' + fx(px), far = mid ? abs(px / mid - 1) : 0;
 ex = s.warnings.concat(far > 0.1 ? [{id: 'net', text: 'The net ' + s.netLabel + ' ' + fx(px) + ' is ' + f0(far * 100) + '% ' + (px > mid ? 'above' : 'below') + ' the market (' + fx(mid) + ').', mustTick: (side === 'BUY') === px > mid}] : []);
-o = {...O0, kind, sym: spec.sym, label, legs, side, qty: 1, type: 'LMT', px, mid, tif: spec.tif === 'GTC' ? 'GTC' : 'DAY', words: words(title, detail, 'Working', title + ', ' + detail.replace(' · ', ', ') + (spec.tif === 'GTC' ? ', good till cancelled, regular hours (9:30 AM to 4:00 PM ET)' : ', regular hours (until 4:00 PM ET)'))};
+o = {...O0, kind, sym: spec.sym, label, legs, side, qty: 1, type: 'LMT', px, mid, tif: spec.tif === 'GTC' ? 'GTC' : 'DAY', words: words(title, detail, 'Working', title + ', ' + detail.replace(' · ', ', ') + (spec.tif === 'GTC' ? `, good till cancelled, regular hours (${F.repeatSpan(0, 570, 0, 960, {tz: true, bare: true, noBefore: true})})` : `, regular hours (until ${F.hmIn(0, 960, {tz: true})})`))};
 x = {stats: s};
 } else if (kind === 'exercise' && pos && pos.kind === 'OPT') {
 const lapse = spec.action === 'lapse', title = (lapse ? 'Let lapse ' : 'Exercise ') + f0(n) + ' ' + pos.label;
-o = {...O0, kind, sym: pos.sym, label: pos.label, posId: pos.id, action: lapse ? 'lapse' : 'exercise', side: null, qty: n, type: 'EXERCISE', px: null, short: pos.qty < 0,
+o = {...O0, kind, sym: pos.sym, label: pos.label, posId: pos.id, action: lapse ? 'lapse' : 'exercise', side: null, qty: n, type: 'EXERCISE', px: null, short: pos.qty < 0, right: pos.right, strike: pos.strike, mult: pos.mult || 100,
 words: words(title, pos.sym, 'Requested: IBKR processes it after the close', title + (lapse ? '' : ': ' + (pos.right === 'P' ? 'sells ' : 'buys ') + f0(n * 100) + ' ' + pos.sym + ' at ' + fx(pos.strike)))};
-x = {positionId: pos.id, held: pos.qty};
+const ex0 = exWarn(w, o);
+x = {positionId: pos.id, held: pos.qty, ex: {sig: ex0.sig, state: ex0.state, at: [], unsteady: false}};
 } else return false;
-w.review = {kind, order: o, sentence: desc(o, tk).sentence, tick: tk, refPx: null, before: null, changes: [], cancels: [], problems: [], realized: null, stats: null, patch: null, draftId: null, orderId: null, positionId: null, held: null, ...x, preview: null, previewState: 'asking', refusal: null, armed: false, state: 'open', waited: false, why: ''};
+const noLiveRv = !twPrice(w, o.sym, o.opt).showQuote;
+w.review = {kind, order: o, sentence: desc(o, tk, noLiveRv).sentence, tick: tk, refPx: null, before: null, changes: [], cancels: [], problems: [], realized: null, stats: null, patch: null, draftId: null, orderId: null, positionId: null, held: null, ...x, preview: null, previewState: 'asking', refusal: null, armed: false, state: 'open', waited: false, why: ''};
 w.review.warnings = warnOf(w, o, w.review.cancels, null, ex);
 shut(w, {alert: null, sheet: {id: 'review', arg: null}});
 after(R, 'ka.pv', 400, () => tx(R, pvIn));
@@ -478,18 +571,18 @@ w.review = {...rv, preview: pv, previewState: ref ? 'refused' : 'ok', refusal: r
 };
 // when Confirm is armed, and why not
 const arm = w => {
-const rv = w.review, g = gate(w), tick = rv && rv.warnings.every(x => !x.mustTick || x.ticked);
+const rv = w.review, g = gate(w), tick = rv && rv.warnings.every(x => !x.mustTick || x.ticked), unsteady = !!(rv && rv.ex && rv.ex.unsteady);
 if (!rv) return;
-const why = rv.state === 'sending' ? 'Sending…' : !g.ok ? g.why : rv.refusal ? rv.refusal.text : rv.problems.length ? rv.problems[0] : rv.previewState === 'asking' ? 'Waiting for the IB preview…' : !rv.waited ? 'Confirm arms in a moment…' : !tick ? 'Tick each warning to confirm.' : 'Nothing is sent until you confirm.';
-const armed = g.ok && rv.state === 'open' && rv.previewState === 'ok' && !rv.problems.length && rv.waited && tick;
+const why = rv.state === 'sending' ? 'Sending…' : !g.ok ? g.why : rv.refusal ? rv.refusal.text : rv.problems.length ? rv.problems[0] : rv.previewState === 'asking' ? 'Waiting for the IB preview…' : unsteady ? 'The price of ' + rv.order.sym + ' is not steady: Confirm waits until it settles.' : !rv.waited ? 'Confirm arms in a moment…' : !tick ? 'Tick each warning to confirm.' : 'Nothing is sent until you confirm.';
+const armed = g.ok && rv.state === 'open' && rv.previewState === 'ok' && !rv.problems.length && !unsteady && rv.waited && tick;
 if (armed !== rv.armed || why !== rv.why) w.review = {...rv, armed, why};
 };
-const endRv = (R, w) => {w.review = null; U(w, {sheet: null}); after(R, 'ka.pv'); after(R, 'ka.arm');};
+const endRv = (R, w) => {w.review = null; U(w, {sheet: null}); after(R, 'ka.pv'); after(R, 'ka.arm'); after(R, 'ka.settle');};
 const confirm = (R, w) => {
 const rv = w.review, tk = w.tick;
 if (!rv || !rv.armed || rv.state !== 'open') return false;
-const o = rv.order, t = desc(o, tk), pv = rv.preview, base = {...ROW(), source: 'keel', placed: 'Today ' + N.time, pending: null, cancelling: false, sentTick: tk}, old = w.book.orders.find(z => z.id === rv.orderId), h = ledger(w.book.fills).pos[rv.positionId];
-if (rv.positionId && (h ? h.qty : 0) !== rv.held) return endRv(R, w), say(w, 'Not sent: your ' + nm(o) + ' position changed while the sheet was open. Review it again.', 'warn'), false;
+const o = rv.order, t = desc(o, tk), pv = rv.preview, base = {...ROW(), source: 'keel', placed: F.placed(0, N.minute), pending: null, cancelling: false, sentTick: tk}, old = w.book.orders.find(z => z.id === rv.orderId);
+if (rv.positionId && heldQtyOf(w, rv.positionId) !== rv.held) return endRv(R, w), say(w, 'Not sent: your ' + nm(o) + ' position changed while the sheet was open. Review it again.', 'warn'), false;
 if (rv.kind === 'modify') {
 if (!old || !wk(old)) return endRv(R, w), say(w, 'Not changed: the order is no longer working.', 'warn'), false;
 B(w, {orders: w.book.orders.map(z => (z === old ? {...z, ...rv.patch, pending: null, status: 'PendingSubmit', sentTick: tk, fillTick: null} : rv.patch.qty && z.parent === old.id && z.held ? {...z, qty: rv.patch.qty} : z))});
@@ -521,12 +614,21 @@ return syncU(R, w);
 
 // -- actions (A.do.*)
 const hist = ({nav: n}) => ({page: n.page, sym: n.sym, view: n.view});
+// a list is left (another page, another tab): its selected row is cleared and stays cleared on the way back; an open preview keeps its symbol
+const leave = (R, w) => {
+const s = w.sel, own = w.own; if (!s || !/^(position|order|fill|fday|cancel|tile|risk|alert)$/.test(s.kind)) return false;
+const x = positions(R.A).concat(w.book.orders, w.book.fills).find(x => x.id === s.id), sym = x ? x.sym : s.kind === 'tile' ? s.id : '';
+w.sel = own && own.peek === true && isSym(sym) ? {kind: 'symbol', id: sym} : null;
+if (own && own.multi) w.own = {...own, multi: null, anchor: null};
+return true;
+};
 // go to {page, sym, view}; parks the draft
 const move = (R, w, to, push) => {
 const n = w.nav, page = PAGES.includes(to.page) ? to.page : n.page, sym = isSym(to.sym) ? to.sym : n.sym, view = to.view === 'options' || to.view === 'chart' ? to.view : n.view, d = w.draft, k = R.hooks.keepDraft, s = w.sel, x = s && positions(R.A).concat(w.book.orders, w.book.fills).find(x => x.id === s.id);
 const pick = isSym(to.sym) && (!s || (/symbol|tile/.test(s.kind) ? s.id : x ? x.sym : sym) !== sym);
 if (pick) w.sel = {kind: 'symbol', id: sym}; // going to a symbol selects it
 if (page === n.page && sym === n.sym && view === n.view) return pick;
+if (page !== n.page) leave(R, w);
 if (d && (d.sym !== sym || (page !== n.page && !(k && k(R.A, page) === true)))) park(w);
 w.nav = {...n, page, sym, view, ...(push === false ? null : {back: n.back.concat([hist(w)]).slice(-50), fwd: []})};
 return true;
@@ -536,7 +638,14 @@ const tday = (d, s) => {for (let i = 0; i < 12 && d <= 0 && d >= -400; i++, d +=
 const inOrder = (syms, order) => (order ? order.filter(s => syms.includes(s)).concat(syms.filter(s => !order.includes(s))) : syms);
 const LI = (w, id) => w.lists.items.find(l => l.id === id), setL = (w, p) => {w.lists = {...w.lists, ...p};}, setList = (w, id, p) => setL(w, {items: w.lists.items.map(l => (l.id === id ? {...l, ...p} : l))});
 const LINK = {candles: v => ({hollow: v !== 'filled'}), hollow: v => ({candles: v ? 'hollow' : 'filled'}), upDown: v => ({udSwap: v === 'redUp'}), udSwap: v => ({upDown: v ? 'redUp' : 'greenUp'})};
-const setPref = (w, k, v) => {w.prefs = {...w.prefs, [k]: v, ...(own(LINK, k) ? LINK[k](v) : null)};};
+const setPref = (w, k, v) => {
+w.prefs = {...w.prefs, [k]: v, ...(own(LINK, k) ? LINK[k](v) : null)};
+if (k === 'timeZone' || k === 'timeFormat') {
+syncTime(w.prefs); const c = w.conn, p = {};
+[['lostAt', 'lostTick'], ['restoredAt', 'restoredTick'], ['triedAt', 'triedTick']].forEach(([a, t]) => {if (c[a] && c[t] != null) p[a] = clock(c[t]);});
+if (Object.keys(p).length) w.conn = {...c, ...p};
+}
+};
 const unrev = (R, w, d) => {const rv = w.review; if (rv && rv.state === 'open' && rv.draftId === d.id) {endRv(R, w); tell(w, 'draft', 'The draft changed: review it again.');}}; // an edit closes the open review
 const live1 = (w, id) => {const o = w.book.orders.find(x => x.id === id); return o && wk(o) ? o : null;};
 const DO = { // core's alert buttons
@@ -549,10 +658,11 @@ symbol: (R, w, sym, o) => isSym(sym) && move(R, w, {sym, ...(isObj(o) ? {page: o
 back: (R, w) => travel(R, w, 'back', 'fwd'),
 forward: (R, w) => travel(R, w, 'fwd', 'back'),
 select: (R, w, kind, id) => {const s = w.sel; if (!okKey(kind) || !/^(string|number)$/.test(typeof id) || !sane(id)) return false; if (!s || s.kind !== kind || s.id !== id) w.sel = {kind, id}; return true;},
+leave,
 unselect: (R, w) => !!w.sel && ((w.sel = null), true),
 // orders
 ticket: (R, w, spec) => {
-const s = isObj(spec) ? spec : {}, sym = s.sym == null ? w.nav.sym : s.sym, p = dpatch(s), oc = okOpt(s.opt);
+const s = isObj(spec) ? spec : {}, sym = s.sym == null ? w.nav.sym : s.sym, p = dpatch(s), oc = okOpt(s.opt), sq = !oc && num(s.suggestQty) ? floor(num(s.suggestQty)) : null;
 if (!isSym(sym) || !KD.SY[sym].tradable || (s.opt != null && !(oc && optQ(sym, oc, qtick(w))))) return false;
 delete p.opt;
 move(R, w, {sym, page: s.page});
@@ -560,8 +670,10 @@ const key = oc ? optKey(sym, oc) : sym; // a stock ticket and each option contra
 if (w.draft && pkey(w.draft) !== key) park(w);
 let d = w.draft;
 if (!d && own(w.parked, key)) {d = w.parked[key]; unpark(w, key);}
+const isNew = !d;
 d = d || fresh(w, sym, p.side, nextId(w, 'd'), oc);
 if (oc) ['qtyMode', 'bracket', 'stop', 'target', 'hours', 'usd', 'risk'].forEach(k => delete p[k]); // the option ticket: contracts only, regular hours, no stop and target (2.5)
+if (isNew && sq && p.qty == null) d = {...d, qty: sq}; // suggested quantity (Reduce…) applies only to a new draft and leaves it untouched
 if (Object.keys(p).some(k => p[k] !== d[k])) unrev(R, w, d);
 d = nb(w, d, {...d, ...p});
 if (Object.keys(p).some(k => k !== 'side' && k !== 'from')) d.touched = true;
@@ -618,7 +730,7 @@ return pushUndo(R, w, old ? 'Move Alert' : 'Add Alert', w => {w.alerts = old ? w
 alertAdd: (R, w, rec, id) => {
 if (!isObj(rec) || !isSym(rec.sym)) return false;
 const old = id ? w.alerts.find(x => x.id === id) : null, q = KD.quote(rec.sym, qtick(w)), t = rec.test, side = t && t.op === 'cross' ? (q.last >= t.v ? 1 : -1) : null;
-const a = {mode: 'keel', day: 0, ...rec, id: old ? old.id : nextId(w, 'z'), op: t && t.f === 'last' && /^(above|below)$/.test(t.op) ? t.op : rec.px != null && rec.px >= q.last ? 'above' : 'below', on: true, hit: null, done: false, armed: true, side, hits: 0, made: F.hm(N.minute + floor(w.tick * 1.5 / 60))};
+const mm0 = N.minute + floor(w.tick * 1.5 / 60), a = {mode: 'keel', day: 0, ...rec, id: old ? old.id : nextId(w, 'z'), op: t && t.f === 'last' && /^(above|below)$/.test(t.op) ? t.op : rec.px != null && rec.px >= q.last ? 'above' : 'below', on: true, hit: null, done: false, armed: true, side, hits: 0, madeMin: mm0, made: F.hmIn(0, mm0, {refDay: 0})};
 w.alerts = old ? w.alerts.map(x => (x === old ? a : x)) : w.alerts.concat([a]);
 return pushUndo(R, w, old ? 'Change Alert' : 'Add Alert', w => {w.alerts = old ? w.alerts.map(x => (x.id === a.id ? old : x)) : w.alerts.filter(x => x.id !== a.id);}, 'alerts', 'Alert ' + (old ? 'changed' : 'added') + ': ' + a.text + (a.note ? ' (' + a.note + ')' : '') + '.');
 },
@@ -667,6 +779,7 @@ const n = w.notifs.items.find(x => x.id === id), s = n && isSym(n.sym) ? n.sym :
 if (!n) return false;
 ACT.markRead(R, w, id);
 NF(w, {sel: id});
+if (g === 'about') {w.notice = {...w.notice, on: false}; return ACT.settings(R, w, 'about');}
 if ((g === 'chart' || g === 'chain') && s) move(R, w, {sym: s, page: 'trade', view: g === 'chain' ? 'options' : 'chart'});
 else if (g === 'ticketStop' && s) ACT.ticket(R, w, {sym: s, page: 'trade', side: 'SELL', type: 'STP', entry: r2(q.bid * 0.98), tif: 'GTC', from: 'notif'});
 else if (g === 'filled' || g === 'orders') {move(R, w, {page: 'portfolio'}); K.command(R.A, 'portfolio.tab', g);}
@@ -674,14 +787,14 @@ return true;
 },
 handled: (R, w, id, on) => {const n = w.notifs.items.find(x => x.id === id), v = on !== false, set = f => w => {NF(w, {items: w.notifs.items.map(x => (x.id === id ? f(x) : x))});}; return !!n && !!n.handled !== v && (set(x => ({...x, handled: v, needsAction: !v && !!x.needsAction, unread: !v && !!x.unread}))(w), pushUndo(R, w, v ? 'Mark as Handled' : 'Mark as Not Handled', set(() => n), 'notifs', v ? 'Marked as handled.' : ''));},
 dismissNotif: (R, w, id) => {const a = w.notifs.items, i = a.findIndex(x => x.id === id), n = a[i]; if (!n) return false; NF(w, {items: a.filter(x => x !== n), sel: w.notifs.sel === id ? null : w.notifs.sel}); return pushUndo(R, w, 'Dismiss Notification', w => {if (!w.notifs.items.some(x => x.id === id)) NF(w, {items: insert(w.notifs.items, i, n)});}, 'notifs', 'Notification dismissed.');},
-lose: (R, w) => {const c = w.conn, t = w.tick; if (!c.up) return false; w.conn = {...c, up: false, lostAt: clock(t), lostTick: t, restoredAt: null, tries: w.prefs.autoReconnect === false ? 0 : 1, back: null, nid: w.prefs.nConnection === false ? null : notify(w, {kind: 'conn', title: 'IB Gateway connection lost', body: 'Prices are frozen since ' + clock(t) + '. Working orders stay live at IBKR.', todo: w.prefs.autoReconnect === false ? 'Reconnect automatically is off: choose Reconnect Now.' : 'Keel keeps trying to reconnect.'})}; return true;},
+lose: (R, w) => {const c = w.conn, t = w.tick; if (!c.up) return false; w.conn = {...c, up: false, lostAt: clock(t), lostTick: t, restoredAt: null, restoredTick: null, tries: w.prefs.autoReconnect === false ? 0 : 1, back: null, nid: w.prefs.nConnection === false ? null : notify(w, {kind: 'conn', cLost: t, title: 'Connection lost', body: 'Prices are frozen since ' + clock(t) + '. Working orders stay live at IBKR.', todo: w.prefs.autoReconnect === false ? 'Reconnect automatically is off: choose Reconnect Now.' : 'Keel keeps trying to reconnect.'})}; return true;},
 reconnect: (R, w) => {
 const c = w.conn, t = w.tick, secs = round(t * 1.5) - round(c.lostTick * 1.5);
 if (c.up) return false;
-if (c.refused) {w.conn = {...c, tries: c.tries + 1, triedAt: clock(t)}; return true;}
-w.conn = {...c, up: true, restoredAt: clock(t), tries: 0};
+if (c.refused) {w.conn = {...c, tries: c.tries + 1, triedAt: clock(t), triedTick: t}; return true;}
+w.conn = {...c, up: true, restoredAt: clock(t), restoredTick: t, tries: 0};
 w.conn = {...w.conn, back: {downFor: mmss(secs), bars: Math.ceil(secs / 60), fills: engine(w)}};
-NF(w, {items: w.notifs.items.map(x => (x.id === c.nid ? {...x, title: 'IB Gateway connection lost for ' + mmss(secs), body: 'Back since ' + clock(t) + '.', todo: ''} : x))});
+NF(w, {items: w.notifs.items.map(x => (x.id === c.nid ? {...x, cRestored: t, cSecs: secs, title: 'Connection lost for ' + mmss(secs), body: 'Back since ' + clock(t) + '.', todo: ''} : x))});
 return true;
 },
 viewOnly: (R, w, on) => {const c = w.conn, v = on == null ? !c.viewOnly : !!on; return v !== c.viewOnly && ((w.conn = {...c, viewOnly: v, back: null}), true);},
@@ -734,9 +847,11 @@ pref: (R, w, key, value) => {
 const old = okKey(key) && own(w.prefs, key) ? w.prefs[key] : null;
 if (!okKey(key) || !sane(value) || old === value || (old != null && typeof old !== typeof value) || (key === 'theme' && !['auto', 'light', 'dark'].includes(value)) || (key === 'glass' && !['default', 'clear', 'tinted'].includes(value))) return false;
 setPref(w, key, value);
-return !(own(KG.settingsDefaults(), key) || own(LINK, key)) || pushUndo(R, w, 'Setting Change', w => setPref(w, key, old));
+return !(own(KG.settingsDefaults(), key) || own(LINK, key) || key === 'timeZone' || key === 'timeFormat') || pushUndo(R, w, 'Setting Change', w => setPref(w, key, old));
 },
-settings: (R, w, pane, focus) => ACT.aux(R, w, 'settings', {pane: txt(pane) || 'general', focus: txt(focus)}),
+notify: (R, w, n) => !!notify(w, n), hear: (R, w, s) => {speak(w, s); return true;}, unnotify: (R, w, go) => {NF(w, {items: w.notifs.items.filter(n => n.go !== go)}); return true;}, // part about
+reopened: (R, w) => {w.draft = null; w.parked = {}; w.review = null; shut(w, {sheet: null, alert: null, aux: null}); NF(w, {items: w.notifs.items.filter(n => n.go !== 'about')}); return true;},
+settings: (R, w, pane, focus) => {const p = txt(pane) || (w.settings && w.settings.pane) || 'general'; if (w.settings) w.settings = {...w.settings, pane: p}; return ACT.aux(R, w, 'settings', {pane: p, focus: txt(focus)});},
 lock: (R, w) => {const d0 = R.live && DOC.activeElement, pf = R.downFocus; R.downFocus = null; if (w.lock.on) return false;
 // locked from the toolbar button or the Keel menu: the press moved the focus (to the button, or away), so the focus from before the press is the one to give back
 const d = d0 && (d0 === DOC.body || (d0.closest && d0.closest('[data-k="tb-lock"]'))) ? (pf && pf !== DOC.body && pf.isConnected ? pf : null) : d0;
@@ -755,22 +870,50 @@ if (!c) return false;
 R.redo = null; R.call = c; R.redoing = true;
 try {return ACT[c[0]](R, w, c[1], c[2], c[3]) !== false;} finally {R.redoing = false; syncU(R, w);}
 },
-reset: (R, w) => {MODE = 'paper'; R.timers.forEach(t => {if (t.h != null) clearTimeout(t.h);}); R.timers.clear(); R.undo = KU.undo(); R.redo = null; R.clock = R.tok = 0; R.memo.clear(); R.qc.clear(); Object.assign(w, init(R.base), w.lock.on ? {lock: w.lock} : null); return true;},
+twPrice: (R, w, mode) => {
+if (!['live', 'none', 'olderTime', 'olderNoTime', 'delayed', 'flap'].includes(mode)) return false;
+const prev = w.prefs.twPrice || 'live';
+if (mode === 'flap') {
+w.prefs = {...w.prefs, twPrice: 'flap'};
+w.twFlap = prev !== 'none';
+const step = () => tx(R, w2 => {if (w2.prefs.twPrice !== 'flap') return; w2.twFlap = !w2.twFlap; after(R, 'ka.flap', 800, step);});
+after(R, 'ka.flap', 800, step);
+return true;
+}
+after(R, 'ka.flap');
+if (prev === mode && !w.twFlap) return false;
+w.prefs = {...w.prefs, twPrice: mode};
+w.twFlap = false;
+return true;
+},
+holdOpt: (R, w, on) => {
+const next = on == null ? !w.prefs.holdOpt : !!on;
+if (next === !!w.prefs.holdOpt) return false;
+w.prefs = {...w.prefs, holdOpt: next};
+if (!next) {
+const s0 = simOpt();
+if (w.review && w.review.positionId === s0.id) endRv(R, w);
+if (w.draft && w.draft.opt && optKey(w.draft.sym, w.draft.opt) === optKey(s0.sym, s0)) w.draft = null;
+if (w.sel && w.sel.kind === 'position' && w.sel.id === s0.id) w.sel = {kind: 'position', id: s0.sym};
+}
+return true;
+},
+reset: (R, w) => {MODE = 'paper'; R.timers.forEach(t => {if (t.h != null) clearTimeout(t.h);}); R.timers.clear(); R.undo = KU.undo(); R.redo = null; R.clock = R.tok = 0; R.memo.clear(); R.qc.clear(); Object.assign(w, init(R.base), w.lock.on ? {lock: w.lock} : null); syncTime(w.prefs); return true;},
 };
 
 // -- selectors (memoised)
 // badge(id): {account, mode, text, cls (its tag: amber or red), under (what stands beside the tag in an order)}
 const badge = id => {const a = ACCTS[id || MODE]; return {account: a.id, mode: a.mode, text: (a.id + ' ' + a.mode).trim(), cls: 'tag' + ({PAPER: ' warn', LIVE: ' err'}[a.mode] || ''), under: 'Account ' + a.id};};
 // session(A): {key, label, text, replay}
-const session = A => {const R = A._r, rp = S(R).replay; return memo(R, 'ses', [rp.on && rp], () => {const c = rp.on ? cal(rp) : [0, N.minute], s = KD.sessionInfo(c[1], c[0]); return {key: s.key, label: s.label, text: s.text.replace(/^Regular,/, 'Regular hours,') + ' ET', replay: rp.on ? 'Replaying ' + KD.dayInfo(rp.day).label : ''};});};
+const session = A => {const R = A._r, rp = S(R).replay; return memo(R, 'ses', [rp.on && rp, F.timeKey()], () => {const c = rp.on ? cal(rp) : [0, N.minute], s = KD.sessionInfo(c[1], c[0]); return {key: s.key, label: s.label, text: s.text.replace(/^Regular,/, 'Regular hours,') + ' ' + F.tzName(), replay: rp.on ? 'Replaying ' + KD.dayInfo(rp.day).label : ''};});};
 // orderView(A, order): the words for an order
 const orderView = (A, o) => {
 const R = A._r, st = S(R), g = gates(R).trade;
-return memo(R, 'ov:' + o.id, [o, qdep(st), g], () => {
+return memo(R, 'ov:' + o.id, [o, qdep(st), g, F.timeKey()], () => {
 const d = desc(o, qtick(st)), rest = o.qty - o.filled, rej = o.status === 'Inactive', dead = !LIVE[o.status], p = o.pending, got = o.filled && rest > 0 ? f0(o.filled) + (dead ? ' of ' : ' / ') + f0(o.qty) : '';
 const state = rej ? 'Rejected' : o.cancelling ? 'Cancelling' : o.held ? 'Held at IB' : dead ? (KD.ORDER_STATES[o.status] || {}).label || o.status : got ? 'Partial ' + got : o.status === 'PendingSubmit' ? 'Sending' : d.state;
 const no = !g.ok ? g.why : dead ? 'This order is no longer working.' : o.cancelling ? MAYFILL : o.source === 'other' ? OTHER : o.held ? 'Held at IBKR until its entry order fills. Cancel the entry order to cancel it.' : '';
-return {...d, state, stateNote: rej ? 'Rejected by IBKR: ' + (o.reject || 'IBKR gave no reason') + '.' : o.cancelling ? MAYFILL : dead && got ? got + ' filled' : state !== d.state ? state : dead || openNow(o) ? d.stateNote : KD.hoursStatus(o.hours, o.tif),
+return {...d, placed: F.placed(o.day, o.minute), state, stateNote: rej ? 'Rejected by IBKR: ' + (o.reject || 'IBKR gave no reason') + '.' : o.cancelling ? MAYFILL : dead && got ? got + ' filled' : state !== d.state ? state : dead || openNow(o) ? d.stateNote : KD.hoursStatus(o.hours, o.tif),
 chip: (((KD.ORDER_MENU || []).find(e => e.id === (KD.entryOf ? KD.entryOf(o.type, o.tif) : o.type)) || {}).chip || o.type) + ((cp => (cp == null ? '' : ' ' + fx(cp)))(/^(MIDPRICE|REL|SNAP)/.test(o.type) ? null : o.type === 'MIT' ? o.stop : o.px)), /* the chip's price: the limit, the stop or the trigger */ lineLabel: d.title + (o.words ? '' : ' × ' + f0(rest)), pendingText: p ? '→ ' + (p.px || p.stop ? fx(p.px || p.stop) : p.qty ? '× ' + f0(p.qty) : 'changed') + ' · Modify…' : '',
 can: {modify: !no && !o.words, cancel: !no}, why: no || (o.words ? 'Cancel it and place a new one to change it.' : '')};
 });
@@ -779,7 +922,7 @@ can: {modify: !no && !o.words, cancel: !no}, why: no || (o.words ? 'Cancel it an
 const orders = (A, sym) => {
 const R = A._r, st = S(R), rp = st.replay;
 if (!known(rp)) return EMPTY;
-const all = memo(R, 'ord', [st.book.orders, qdep(st), gates(R).trade], () => st.book.orders.filter(o => LIVE[o.status] || o.status === 'Inactive').filter(asOf(rp)).map(o => ({...o, ...orderView(A, o)})));
+const all = memo(R, 'ord', [st.book.orders, qdep(st), gates(R).trade, F.timeKey()], () => st.book.orders.filter(o => LIVE[o.status] || o.status === 'Inactive').filter(asOf(rp)).map(o => ({...o, ...orderView(A, o)})));
 return sym == null ? all : memo(R, 'ord:' + sym, [all], () => all.filter(o => o.sym === sym));
 };
 const NOPOS = {adj: 0, rows: EMPTY};
@@ -790,7 +933,7 @@ if (rp.on) return memo(R, 'pos', [rp], () => {
 const c = cal(rp), nl = KD.accountAt(c[0], c[1]).netLiq;
 return {adj: 0, rows: KD.positionsAt(c[0], c[1]).map(p => {const q = pastQ(p.sym, rp.day, rp.minute), I = KD.SY[p.sym]; return {name: p.longLabel || I.name, label: p.label || p.sym, underlyingLast: q.last, chgPct: p.kind === 'OPT' ? null : q.chgPct, beta: I.beta, betaWeightedDelta: null, ...p, orders: EMPTY, pctNetLiq: r2((p.marketValue / nl) * 100)};})};
 });
-return memo(R, 'pos', [tk, b.fills, os], () => {
+return memo(R, 'pos', [tk, b.fills, os, !!st.prefs.holdOpt], () => {
 const live = isLive(st.acct), L = ledger(b.fills), a = KD.account(tk), nl = live ? ACCTS[st.acct].cash + L.cash + Object.keys(L.pos).reduce((s, id) => s + (L.pos[id].opt ? 0 : L.pos[id].qty * KD.quote(L.pos[id].sym, tk).last), 0) : a.netLiq + a.dayPnl - KD.ACCOUNT.dayPnl, spy = KD.quote('SPY', tk).last, rows = [], seen = {};
 let adj = 0;
 const add = (id, r) => {
@@ -803,6 +946,17 @@ if (h.qty) rows.push({...(r || (c ? {id, sym: h.sym, kind: 'OPT', mult: 100, ...
 betaWeightedDelta: round((r && r.qty ? (r.betaWeightedDelta * h.qty) / r.qty : (h.qty * (c ? c.delta * 100 : 1) * q.last * I.beta) / spy) * 10) / 10, orders: mine, pctNetLiq: r2((mv / nl) * 100)});
 };
 if (!live) KD.positionRows(tk).forEach(r => {seen[r.id] = 1; add(r.id, r);});
+if (st.prefs.holdOpt) {
+const s = simOpt(), oq = optQ(s.sym, s, tk), q = KD.quote(s.sym, tk), I = KD.SY[s.sym], last = oq ? oq.mid : s.avg, fh = L.pos[s.id], qty = 2 + (fh ? fh.qty : 0);
+seen[s.id] = 1;
+if (qty) {
+const avg = fh && fh.t && qty > 0 && fh.qty > 0 ? r4((s.avg * 2 + fh.avg * fh.qty) / qty) : s.avg, mv = r2(qty * last * 100), un = r2((last - avg) * qty * 100), day = r2((last - s.avg) * 2 * 100 + (fh ? (fh.ds * last - fh.dc) * 100 : 0));
+rows.push({id: s.id, sym: s.sym, kind: 'OPT', qty, avg, mult: 100, mark: last, prevClose: s.avg, last, underlyingLast: q.last, chgPct: null, right: s.right, strike: s.strike, expiryId: s.expiryId, expiry: s.expiry, dte: s.dte,
+delta: oq ? oq.delta : 0.5, gamma: oq ? oq.gamma : 0.04, theta: oq ? oq.theta : -0.3, vega: oq ? oq.vega : 0.12, label: s.label, longLabel: s.longLabel, name: s.longLabel,
+marketValue: mv, dayPnl: day, unrealized: un, unrealizedPct: r2((un / abs(avg * qty * 100)) * 100), beta: I.beta, betaWeightedDelta: round((qty * (oq ? oq.delta : 0.5) * 100 * q.last * I.beta) / spy * 10) / 10,
+orders: os.filter(o => (o.posId || o.sym) === s.id), pctNetLiq: nl ? r2((mv / nl) * 100) : 0});
+}
+}
 for (const id in L.pos) if (!seen[id]) add(id, null);
 return {rows, adj: r2(adj)};
 });
@@ -812,10 +966,10 @@ const positions = A => posSt(A).rows;
 // account(A): with this session's fills
 const account = A => {
 const R = A._r, st = S(R), rp = st.replay, P = posSt(A), wi = st.whatIf, k = KD.ACCOUNT;
-return memo(R, 'acct', [P, wi], () => {
+return memo(R, 'acct', [P, wi, F.timeKey()], () => {
 const L = ledger(st.book.fills), T = KD.totals(P.rows), c = cal(rp), h = rp.on && known(rp) && KD.accountAt(c[0], c[1]), a = KD.account(qtick(st)), o = {};
-if (!known(rp)) {for (const key in k) o[key] = null; return {...o, id: k.id, mode: k.mode, currency: k.currency, asOf: F.hm(c[1]), replay: true, known: false, whatIf: null};}
-if (h) {for (const key in k) o[key] = null; return {...o, id: k.id, mode: k.mode, currency: k.currency, netLiq: h.netLiq, dayPnl: h.dayPnl, realized: h.realized, unrealized: T.unrealized, stockValue: T.stockValue, optionValue: T.optionValue, asOf: F.hm(c[1]), replay: true, whatIf: null};}
+if (!known(rp)) {for (const key in k) o[key] = null; return {...o, id: k.id, mode: k.mode, currency: k.currency, asOf: F.hmIn(c[0], c[1]), replay: true, known: false, whatIf: null};}
+if (h) {for (const key in k) o[key] = null; return {...o, id: k.id, mode: k.mode, currency: k.currency, netLiq: h.netLiq, dayPnl: h.dayPnl, realized: h.realized, unrealized: T.unrealized, stockValue: T.stockValue, optionValue: T.optionValue, asOf: F.hmIn(c[0], c[1]), replay: true, whatIf: null};}
 if (isLive(st.acct)) {
 const LIVE_A = ACCTS[st.acct];
 const sv = r2(T.stockValue), ov = r2(T.optionValue || 0), cash = r2(LIVE_A.cash + L.cash), nl = r2(cash + sv + ov), im = r2(sv * 0.5 + abs(ov)), mm = r2(sv * 0.25 + abs(ov)), xl = r2(nl - mm);
@@ -823,7 +977,7 @@ return {...a, id: LIVE_A.id, mode: LIVE_A.mode, netLiq: nl, dayPnl: r2(P.rows.re
 lookAhead: {...a.lookAhead, initMargin: im, maintMargin: mm, excessLiquidity: xl, availableFunds: r2(nl - im)}, postExpiration: {...a.postExpiration, margin: mm, excess: xl}, replay: false, whatIf: null};
 }
 const netLiq = r2(a.netLiq - L.comm), stockValue = r2(a.stockValue + L.stk), optionValue = r2(a.optionValue + L.opt), xl = r2(a.excessLiquidity - L.mm - L.comm);
-return {...a, ...(L.n ? {netLiq, dayPnl: r2(a.dayPnl + P.adj), unrealized: T.unrealized, realized: r2(a.realized + L.realized), cash: r2(a.cash + L.cash), stockValue, optionValue, initMargin: r2(a.initMargin + L.im), maintMargin: r2(a.maintMargin + L.mm), excessLiquidity: xl, availableFunds: r2(a.availableFunds - L.im - L.comm), buyingPower: r2(a.buyingPower - 4 * L.im), equityWithLoan: r2(a.equityWithLoan - L.comm), leverage: r2((stockValue + abs(optionValue)) / netLiq), cushion: r2(xl / netLiq), asOf: N.time, asOfMinute: N.minute} : null),
+return {...a, ...(L.n ? {netLiq, dayPnl: r2(a.dayPnl + P.adj), unrealized: T.unrealized, realized: r2(a.realized + L.realized), cash: r2(a.cash + L.cash), stockValue, optionValue, initMargin: r2(a.initMargin + L.im), maintMargin: r2(a.maintMargin + L.mm), excessLiquidity: xl, availableFunds: r2(a.availableFunds - L.im - L.comm), buyingPower: r2(a.buyingPower - 4 * L.im), equityWithLoan: r2(a.equityWithLoan - L.comm), leverage: r2((stockValue + abs(optionValue)) / netLiq), cushion: r2(xl / netLiq), asOf: F.hmIn(0, N.minute, {refDay: 0}), asOfMinute: N.minute} : null),
 replay: false, whatIf: wi.on ? KD.stress(wi.move, {iv: wi.iv, days: wi.days}) : null};
 });
 };
@@ -857,39 +1011,50 @@ return st.lists.items.map(l => {const mem = own(auto, l.id) && l.auto ? auto[l.i
 // alerts(A): the alerts with their distance
 // each also gets its sentence (text), Repeat (repeat), state ('Watching', 'Sounded 1:53 PM, off'), and whether the mock sounds it (sounds); px is null for a kind without a price level
 const REP = {off: 'Only Once', day: 'Once a Day', every: 'Every Time'};
-const alerts = A => {const R = A._r, st = S(R); return memo(R, 'alerts', [st.alerts, qdep(st)], () => st.alerts.map(a => {
-const q = quote(R, a.sym), lv = a.px != null && a.px > 0, d = lv ? r2((a.px / q.last - 1) * 100) : null, rule = a.rule || 'off', text = a.text || a.sym + (a.op === 'above' ? ' rises above ' : ' falls below ') + fx(a.px);
-const state = a.hit != null ? 'Sounded ' + (a.hitAt || 'today') + (rule === 'off' ? ', off' : rule === 'day' ? ', again next trading day' : a.on ? ', watching' : ', off') : a.on ? 'Watching' : 'Off';
-return {...a, op: lv ? a.op : text.replace(/^\S+ /, ''), name: KD.SY[a.sym].name, last: q.last, distancePct: d, text, rule, repeat: REP[rule], note: a.note || '', state, sounds: !!alertTest(a), level: lv,
+const alerts = A => {const R = A._r, st = S(R); return memo(R, 'alerts', [st.alerts, qdep(st), F.timeKey()], () => st.alerts.map(a => {
+const q = quote(R, a.sym), lv = a.px != null && a.px > 0, d = lv ? r2((a.px / q.last - 1) * 100) : null, rule = a.rule || 'off';
+const text = a.kind === 'time' && a.atMin != null ? `${a.sym} at ${F.hmIn(a.atDay || 0, a.atMin, {tz: true})}` : (a.text || a.sym + (a.op === 'above' ? ' rises above ' : ' falls below ') + fx(a.px));
+const hitAt = a.hitMin != null ? F.hmIn(0, a.hitMin, {refDay: 0}) : (a.hitAt || 'today');
+const made = a.madeMin != null ? F.hmIn(0, a.madeMin, {refDay: 0}) : a.made;
+const state = a.hit != null ? 'Sounded ' + hitAt + (rule === 'off' ? ', off' : rule === 'day' ? ', again next trading day' : a.on ? ', watching' : ', off') : a.on ? 'Watching' : 'Off';
+return {...a, op: lv ? a.op : text.replace(/^\S+ /, ''), name: KD.SY[a.sym].name, last: q.last, distancePct: d, text, rule, repeat: REP[rule], note: a.note || '', state, hitAt, made, sounds: !!alertTest(a), level: lv,
 distanceText: !a.on ? (a.hit != null ? 'Triggered' : 'Off') : lv ? fx(abs(d), 1) + '% ' + (d < 0 ? 'below' : 'above') + ' the market' : 'Watching'};}));};
 // notifs(A): {items, unread, needsAction, urgent}
-const notifs = A => {const R = A._r, st = S(R), rp = st.replay; return memo(R, 'notifs', [st.notifs.items, rp.on && rp, st.conn.up, st.acct], () => {const items = st.notifs.items.filter(asOf(rp)).filter(n => !/^(fill|order|reject|opt|margin)$/.test(n.kind) || (n.acct ? n.acct === st.acct : !isLive(st.acct))).map(n => (st.acct === 'demo' && !n.acct && (n.facts || []).some(f => f[0] === 'Account') ? {...n, facts: n.facts.map(f => (f[0] === 'Account' ? ['Account', 'Demo'] : f))} : n)); return {items, unread: items.filter(n => n.unread).length, needsAction: items.filter(n => n.needsAction).length, urgent: !st.conn.up};});};
-// tkOf(draft, tick): KD.ticket of a stock draft; an option draft's figures from its contract (KD.optionQuote, KD.orderLevels, KD.orderCheck with kind OPT)
-const OPT_FP = 'Enter a quantity of at least one contract.';
-const tkOf = (d, tk) => {
-if (!d.opt) return KD.ticket({...d, trail: /^TRAIL/.test(d.type) ? d.trail : null, close: !!d.closes}, tk);
+const notifs = A => {const R = A._r, st = S(R), rp = st.replay; return memo(R, 'notifs', [st.notifs.items, rp.on && rp, st.conn.up, st.acct, F.timeKey()], () => {const items = st.notifs.items.filter(asOf(rp)).filter(n => !/^(fill|order|reject|opt|margin)$/.test(n.kind) || (n.acct ? n.acct === st.acct : !isLive(st.acct))).map(n => {
+const x = st.acct === 'demo' && !n.acct && (n.facts || []).some(f => f[0] === 'Account') ? {...n, facts: n.facts.map(f => (f[0] === 'Account' ? ['Account', 'Demo'] : f))} : n;
+return x.cRestored != null ? {...x, body: 'Back since ' + clock(x.cRestored) + '.'} : x.cLost != null ? {...x, body: 'Prices are frozen since ' + clock(x.cLost) + '. Working orders stay live at IBKR.'} : x;
+}); return {items, unread: items.filter(n => n.unread).length, needsAction: items.filter(n => n.needsAction).length, urgent: !st.conn.up};});};
+// tkOf(draft, tick, noLive): KD.ticket of a stock draft; an option draft's figures from its contract (KD.optionQuote, KD.orderLevels, KD.orderCheck with kind OPT)
+const OPT_FP = 'Enter a quantity of at least one contract.', LIVE_PROB = /\b(above|below) the market \(|smaller than the last price \(/;
+const tkOf = (d, tk, noLive) => {
+if (!d.opt) {
+const t = KD.ticket({...d, trail: /^TRAIL/.test(d.type) ? d.trail : null, close: !!d.closes}, tk);
+if (!noLive) return t;
+const fp = (t.fieldProblems || []).filter(x => !LIVE_PROB.test(x.text)), probs = (t.problems || []).filter(p => !LIVE_PROB.test(p));
+return {...t, fieldProblems: fp, problems: probs, valid: !probs.length};
+}
 const oq = optQ(d.sym, d.opt, tk), LV = KD.orderLevels({...d, trail: /^TRAIL/.test(d.type) ? d.trail : null}, tk), n = floor(num(d.qty) || 0), px = LV.ref || 0, notional = r2(n * px * 100);
-const fp = (LV.fieldProblems || []).filter(x => x.field !== 'sym').concat(n >= 1 ? [] : [{field: 'qty', text: OPT_FP}]), chk = KD.orderCheck({...d, kind: 'OPT', bracket: false});
+const fp = (LV.fieldProblems || []).filter(x => x.field !== 'sym' && (!noLive || !LIVE_PROB.test(x.text))).concat(n >= 1 ? [] : [{field: 'qty', text: OPT_FP}]), chk = KD.orderCheck({...d, kind: 'OPT', bracket: false});
 const problems = fp.map(x => x.text).concat(chk.problems.map(x => x.text)), a = KD.ACCOUNT;
 return {price: r2(px), shares: n, notional, pctNetLiq: r2((notional / a.netLiq) * 100), levels: LV, fieldProblems: fp, problems, warnings: [], stop: null, target: null, riskUsd: null, rewardUsd: null, rMultiple: null, estCommission: r2(max(1, 0.65 * n)), buyingPowerAfter: r2(a.buyingPower - (d.side === 'BUY' ? notional : 0)), oq, valid: !problems.length};
 };
-const optTk = (R, st, d, tk, g) => {
-const t = tkOf(d, tk), L = ledger(st.book.fills), R0 = optRec(d.sym, d.opt), h = L.pos[R0.posId], q0 = h ? h.qty : 0, s = d.side === 'BUY' ? t.shares : -t.shares, q1 = q0 + s, hc = KD.orderCheck({...d, kind: 'OPT', bracket: false});
-const o = orderOf(d, t), mw = (KD.reviewWarnings({...o, qTick: tk}) || []).filter(x => !x.mustTick && /^W\d/.test(x.id)).map(x => ({text: x.text, level: 'warn'}));
+const optTk = (R, st, d, tk, g, noLive) => {
+const t = tkOf(d, tk, noLive), L = ledger(st.book.fills), R0 = optRec(d.sym, d.opt), h = L.pos[R0.posId], q0 = heldQtyOf(st, R0.posId), avg0 = h ? h.avg : (st.prefs.holdOpt && R0.posId === SIM_OPT_ID ? simOpt().avg : 0), s = d.side === 'BUY' ? t.shares : -t.shares, q1 = q0 + s, hc = KD.orderCheck({...d, kind: 'OPT', bracket: false});
+const o = orderOf(d, t), mw = (KD.reviewWarnings({...o, qTick: tk}) || []).filter(x => !x.mustTick && /^W\d/.test(x.id) && (!noLive || (x.id !== 'W4' && x.id !== 'W8'))).map(x => ({text: x.text, level: 'warn'}));
 const blocks = t.fieldProblems.map(x => x.text).concat(t.problems.filter(p => !t.fieldProblems.some(x => x.text === p)));
-return {...t, warnings: mw, held: q0, positionAfter: {qty: q1, avg: !q1 ? 0 : !q0 || q0 > 0 === s > 0 ? r4(((h ? h.avg * abs(q0) : 0) + t.price * abs(s)) / (abs(q0) + abs(s))) : abs(s) > abs(q0) ? t.price : h.avg}, short: q1 < 0 && d.side === 'SELL',
-hoursCheck: hc, inert: hc.inert, blocks, estimate: '', canReview: {ok: g.ok && !blocks.length, why: g.ok ? blocks[0] || '' : g.why}, sentence: blocks.length ? '' : desc(o, tk).sentence};
+return {...t, warnings: mw, held: q0, positionAfter: {qty: q1, avg: !q1 ? 0 : !q0 || q0 > 0 === s > 0 ? r4((avg0 * abs(q0) + t.price * abs(s)) / (abs(q0) + abs(s))) : abs(s) > abs(q0) ? t.price : avg0}, short: q1 < 0 && d.side === 'SELL',
+hoursCheck: hc, inert: hc.inert, blocks, estimate: '', canReview: {ok: g.ok && !blocks.length, why: g.ok ? blocks[0] || '' : g.why}, sentence: blocks.length ? '' : desc(o, tk, noLive).sentence};
 };
 // ticketOf(A): KD.ticket of the draft, or null
 const sampleTicket = A => {
-const R = A._r, st = S(R), d = st.draft, g = gates(R).trade, tk = qtick(st);
-return !d ? null : memo(R, 'tkt', [d, tk, st.book.fills, g], () => {
-if (d.opt) return optTk(R, st, d, tk, g);
-const uses = /^TRAIL/.test(d.type), t = KD.ticket({...d, trail: uses ? d.trail : null, close: !!d.closes}, tk), hc = KD.orderCheck ? KD.orderCheck(d) : KD.hoursCheck(d), L = ledger(st.book.fills), h = L.pos[d.sym], q0 = h ? h.qty : 0, s = d.side === 'BUY' ? t.shares : -t.shares, q1 = q0 + s;
+const R = A._r, st = S(R), d = st.draft, g = gates(R).trade, tk = qtick(st), ps = d ? twPrice(st, d.sym, d.opt) : null, noLive = !!ps && !ps.showQuote;
+return !d ? null : memo(R, 'tkt', [d, tk, st.book.fills, g, F.timeKey(), ps.state, !!st.prefs.holdOpt], () => {
+if (d.opt) return optTk(R, st, d, tk, g, noLive);
+const t = tkOf(d, tk, noLive), hc = KD.orderCheck ? KD.orderCheck(d) : KD.hoursCheck(d), L = ledger(st.book.fills), h = L.pos[d.sym], q0 = h ? h.qty : 0, s = d.side === 'BUY' ? t.shares : -t.shares, q1 = q0 + s;
 const fp = (t.fieldProblems || []).map(x => x.text), blocks = fp.concat(t.problems.filter(p => p !== BP && !fp.includes(p) && !(fp.length && /^(Enter a |A (buy|sell) stop must sit)/.test(p)))); // a field's own words first (r13/ORDER-WINDOW-TYPES.md 2.1)
 return {...t, positionAfter: {qty: q1, avg: !q1 ? 0 : !q0 ? t.price : q0 > 0 === s > 0 ? r4((h.avg * abs(q0) + t.price * abs(s)) / abs(q1)) : abs(s) > abs(q0) ? t.price : h.avg}, buyingPowerAfter: r2(t.buyingPowerAfter - 4 * L.im),
-hoursCheck: hc, inert: hc.inert, blocks, estimate: blocks.length < t.problems.length ? BP : '', canReview: {ok: g.ok && !blocks.length, why: g.ok ? blocks[0] || '' : g.why}, sentence: blocks.length ? '' : desc(orderOf(d, t), tk).sentence,
-warnings: (t.warnings || []).concat((KD.reviewWarnings({...orderOf(d, t), qTick: tk}) || []).filter(x => !x.mustTick && /^W\d/.test(x.id) && x.id !== 'W10').map(x => ({text: x.text, level: 'warn'})))}; // the menu warnings that need no tick also stand in the form's footer (4.3); W10 stands under Trading hours
+hoursCheck: hc, inert: hc.inert, blocks, estimate: blocks.length < t.problems.length ? BP : '', canReview: {ok: g.ok && !blocks.length, why: g.ok ? blocks[0] || '' : g.why}, sentence: blocks.length ? '' : desc(orderOf(d, t), tk, noLive).sentence,
+warnings: (t.warnings || []).concat((KD.reviewWarnings({...orderOf(d, t), qTick: tk}) || []).filter(x => !x.mustTick && /^W\d/.test(x.id) && x.id !== 'W10' && (!noLive || (x.id !== 'W4' && x.id !== 'W8'))).map(x => ({text: x.text, level: 'warn'})))}; // the menu warnings that need no tick also stand in the form's footer (4.3); W10 stands under Trading hours
 });
 };
 // the figures of KD belong to the paper sample; on a live account the shares of the net liquidation and the buying power are its own
@@ -906,11 +1071,12 @@ const part = (name, def) => {if (okKey(name) && isObj(def)) {if (!PARTS[name]) O
 // vals(A, parts, extra): the values for renderVals()
 const vals = (A, parts, extra) => {
 const R = A._r, st = S(R), out = {}, seen = [], want = {chrome: true, lock: st.lock.on, ...(isObj(parts) ? parts : null)};
+syncTime(st.prefs);
 const run = (name, opts) => {const p = PARTS[name]; if (!p || !p.vals) return NONE; seen.push(name); try {return p.vals(A, opts) || NONE;} catch (e) {console.error('KA: part ' + name + ' failed', e); return NONE;}};
 ORDER.forEach(n => {out[n] = NONE;});
 for (const k in want) {const o = want[k]; out[k] = o ? run(isObj(o) && o.part ? o.part : k, isObj(o) ? o : {}) : NONE;}
 // lock round 6 (from kit/app-snap/peek-l6-stock): is-locked = the redacted window (part redact), is-opening = the unlock wave (lock.phase 'out')
-out.app = memo(R, 'app', [st.prefs, light(R), st.lock.on, st.lock.phase], () => ({rootCls: KG.rootClass({...st.prefs, light: light(R)}) + (st.lock.on ? ' cr-locked is-locked' + (st.lock.phase === 'out' ? ' is-opening' : '') : ''), poke: R.poke, over: R.over, out: R.out, noCtx: R.noCtx, locked: st.lock.on}));
+out.app = memo(R, 'app', [st.prefs, light(R), st.lock.on, st.lock.phase, F.timeKey()], () => ({rootCls: KG.rootClass({...st.prefs, light: light(R)}) + (F.isNY() ? '' : ' tz-w' + (F.tzName().length > 4 ? ' tz-l' : '')) + (st.lock.on ? ' cr-locked is-locked' + (st.lock.phase === 'out' ? ' is-opening' : '') : ''), poke: R.poke, over: R.over, out: R.out, noCtx: R.noCtx, locked: st.lock.on}));
 R.seen = seen;
 return extra ? {...out, ...extra} : out;
 };
@@ -921,6 +1087,15 @@ const mount = (cmp, hooks) => {
 const R = rt(cmp), A = R.A;
 R.hooks = isObj(hooks) ? hooks : {}; ACTIVE = R;
 R.onKey = e => {if (ACTIVE === R) {R.downFocus = null; K.key(A, e);}};
+// .clr, the cross in a search field: the cursor stays in the field, and the field hears of it as of typing
+R.onClr = e => {
+const x = e.target && e.target.closest && e.target.closest('.clr'), f = x && x.parentNode.querySelector('input'), root = rootOf(R);
+if (!f || !root || !root.contains(x)) return;
+e.preventDefault();
+if (e.type !== 'click') return;
+Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, '');
+f.dispatchEvent(new Event('input', {bubbles: true})); f.focus();
+};
 R.onDown = e => { // not a press on the popover's own anchor
 const u = S(R).ui, t = e.target, ov = t && t.closest && t.closest('[data-ov]'), kind = ov ? ov.getAttribute('data-ov') : '', root = rootOf(R), el = R.popEl;
 if (root && root.contains(t)) ACTIVE = R;
@@ -933,6 +1108,8 @@ if (!DOC || R.live) return A;
 R.live = true;
 DOC.addEventListener('keydown', R.onKey);
 DOC.addEventListener('pointerdown', R.onDown, true);
+DOC.addEventListener('mousedown', R.onClr);
+DOC.addEventListener('click', R.onClr);
 R.ticker = KU.ticker(() => {if (!S(R).prefs.hold) step(A, 1);}, {every: 1500, idle: 30000});
 return A;
 };
@@ -940,13 +1117,13 @@ return A;
 const unmount = cmp => {
 const R = RT.get(cmp);
 if (!R) return;
-if (R.live) {DOC.removeEventListener('keydown', R.onKey); DOC.removeEventListener('pointerdown', R.onDown, true); R.ticker.stop();}
+if (R.live) {DOC.removeEventListener('keydown', R.onKey); DOC.removeEventListener('pointerdown', R.onDown, true); DOC.removeEventListener('mousedown', R.onClr); DOC.removeEventListener('click', R.onClr); R.ticker.stop();}
 R.timers.forEach(t => {if (t.h != null) clearTimeout(t.h);}); R.timers.clear();
 R.live = false; R.ticker = null;
 if (ACTIVE === R) ACTIVE = null;
 };
 // engine(A): run the engine once
-const K = {accts: ACCTS, logins: LOGINS, acctName, VERSION: 1, NONE, init, app, vals, part, parts: PARTS, order: ORDER, mount, unmount, step, advance, engine: A => tx(A._r, () => 0), positions, account, orders, fills, cancelled, events, known: A => known(S(A._r).replay), lists, alerts, notifs, session, badge, orderView, ticketOf,
+const K = {accts: ACCTS, logins: LOGINS, acctName, clock, twPrice, VERSION: 1, NONE, init, app, vals, part, parts: PARTS, order: ORDER, mount, unmount, step, advance, engine: A => tx(A._r, () => 0), positions, account, orders, fills, cancelled, events, known: A => known(S(A._r).replay), lists, alerts, notifs, session, badge, orderView, ticketOf,
 _: {S, tx, U, shut, ask, memo, own, isObj, sane, fin, txt, okKey, gate, light, rootOf, LIVE, ACT, setNote, tell, pushUndo}};
 return K;
 })();

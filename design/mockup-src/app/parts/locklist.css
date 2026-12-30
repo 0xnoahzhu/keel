@@ -8,7 +8,7 @@
 .keel .ll-list:focus-visible{outline:3px solid var(--focus);outline-offset:-1px}
 /* with a row selected the accent selection shows where the keyboard is (as a macOS list does): no ring then */
 .keel .ll-list:focus-visible:has(.ll-row.on){outline:0}
-.keel .ll-row{display:flex;align-items:center;gap:10px;flex:none;height:28px;padding:0 8px;border-radius:6px;cursor:default}
+.keel .ll-row{display:flex;align-items:center;gap:10px;flex:none;height:30px;padding:0 8px;border-radius:6px;cursor:default}
 .keel .ll-row.cur{background-color:var(--sel-row-dim)}
 .keel .ll-row.on{background-color:var(--sel-row);color:var(--on-sel)}
 .keel .ll-row.on .ll-name,.keel .ll-row.on .ll-ex{color:inherit}
@@ -16,22 +16,19 @@
 .keel .ll-name{color:var(--muted)}
 .keel .ll-ex{flex:none;color:var(--muted);font-size:12px}
 .keel .ll-empty{display:flex;align-items:center;justify-content:center;height:56px;color:var(--muted)}
-/* plus and minus: square symbol buttons under the rows (LIQUID-GLASS-RULES 9: add and remove buttons of a table), 26 x 24 targets, a hairline between them */
-.keel .ll-bar{display:flex;align-items:center;height:32px;margin:0 6px;padding:0 0 4px}
+/* plus and minus: round glass symbol buttons under the rows, 24 x 24 */
+.keel .ll-bar{display:flex;align-items:center;gap:6px;height:34px;margin:0 6px;padding:0 4px 4px}
 .keel .ll-bar .cr-why{display:inline-flex}
-.keel .ll-bar .btn.ll-b{width:26px;height:24px;padding:0;background-color:transparent;box-shadow:none;color:var(--text)}
-.keel .ll-bar .btn.ll-b:hover:not(.off){background-color:var(--hov)}
-.keel .ll-bar .btn.ll-b.act{background-color:var(--sel-row-dim)}
-.keel .ll-bar .btn.ll-b.off{background-color:transparent}
-.keel .ll-div{display:block;width:1px;height:14px;margin:0 2px;background:var(--line)}
+.keel .ll-bar .btn.ll-b{width:24px;height:26px;padding:0}
+.keel .ll-div{display:none}
 .keel .ll-count{margin-right:6px;font-size:12px;color:var(--muted)}
 .keel .ll-line{margin:0 10px;padding:8px 0 10px;font-size:12px;line-height:15px;color:var(--text)}
 .keel .ll-foot{padding:6px 10px 0}
 /* the popover: a search field and the answers of IB's symbol search (mock), as the Charts page's add popover draws them */
 .keel .ll-pop{display:flex;flex-direction:column;gap:8px;padding:10px}
 .keel .ll-q{flex:none}
-.keel .ll-res{display:flex;flex-direction:column;min-height:28px;overflow-y:auto}
-.keel .ll-r{flex:none;height:28px;margin:0;gap:8px;cursor:default}
+.keel .ll-res{display:flex;flex-direction:column;min-height:30px;overflow-y:auto}
+.keel .ll-r{flex:none;height:30px;margin:0;gap:8px;cursor:default}
 .keel .ll-r:hover:not(.on){background:none}
 .keel .ll-r.on{background:var(--tint);color:var(--on-tint)}
 .keel .ll-r.on .ll-name,.keel .ll-r.on .ll-ex{color:inherit}
@@ -48,4 +45,4 @@
 .keel .ll-pop .ll-name,.keel .ll-pop .ll-ex,.keel .ll-pop .ll-hint,.keel .ll-pop .ll-in,.keel .ll-pop .ll-in .ll-name{color:var(--ink2)}
 .keel .ll-pop .ll-r.on .ll-name,.keel .ll-pop .ll-r.on .ll-ex{color:inherit}
 /* the suggestions before anything is typed */
-.keel .ll-head{flex:none;height:22px;padding:3px 7px 0;font-size:11px;line-height:15px;font-weight:600;color:var(--ink2)}
+.keel .ll-head{flex:none;height:24px;padding:3px 7px 0;font-size:11px;line-height:15px;font-weight:600;color:var(--ink2)}

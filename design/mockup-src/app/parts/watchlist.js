@@ -5,14 +5,14 @@ Options {box: {w, h}}: a glass sidebar or a pane, 212 to 340 wide; below 248 the
 Popovers watchlist.pick, watchlist.add; sheet watchlist.lists. Lists are core's (KA.lists, A.do.list*); selection is core's (select('symbol', sym)). */
 const WL = (() => {
 const W = (A, x) => A.put('watchlist', x), SW = A => A.st.watchlist, F = KD.fmt, KIND = {STK: 'Stock', ETF: 'ETF', IND: 'Index'}, DEF = ['sym', 'last', 'chg', 'pct'];
-const COLS = {sym: {label: 'Symbol', min: 72, max: 160}, last: {label: 'Last', min: 48, max: 132, w: 60}, chg: {label: 'Chg', min: 44, max: 120, w: 50}, pct: {label: 'Chg %', min: 48, max: 120, w: 54}};
+const COLS = {sym: {label: 'Symbol', min: 72, max: 160}, last: {label: 'Last', min: 48, max: 132, w: 70}, chg: {label: 'Chg', min: 44, max: 120, w: 58}, pct: {label: 'Chg %', min: 48, max: 120, w: 63}};
 const SORTS = [['my', 'My Order'], ['sym', 'Symbol'], ['last', 'Last'], ['chg', 'Change'], ['pct', 'Change %']], LIVE = /^(last|chg|pct|fig)$/;
 // a scanner list shows the scanner's own figure in the place of Chg: [head, its name in tips, text]
 const FIG = {MOST_ACTIVE: ['Vol', 'Volume', x => F.k(x.value)], HOT_BY_VOLUME: ['× Vol', 'Times Usual Volume', x => F.n(x.value, 1) + '×'],
 TOP_OPEN_PERC_GAIN: ['Open %', 'Change at the Open', x => F.pct(x.value)], HIGH_OPT_IMP_VOLAT: ['IV', 'Implied Volatility', x => Math.round(x.value * 100) + '%']};
 const seen = new Map(), flash = new Map(); // last price per symbol, and the flash of its last change {dir, n}
 let order = {}; // the order each list was drawn in, for "Order held while you point"
-const hm = t => String(t || '').replace(/:\d\d (?=[AP]M)/, ' ');
+const hm = t => String(t || '').replace(/:\d\d(?= |$)/, '');
 const scanOf = l => l.scanner && KD.SCANNERS[l.scanner] ? KD.SCANNERS[l.scanner] : null;
 const scanName = id => {const n = KD.SCANNER_NAMES; const x = Array.isArray(n) ? n.find(s => s.id === id || s.code === id) : n && n[id]; return x ? (x.name || x.label || x) : id;};
 const figOf = l => (scanOf(l) && FIG[l.scanner]) || null;
@@ -165,7 +165,7 @@ tPick: e => {W(A, {hi: ls.indexOf(l)}); A.do.pop('watchlist.pick', e); see(A, 'w
 plusCls: 'btn plain sm icon' + (fixed ? ' off' : ''), plusTip: fixed ? '' : 'Add a symbol to ' + l.name + ' (A)', plusWhy: fixed ? fillWhy(l) : '', plusDown: e => {if (adding) e.preventDefault();}, plus: () => {if (adding) closeAdd(A); else if (!fixed) openAdd(A);},
 renaming, renText: S.renText, ...renH(A, l.id, l.name, 'ren', 'renText'), adding, addHint: 'Add to ' + l.name, q: S.q,
 empty: !secs[0].rows.length, emptyText: fixed ? 'Nothing here yet.' : 'This list is empty. Add a symbol with +.',
-frozen: fz, frozenText: fz ? A.T.frozenSince(hm(c.lostAt)) + ' ET' : '', frozenTip: 'Not connected: prices show their last values', replay: rp.on, replayText: rp.on ? 'As of ' + KD.fmt.dayShort(rp.day) + ', ' + F.hm(rp.minute) + ' ET' : '',
+frozen: fz, frozenText: fz ? A.T.frozenSince(hm(c.lostAt)) + ' ' + F.tzName() : '', frozenTip: 'Not connected: prices show their last values', replay: rp.on, replayText: rp.on ? 'As of ' + F.dateTime(rp.minute < 0 ? rp.day - 1 : rp.day, rp.minute < 0 ? rp.minute + 1440 : rp.minute, {style: 'short', tz: true}) : '',
 holding: !!live && LIVE.test(live.by) && !!S.hold && !!S.hold[l.id], note: {on: false}, add: addVals(A), pk: pkVals(A, ls, l), mg: mgVals(A),
 onQ: e => {const v = e.target.value, el = e.target.closest ? e.target.closest('label') : null; W(A, {q: v}); const p = st.ui.pop, up = p && p.id === 'watchlist.add'; if (v && !up) A.do.pop('watchlist.add', el || e); if (!v && up) A.do.pop(null);},
 onQBlur: () => closeAdd(A),
@@ -175,8 +175,8 @@ enter: () => {if (live && LIVE.test(live.by)) W(A, {hold: {[l.id]: order[l.id]}}
 const pkVals = (A, ls, cur) => {
 const st = A.st, p = st.ui.pop, S = st.watchlist;
 if (!p || p.id !== 'watchlist.pick') return {on: false};
-const mv = mvOf(S, 'pk'), ids = ls.map(l => l.id), h = (ls.length > 14 ? 13.5 : ls.length) * 28; // half a row shows that there are more
-return {on: true, ...KA.place(A, {w: 236, h: h + 101}, {side: 'bottom', align: 'start'}), listStyle: 'height: ' + h + 'px', cls: 'wl-pl scroll-y' + (mv ? ' cr-mv' : ''),
+const mv = mvOf(S, 'pk'), ids = ls.map(l => l.id), h = (ls.length > 14 ? 13.5 : ls.length) * 30; // half a row shows that there are more
+return {on: true, ...KA.place(A, {w: 236, h: h + 101}, {side: 'bottom', align: 'start', tip: false}), listStyle: 'height: ' + h + 'px', cls: 'wl-pl scroll-y' + (mv ? ' cr-mv' : ''),
 rows: ls.map((l, i) => ({k: 'wl-pk-' + l.id, name: l.name, count: String(l.syms.length), ib: !!l.scanner, cls: 'row wl-pkr' + (l === cur ? ' wl-now' : '') + (S.hi === i && !mv ? ' hov' : '') + KA.pressCls(mv, i), sty: KA.pressSty(mv, i),
 pick: () => {show(A, l.id); A.do.pop(null);}, menu: e => A.do.ctx(e, secMenu(A, l)), down: e => press(A, e, 'pk', l.id, i, '.wl-pl', to => {W(A, {hi: to}); KA.moveList(A, ids, i, to);})})),
 newList: () => newList(A), scan: e => {const t = e.currentTarget, root = t.closest('[data-root]'), b = root ? KU.box(t, root, 1440) : {x: 200, y: 400, w: 0}; A.do.ctx({x: b.x + b.w - 4, y: b.y - 5}, scanMenu(A));} /* beside the row, as a submenu */, manage: () => A.do.sheet('watchlist.lists')};
@@ -191,7 +191,7 @@ if (!p || p.id !== 'watchlist.add') return {on: false};
 const q = st.watchlist.q.trim(), t = target(A), rs = q ? KD.search(q, 8) : [];
 const rows = rs.map((r, i) => {const has = !!t && t.syms.includes(r.sym); return {sym: r.sym, name: has ? 'Already in ' + t.name : r.name, kind: KIND[r.type] || r.type, k: 'wl-a-' + r.sym,
 cls: 'row wl-prow' + (has ? ' wl-off' : i === firstFree(rs, t) ? ' cur' : ''), tip: has ? '' : 'Add ' + r.sym + ' to ' + (t ? t.name : ''), pick: e => {if (e && e.preventDefault) e.preventDefault(); if (!has) addSym(A, r.sym);}};});
-return {on: true, ...KA.place(A, {w: 300, h: 12 + Math.max(1, rows.length) * 28}, {side: 'bottom', align: 'start'}), rows, none: !rows.length, noneText: q ? 'No stock, ETF or index matches “' + q + '”.' : 'Type a symbol or a company name.'};
+return {on: true, ...KA.place(A, {w: 300, h: 12 + Math.max(1, rows.length) * 30}, {side: 'bottom', align: 'start', tip: false}), rows, none: !rows.length, noneText: q ? 'No stock, ETF or index matches “' + q + '”.' : 'Type a symbol or a company name.'};
 };
 const firstFree = (rs, t) => rs.findIndex(r => !t || !t.syms.includes(r.sym));
 const addSym = (A, sym) => {const t = target(A); if (t && A.do.listAdd(t.id, sym)) {W(A, {q: ''}); A.do.pop(null); see(A, 'wl-r-' + t.id + '-' + sym); return true;} return false;}; // the field stays: the next symbol can be typed

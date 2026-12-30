@@ -1,0 +1,22 @@
+/* part about: the last page of Settings */
+.keel .ab-top{display:flex;align-items:center;gap:14px;padding:14px 14px 14px 12px}
+.keel .ab-top .sg-icon{width:56px;height:56px;margin:0;background-size:contain}
+.keel .ab-n{margin-bottom:2px;font-size:16px;line-height:20px;font-weight:600}
+/* two lines that always stand there: the version, and what the last check said (empty before the first) */
+.keel .ab-top .grow{min-width:0}
+.keel .ab-v{height:17px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;line-height:17px;color:var(--muted);font-variant-numeric:tabular-nums}
+.keel .ab-top .btn{flex:none}
+.keel .ab-news{padding:6px 0}
+.keel .ab-l{display:flex;align-items:center;gap:12px;min-height:32px;padding:0 14px;font-size:13px;line-height:18px}
+.keel .ab-l .ic{flex:none;opacity:.75}
+.keel .ab-h{cursor:default;padding:8px 14px}
+.keel .ab-c{margin:14px 0 18px;text-align:center;font-size:12px;line-height:16px;color:var(--muted)}
+.keel .ab-in{animation:ab-in .24s cubic-bezier(.2,.8,.2,1)}
+@keyframes ab-in{from{opacity:0;transform:translateY(-6px)}}
+/* the desktop, while Keel closes and opens again */
+.keel .ab-gone{position:absolute;left:0;right:0;top:var(--mbar);bottom:0;z-index:120;background:radial-gradient(120% 90% at 30% 10%,#33405C,#171B29 60%,#0D0F17);animation:ab-fade .2s}
+.keel.light .ab-gone{background:radial-gradient(120% 90% at 30% 10%,#DFE8F2,#B9C6D8 60%,#9FB0C6)}
+@keyframes ab-fade{from{opacity:0}}
+.keel.motion-off .ab-in{animation:none}
+@media (prefers-reduced-motion:reduce){.keel .ab-in{animation:none}}
+.keel .sg-form .ab-in+.gbox{margin-top:10px}

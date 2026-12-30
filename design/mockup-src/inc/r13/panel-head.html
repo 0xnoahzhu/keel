@@ -14,7 +14,7 @@
     <div class="qp-ba"><span class="qp-sess">{{p.head.q.session}}</span><span>{{p.head.q.ba}}</span></div>
   </div></sc-if>
   <sc-if value="{{p.head.hasSide}}" hint-placeholder-val="{{ false }}"><div class="qp-hr qp-hside">
-    <sc-for list="{{p.head.q.rows}}" as="r" hint-placeholder-count="2"><div class="qp-hk"><span>{{r.k}}</span>{{r.v}}</div></sc-for>
+    <sc-for list="{{p.head.q.rows}}" as="r" hint-placeholder-count="2"><div class="qp-hk"><span>{{r.k}}</span><span class="num">{{r.v}}</span></div></sc-for>
     <div class="qp-ba"><span class="qp-sess">{{p.head.q.session}}</span><span>{{p.head.q.time}}</span></div>
   </div></sc-if>
 </div>

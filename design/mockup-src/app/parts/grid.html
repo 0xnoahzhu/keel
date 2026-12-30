@@ -1,18 +1,22 @@
 <!-- @@FRAG:main -->
 <div class="gr" data-k="grid">
-  <sc-if value="{{grid.bar}}" hint-placeholder-val="{{ true }}"><div class="gr-bar" data-k="grid-bar">
+  <sc-if value="{{grid.bar}}" hint-placeholder-val="{{ true }}"><div class="{{grid.barCls}}" data-k="grid-bar">
     <div class="{{grid.tabsCls}}" data-k="grid-sets"><sc-for list="{{grid.tabs}}" as="s" hint-placeholder-count="3"><div class="{{s.cls}}" style="{{s.sty}}" data-k="{{s.k}}" data-tip="{{s.tip}}" onPointerDown="{{s.down}}" onClick="{{s.pick}}" onDoubleClick="{{s.dbl}}" onContextMenu="{{s.menu}}"><sc-if value="{{s.ren}}" hint-placeholder-val="{{ false }}"><input class="gr-ren" aria-label="Set name" data-k="grid-ren" autofocus value="{{grid.renText}}" onChange="{{grid.renType}}" onKeyDown="{{grid.renKey}}" onBlur="{{grid.renBlur}}"></sc-if><span class="ell">{{s.name}}</span><sc-if value="{{s.out}}" hint-placeholder-val="{{ false }}"><svg class="ic s gr-outmark"><use href="#k-pop-out"/></svg></sc-if></div></sc-for>
       <sc-if value="{{grid.more}}" hint-placeholder-val="{{ false }}"><div class="tab gr-tab gr-more" data-k="grid-more" data-tip="Show the other sets" onClick="{{grid.moreMenu}}">{{grid.moreLabel}}<svg class="ic s"><use href="#k-chevron-down"/></svg></div></sc-if>
     </div>
-    <div class="grow"></div>
     <sc-if value="{{grid.replaying}}" hint-placeholder-val="{{ false }}"><span class="tag warn gr-rp" data-k="grid-replay" data-tip="The tiles show this moment. Back to Today is in the toolbar.">{{grid.replayText}}</span></sc-if>
+    <div class="{{grid.rangeCls}}" data-k="grid-range" data-tip="{{grid.rangeTip}}" onClick="{{grid.rangeOpen}}">{{grid.rangeLabel}}</div>
     <div class="seg sm gr-ivs" data-k="grid-ivs"><sc-for list="{{grid.ivs}}" as="i" hint-placeholder-count="5"><div class="{{i.cls}}" data-k="{{i.k}}" data-tip="{{i.tip}}" onClick="{{i.pick}}">{{i.label}}</div></sc-for></div>
-    <div class="pull sm gr-pull" data-k="grid-sync" data-tip="Choose what the tiles share: interval, crosshair" onClick="{{grid.sync}}">Sync</div>
-    <span class="cr-why" data-tip="{{grid.lensTip}}"><div class="gr-lens" data-k="grid-lens" onClick="{{grid.lens}}"><span class="{{grid.lensCls}}"></span><span>Lens</span></div></span>
-    <sc-if value="{{grid.lensPinned}}" hint-placeholder-val="{{ false }}"><div class="btn sm plain" data-k="grid-unpin" data-tip="Unpin the lens (Esc)" onClick="{{grid.unpin}}">Unpin</div></sc-if>
-    <div class="pull sm gr-pull" data-k="grid-arrange" data-tip="Change the order of the tiles" onClick="{{grid.arrange}}">{{grid.arrLabel}}</div>
-    <span class="cr-why" data-tip="{{grid.addWhy}}"><div class="{{grid.addCls}}" data-k="grid-add" onClick="{{grid.add}}"><svg class="ic s"><use href="#k-plus"/></svg>Add Symbol<span class="gr-count num">{{grid.count}}</span></div></span>
-    <div class="btn sm icon" data-k="grid-popout" data-tip="{{grid.popTip}}" onClick="{{grid.popOut}}"><svg class="ic s"><use href="#k-pop-out"/></svg></div>
+    <div class="gr-tools" data-k="grid-tools">
+      <div class="pull sm gr-pull" data-k="grid-sync" data-tip="Choose what the tiles share: interval, crosshair" onClick="{{grid.sync}}">Sync</div>
+      <span class="cr-why" data-tip="{{grid.lensTip}}"><div class="gr-lens" data-k="grid-lens" onClick="{{grid.lens}}"><span class="{{grid.lensCls}}"></span><span>Lens</span></div></span>
+      <sc-if value="{{grid.lensPinned}}" hint-placeholder-val="{{ false }}"><div class="btn sm plain" data-k="grid-unpin" data-tip="Unpin the lens (Esc)" onClick="{{grid.unpin}}">Unpin</div></sc-if>
+      <div class="pull sm gr-pull" data-k="grid-arrange" data-tip="Change the order of the tiles" onClick="{{grid.arrange}}">{{grid.arrLabel}}</div>
+    </div>
+    <div class="gr-end" data-k="grid-end">
+      <span class="cr-why" data-tip="{{grid.addWhy}}"><div class="{{grid.addCls}}" data-k="grid-add" onClick="{{grid.add}}"><svg class="ic s"><use href="#k-plus"/></svg>Add Symbol<span class="gr-count num">{{grid.count}}</span></div></span>
+      <div class="btn sm icon" data-k="grid-popout" data-tip="{{grid.popTip}}" onClick="{{grid.popOut}}"><svg class="ic s"><use href="#k-pop-out"/></svg></div>
+    </div>
   </div></sc-if>
   <sc-if value="{{grid.noteOn}}" hint-placeholder-val="{{ false }}"><div class="gr-note"><!-- @@PART:chrome.note as=grid --></div></sc-if>
   <div class="gr-area" style="{{grid.area}}" onMouseLeave="{{grid.leave}}">

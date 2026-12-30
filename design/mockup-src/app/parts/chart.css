@@ -1,26 +1,42 @@
 /* chart (prefix ch-) */
-.keel .ch{position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-width:0;background:var(--bg);outline:none;overflow:hidden}
-.keel .ch-head{display:flex;align-items:center;gap:12px;width:100%;height:100%;max-height:48px;min-height:40px;padding:0 12px;overflow:hidden;white-space:nowrap}
+.keel .ch{position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-width:0;background:var(--bg);outline:none;overflow:hidden;container-type:inline-size}
+.keel .ch-head{display:flex;align-items:center;gap:12px;width:100%;height:100%;max-height:48px;min-height:42px;padding:0 12px;overflow:hidden;white-space:nowrap;container-type:inline-size}
 .keel .ch-id{display:flex;align-items:baseline;gap:6px;flex:0 1 auto;min-width:60px;max-width:220px}
 .keel .ch-name{min-width:0}
 .keel .ch-px{display:flex;align-items:baseline;gap:8px;flex:none}
 .keel .ch-last{font-size:20px;line-height:24px;font-weight:600}
+.keel .ch-head .ch-last{font-size:30px;line-height:34px}
+.keel .ch-head .ch-chg{font-size:15px;line-height:18px;font-weight:400}
 .keel .ch-dim{color:var(--muted)}
-.keel .ch-arr{font-size:9px}
+.keel .ch-arr{font-size:11px}
 .keel .ch-marks{display:flex;gap:4px;flex:none}
-.keel .ch-stats{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;flex:1 1 0;min-width:0;height:18px;overflow:hidden}
+.keel .ch-stats{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;flex:1 1 0;min-width:0;height:19px;overflow:hidden}
 .keel .ch-st{flex:none}
+.keel .ch-sz{margin-left:8px}
+@container (max-width:1160px){.keel .ch-st-vol{display:none}}
+@container (max-width:1120px){.keel.tz-w .ch-head:has(.ch-ext) .ch-name{display:none}.keel.tz-w .ch-head:has(.ch-ext) .ch-id{flex:none;min-width:0}}
+@container (max-width:1080px){.keel .ch-st-range{display:none}}
+@container (max-width:860px){.keel .ch-st-book{display:none}}
+@container (max-width:740px){.keel .ch-name{display:none}.keel .ch-id{flex:none;min-width:0}}
+@container (max-width:640px){.keel .ch-head .ch-last{font-size:22px;line-height:26px}.keel .ch-head .ch-chg{font-size:13px;line-height:16px}.keel .ch-px{gap:5px}.keel .ch-acts{gap:4px}.keel .ch-acts .btn.sm{padding:0 6px}}
 .keel .ch-acts{display:flex;align-items:center;gap:6px;flex:none}
 .keel .ch-idx{max-width:300px;white-space:normal;line-height:14px;font-size:12px}
-.keel .ch-bar{display:flex;align-items:center;gap:6px;flex:none;height:32px;padding:0 10px;white-space:nowrap}
-.keel .ch-sep{width:1px;height:16px;margin:0 2px;background:var(--line)}
-.keel .ch-pull{height:20px;padding:0 22px 0 8px;border-radius:5px;font-size:11px}
-.keel .ch-pull.on{background-color:var(--tint);color:var(--on-tint)}
-.keel .ch-bar .btn.on{background-color:rgba(var(--accent-rgb),.2);color:var(--accent-ink)} /* Extended Hours is on: like the chosen interval, but quieter */
-.keel.inactive .ch-bar .btn.on,.keel .win.inactive .ch-bar .btn.on{background-color:rgba(var(--text-rgb),.2);color:var(--text)} /* and grey with it in a window that is not in front */
-.keel .ch-ro{display:flex;align-items:center;gap:10px;flex:none;height:22px;padding:0 10px;font-size:12px;white-space:nowrap;overflow:hidden}
-.keel .ch-ro > *{flex:none}
+.keel .ch-bar{display:flex;align-items:center;gap:16px;flex:none;height:34px;padding:0 10px;white-space:nowrap}
+.keel .ch-bar .seg.sm{height:var(--h-ctl-s)}
+.keel .ch-bar .seg.sm>.seg-i{padding:0 8px;font-size:13px}
+.keel .ch-bar .seg.sm>.ch-more{display:inline-flex;align-items:center;gap:2px;padding:0 4px 0 8px}
+.keel .ch-bar .ch-chev{width:16px;height:16px;opacity:.7;flex:none;background:currentColor;-webkit-mask:var(--i-dn) center/contain no-repeat;mask:var(--i-dn) center/contain no-repeat}
+.keel .ch-bar .ch-chev use{display:none}
+.keel .ch-pull{height:var(--h-ctl-s);padding:0 22px 0 8px;border-radius:999px;font-size:13px;flex:none}
+.keel .ch-bar .ch-strip{height:var(--h-ctl-s)}
+.keel .ch-bar .ch-ext-btn{height:var(--h-ctl-s);padding:0 10px;font-size:13px;flex:none}
+.keel .ch-tail{margin-left:auto;display:flex;align-items:center;gap:6px;min-width:0}
+.keel .ch-ro{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:0 10px;flex:none;height:24px;padding:0 10px;font-size:12px;white-space:nowrap;overflow:hidden}
+.keel .ch-ro > *{flex:none;line-height:24px}
+.keel .ch-ro > .tag{line-height:16px;margin:3px 0}
 .keel .ch-rot{min-width:150px}
+.keel.tz-w .ch-rot{min-width:180px}
+.keel.tz-l .ch-rot{min-width:224px}
 .keel .ch-mak{flex:none}
 .keel .ch-plot{position:relative;flex:none;width:100%}
 .keel .ch-svg{position:absolute;left:0;top:0;display:block;overflow:hidden}
@@ -73,14 +89,16 @@
 .keel .ch-lt-fz{background:var(--faint);color:var(--bg)}
 .keel .ch-cd{font-size:11px;line-height:13px;opacity:.9}
 .keel .ch-ptag{background:var(--text);color:var(--bg);pointer-events:none}
-.keel .ch-ttag{position:absolute;bottom:0;width:200px;height:17px;border-radius:4px;background:var(--text);color:var(--bg);font-size:11px;line-height:17px;text-align:center;pointer-events:none}
+.keel .ch-ttag{position:absolute;bottom:0;width:200px;height:18px;border-radius:4px;background:var(--text);color:var(--bg);font-size:11px;line-height:18px;text-align:center;pointer-events:none}
+.keel.tz-l .ch-ttag{width:236px}
 .keel .ch-llay{position:absolute;left:0;top:0;height:0}
-.keel .ch-lab{position:absolute;right:4px;display:flex;align-items:center;gap:3px;height:20px;white-space:nowrap}
-.keel .ch-labt{display:flex;align-items:center;gap:3px;height:20px;padding:0 6px;border-radius:5px;background:var(--panel);box-shadow:0 0 0 1px var(--line);font-size:11px;cursor:default}
+.keel .ch-lab{position:absolute;right:4px;display:flex;align-items:center;gap:3px;height:22px;white-space:nowrap}
+.keel .ch-labt{display:flex;align-items:center;gap:3px;height:22px;padding:0 6px;border-radius:5px;background:var(--panel);box-shadow:0 0 0 1px var(--line);font-size:11px;cursor:default}
 .keel .ch-l-avg .ch-labt{box-shadow:0 0 0 1px var(--accent);color:var(--accent-ink)}
 .keel .ch-buy .ch-labt{box-shadow:0 0 0 1px var(--up);color:var(--up-ink)}
 .keel .ch-sell .ch-labt{box-shadow:0 0 0 1px var(--down);color:var(--down-ink)}
 .keel .ch-l-alert .ch-labt{box-shadow:0 0 0 1px var(--warn);color:var(--warn-ink)}
+.keel .ch-labt svg{stroke-dasharray:none} /* the line is dashed, its bell is not */
 .keel .ch-l-stop .ch-labt{background:var(--down);color:#fff;box-shadow:none}
 .keel .ch-l-target .ch-labt{background:var(--up);color:#fff;box-shadow:none}
 .keel .ch-l-entry .ch-labt{background:var(--text);color:var(--bg);box-shadow:none}
@@ -91,38 +109,45 @@
 .keel .ch-labt .num{text-align:left}
 .keel .ch-note{position:absolute;left:10px;top:6px;max-width:60%;z-index:2}
 .keel .ch-note .note{box-shadow:0 0 0 .5px var(--line),0 4px 14px rgba(0,0,0,.18)}
-.keel .ch-th{display:flex;align-items:center;gap:6px;flex:none;height:26px;padding:0 6px 0 8px;font-size:12px;white-space:nowrap;overflow:hidden}
+.keel .ch-th{display:flex;align-items:center;gap:6px;flex:none;height:28px;padding:0 6px 0 8px;font-size:12px;white-space:nowrap;overflow:hidden}
 .keel .ch-th .ch-last{font-size:13px;line-height:16px}
 .keel .ch-thiv{min-width:28px}
 .keel .ch-rm{visibility:hidden}
 .keel .ch-tile:hover .ch-rm{visibility:visible}
-.keel .ch-tile .ch-ro{height:20px;font-size:11px;gap:7px}
+.keel .ch-tile .ch-ro{height:22px;font-size:11px;gap:0 7px;flex-wrap:wrap;align-content:flex-start}
 .keel .ch-tile .ch-rot{min-width:0}
+.keel .ch-tile .ch-ro>:not(.tag){line-height:22px}
+.keel .ch-tile .ch-ro>.tag{margin:2px 0}
 .keel .gr-out .ch-ro{flex-wrap:wrap;align-content:flex-start} /* a narrow tile in a window of its own: what does not fit is left out whole, not cut */
 .keel .gr-out .ch-ro > *{line-height:20px}
 .keel .ch-mbase{stroke:var(--faint);stroke-dasharray:2 2;fill:none}
 .keel .ch-mline{fill:none;stroke-width:1.3}
 .keel .ch-mline.up{stroke:var(--up)}
 .keel .ch-mline.down{stroke:var(--down)}
-.keel .ch-ivpop{width:300px;padding:8px 10px}
+.keel .ch-ivpop{width:332px;padding:8px 10px}
 .keel .ch-ivg{padding:4px 0}
-.keel .ch-ivh{display:flex;justify-content:space-between;gap:8px;height:18px;align-items:center}
+.keel .ch-ivh{display:flex;justify-content:space-between;gap:8px;height:19px;align-items:center}
 .keel .ch-ivrow{display:flex;flex-wrap:wrap;gap:4px}
-.keel .ch-ivi{display:flex;align-items:center;gap:2px;height:24px;padding:0 2px 0 7px;border-radius:6px;background:var(--ctl);font-size:12px}
+.keel .ch-ivi{display:flex;align-items:center;gap:2px;height:26px;padding:0 2px 0 8px;border-radius:6px;background:var(--ctl);font-size:12px}
+.keel .ch-ivn{padding:0 9px}
+.keel .ch-ivmain{display:flex;align-items:baseline;gap:5px;min-width:0}
+.keel .ch-ivsub{font-size:11px;line-height:13px;font-weight:400}
 .keel .ch-ivi:hover{background-image:linear-gradient(var(--hov),var(--hov))}
-.keel .ch-ivi.on{background:var(--tint);color:var(--on-tint)}
+.keel .ch-ivi.on{font-weight:600}
+.keel .ch-rpop{width:224px;padding:6px;display:flex;flex-direction:column;gap:2px}
+.keel .ch-rpi{display:flex;flex-direction:column;gap:1px;padding:5px 10px;border-radius:7px;color:var(--ink);cursor:default}
+.keel .ch-rplab{font-size:13px;line-height:16px}
+.keel .ch-rpsub{font-size:11px;line-height:14px;font-weight:400}
 .keel .ch-star{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:4px;opacity:.55}
 .keel .ch-star:hover{opacity:1;background:var(--hov)}
 .keel .ch-star.on{opacity:1;color:var(--warn)}
-.keel .ch-ivi.on .ch-star.on{color:inherit}
 .keel .ch-ext{color:var(--text)}
-.keel .ch-lab .btn{background-color:var(--panel)}
 .keel .ch-tp{fill:none;stroke:var(--accent);stroke-width:1.5}
 .keel .ch-tdash{stroke-dasharray:4 3}
 .keel .ch-tbox{fill:rgba(var(--accent-rgb),.14);stroke:var(--accent);stroke-dasharray:3 3}
 .keel .ch-tmark{color:var(--accent-ink);font-weight:600;min-width:40px;text-align:center}
 .keel .ch-res{position:absolute;left:10px;bottom:30px;z-index:2;min-width:220px;max-width:60%;padding:6px 10px 8px;border-radius:8px;background:var(--panel);box-shadow:0 0 0 .5px var(--line),0 4px 14px rgba(0,0,0,.18);font-size:12px;line-height:17px}
-.keel .ch-resh{display:flex;align-items:center;gap:8px;height:22px}
+.keel .ch-resh{display:flex;align-items:center;gap:8px;height:24px}
 .keel .ch-rule-no{color:var(--warn-ink)}
 .keel .ch-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--muted);background:var(--bg)}
 

@@ -17,7 +17,7 @@ const seedOf = s => {let h = 2166136261; for (let i = 0; i < s.length; i++) h = 
 const gz = (a, b) => (hs(a, b) + hs(a, b + 7919) + hs(a, b + 15485) - 1.5) * 2;
 
 // NYSE holidays (yymmdd, named in yearly order) and 1:00 PM half days
-const MON = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '), WDL = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' '), WD = WDL.map(w => w.slice(0, 3));
+const MON = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '), MONL = 'January February March April May June July August September October November December'.split(' '), WDL = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' '), WD = WDL.map(w => w.slice(0, 3));
 const norm = (day, minute) => {let d = day | 0, m = +minute; while (m < 0) {m += 1440; d--;} while (m >= 1440) {m -= 1440; d++;} return [d, m];};
 const dateOf = d => new Date(Date.UTC(2026, 11, 4 + d));
 const offOf = (y, m, dd) => round((Date.UTC(y, m, dd) - Date.UTC(2026, 11, 4)) / 864e5);
@@ -56,9 +56,66 @@ const bad = v => v == null || v !== v || abs(v) === Infinity;
 const grp = s => {let i = s.indexOf('.'); if (i < 0) i = s.length; let o = s.slice(i); while (i > 3) {o = ',' + s.slice(i - 3, i) + o; i -= 3;} return s.slice(0, i) + o;};
 const fnum = (v, d, pos, pre) => {if (bad(v)) return DASH; const s = abs(v).toFixed(d); return (+s === 0 ? '' : v < 0 ? MIN : pos) + pre + grp(s);};
 const cut = x => String(+x.toFixed(x >= 100 ? 0 : 1));
-const hm = (m, sec) => {m = ((floor(m) % 1440) + 1440) % 1440; const h = floor(m / 60); return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')}${sec == null ? '' : ':' + String(floor(sec)).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;};
+// time zone and 12/24-hour format (docs/TIME.md)
+const NY = 'America/New_York', BASE_MS = Date.UTC(2026, 11, 4), p2 = n => String(n).padStart(2, '0'), gd = (o, k, f) => Object.defineProperty(o, k, {enumerable: true, get: f}), w3 = d => WD[dow(d)], wL = d => WDL[dow(d)];
+const TZ_DEF = 'ny|America/New_York|New York · market time|ET|\u7f8e\u4e1c;system||System||;chicago|America/Chicago|Chicago|CT|\u7f8e\u4e2d;la|America/Los_Angeles|Los Angeles|PT|\u7f8e\u897f;london|Europe/London|London||\u4f26\u6566;frankfurt|Europe/Berlin|Frankfurt||\u6cd5\u5170\u514b\u798f;hk|Asia/Hong_Kong|Hong Kong|HKT|\u9999\u6e2f;shanghai|Asia/Shanghai|Shanghai||\u4e0a\u6d77;tokyo|Asia/Tokyo|Tokyo|JST|\u4e1c\u4eac;singapore|Asia/Singapore|Singapore||\u65b0\u52a0\u5761;sydney|Australia/Sydney|Sydney||\u6089\u5c3c;utc|UTC|UTC||UTC'.split(';').map(r => {const a = r.split('|'); a[3] = a[3] || a[2]; return a;});
+const TZ_BY = Object.fromEntries(TZ_DEF.map(z => [z[0], z])), TZ_IANA = Object.fromEntries(TZ_DEF.filter(z => z[1]).map(z => [z[1], z]));
+const US_Z = {}, ZH_US = {ET: '\u7f8e\u4e1c', CT: '\u7f8e\u4e2d', PT: '\u7f8e\u897f'};
+'ET:Detroit US/Eastern|CT:US/Central|MT:Denver Boise Phoenix US/Mountain US/Arizona|PT:US/Pacific|AKT:Anchorage US/Alaska|HST:Pacific/Honolulu US/Hawaii'.split('|').forEach(g => {const [t, l] = g.split(':'); l.split(' ').forEach(k => {US_Z[/^(US|Pacific)\//.test(k) ? k : 'America/' + k] = t;});});
+let curZone = 'ny', curFmt = '12', c24 = false, sysOver = null;
+const sysIana = () => {if (sysOver) return sysOver; try {return Intl.DateTimeFormat().resolvedOptions().timeZone || NY;} catch (e) {return NY;}};
+const tzInfo = z => {
+const id = TZ_BY[z] ? z : curZone;
+if (id !== 'system') {const [, iana, label, short, zh] = TZ_BY[id]; return {id, iana, label, short, zh};}
+const raw = sysIana(), iana = /^(Etc\/)?(UTC|GMT)$/i.test(raw) ? 'UTC' : raw, hit = TZ_IANA[iana];
+const city = iana === 'Europe/Berlin' ? 'Frankfurt' : iana === 'UTC' ? 'UTC' : String(iana).split('/').pop().replace(/_/g, ' ');
+const us = US_Z[iana] || (/^America\/(Indiana|Kentucky)\//.test(iana) ? 'ET' : /^America\/North_Dakota\//.test(iana) ? 'CT' : ''), short = hit ? hit[3] : us || city;
+return {id: 'system', iana, label: 'System · ' + city, short, zh: hit ? hit[4] : ZH_US[us] || short};
+};
+const isNY = z => tzInfo(z).iana === NY, tzName = (z, zh) => tzInfo(z)[zh ? 'zh' : 'short'];
+const DTFM = new Map(), DIFFM = new Map();
+const dtf = iana => {let f = DTFM.get(iana); if (!f) {try {f = new Intl.DateTimeFormat('en-CA', {timeZone: iana, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});} catch (e) {f = dtf('UTC');} DTFM.set(iana, f);} return f;};
+const offAtUtc = (iana, ms) => {if (iana === 'UTC') return 0; const [y, mo, dd, h, mi] = dtf(iana).format(new Date(ms)).split(/\D+/).map(Number); return round((Date.UTC(y, mo - 1, dd, h % 24, mi) - floor(ms / 60000) * 60000) / 60000);};
+const nyToUtc = (d, m) => {const [nd, nm] = norm(d, m), w = BASE_MS + nd * 864e5 + floor(nm) * 60000, o1 = offAtUtc(NY, w + 18e6), u = w - o1 * 60000, o2 = offAtUtc(NY, u); return o2 === o1 ? u : w - o2 * 60000;};
+const exDiff = (iana, d, m) => {const u = nyToUtc(d, m); return offAtUtc(iana, u) - offAtUtc(NY, u);};
+const diffMin = (iana, d, m) => {
+if (iana === NY) return 0;
+const k = iana + '|' + d; let v = DIFFM.get(k);
+if (v === undefined) {const a = exDiff(iana, d, 0), b = exDiff(iana, d, 720), c = exDiff(iana, d, 1439); v = a === b && b === c ? a : Int16Array.from({length: 48}, (_, i) => exDiff(iana, d, i * 30)); if (DIFFM.size > 4000) DIFFM.clear(); DIFFM.set(k, v);}
+return typeof v === 'number' ? v : v[clamp(floor(m / 30), 0, 47)];
+};
+const toZ = (d, m, z) => {const [nd, nm] = norm(d, m); return norm(nd, nm + diffMin(tzInfo(z).iana, nd, nm));};
+const toZone = (d, m, z) => {const [day, minute] = toZ(d, m, z); return {day, minute};};
+const tzOffMin = (z, d = 0, m = NOWM) => offAtUtc(tzInfo(z).iana, nyToUtc(d, m));
+const tzOffset = (z, d = 0, m = NOWM) => {const o = tzOffMin(z, d, m), a = abs(o), mm = a % 60; return `UTC${o < 0 ? MIN : '+'}${floor(a / 60)}${mm ? ':' + p2(mm) : ''}`;};
+const zf = o => [(o && o.zone) || curZone, o && o.fmt ? o.fmt === '24' : c24];
+const z2 = (a, b, c, d, o) => {const [z, f] = zf(o); return [z, f, ...toZ(a, b, z), ...toZ(c, d, z)];};
+const rc = (m, f, s, p, ax) => {m = ((floor(m) % 1440) + 1440) % 1440; const h = floor(m / 60), mm = m % 60, h12 = h % 12 || 12, ss = s == null ? '' : ':' + p2(floor(s)); return f ? `${p2(h)}:${p2(mm)}${ss}` : ax ? (mm ? `${h12}:${p2(mm)}` : `${h12} ${h < 12 ? 'AM' : 'PM'}`) : `${p ? p2(h12) : h12}:${p2(mm)}${ss} ${h < 12 ? 'AM' : 'PM'}`;};
+const hmIn = (d, m, o) => {const [z, f] = zf(o), [ld, lm] = toZ(d, m, z), b = rc(lm, f, o && o.sec, o && o.pad2, o && o.axis); if (o && o.zh) return `${tzName(z, 1)} ${b}`; const wd = o && (o.weekday === true || (o.refDay != null && ld !== o.refDay)) ? w3(ld) + ' ' : ''; return wd + b + (o && o.tz ? ' ' + tzName(z) : '');};
+const hm = (m, s, d = 0) => hmIn(d, m, s == null ? null : {sec: s});
 const dayShort = d => {const x = dateOf(d); return `${MON[x.getUTCMonth()]} ${x.getUTCDate()}`;};
-const dayLabel = d => `${WD[dow(d)]}, ${dayShort(d)}`;
+const dayLabel = d => `${w3(d)}, ${dayShort(d)}`, longDate = d => {const x = dateOf(d); return `${wL(d)}, ${MONL[x.getUTCMonth()]} ${x.getUTCDate()}`;};
+const dateTime = (d, m, o) => {const [z, f] = zf(o), [ld, lm] = toZ(d, m, z), st = o && o.style; if (st === 'longDate') return longDate(ld); const t = rc(lm, f, o && o.sec) + (o && o.tz ? ' ' + tzName(z) : ''); return st === 'mbar' ? `${w3(ld)} ${dayShort(ld)}\u00a0\u00a0${t}` : st === 'short' ? `${dayShort(ld)}, ${t}` : st === 'shortDot' ? `${dayShort(ld)} · ${t}` : `${dayLabel(ld)}, ${t}`;};
+const span = (a, b, c, d, o) => {const [z, f, d0, m0, d1, m1] = z2(a, b, c, d, o), far = (o && o.wdLong) || d1 - d0 > 1, W = o && o.wdLong ? wL : w3; let t0 = rc(m0, f), t1 = rc(m1, f); if ((!o || o.collapse !== false) && !f && !far && d0 === d1 && (m0 < 720) === (m1 < 720)) t0 = t0.slice(0, -3); return `${far ? W(d0) + ' ' : ''}${t0}${o && o.sep != null ? o.sep : '–'}${far ? W(d1) + ' ' : ''}${t1}${o && o.tz ? ' ' + tzName(z) : ''}`;};
+const repeatSpan = (a, b, c, d, o) => {const [z, f, d0, m0, d1, m1] = z2(a, b, c, d, o), nb = o && o.noBefore, bef = m0 >= 1020 ? ' the evening before' : ' the day before'; return `${o && o.bare ? '' : 'from '}${rc(m0, f)}${!nb && d0 < 0 && d1 >= 0 ? bef : ''} to ${rc(m1, f)}${d1 > 0 ? ' the next day' : !nb && d0 < 0 && d1 < 0 ? bef : ''}${o && o.tz ? ' ' + tzName(z) : ''}`;};
+const weekSpan = (a, b, c, d, o) => {const [z, f, d0, m0, d1, m1] = z2(a, b, c, d, o); return `${wL(d0)} ${rc(m0, f)} to ${wL(d1)} ${rc(m1, f)}${!o || o.tz !== false ? ' ' + tzName(z) : ''}`;};
+const placedLabel = (d, m) => {if (d) return dayShort(d); const [ld, lm] = toZ(0, m), t = rc(lm, c24); return ld === 0 && toZ(0, NOWM)[0] === 0 ? 'Today ' + t : `${w3(ld)} ${t}`;};
+const timeKey = () => `${curZone === 'system' ? 'system:' + sysIana() : curZone}|${curFmt}`;
+const getTime = () => {const t = tzInfo(curZone); return {zone: curZone, format: curFmt, iana: t.iana, short: t.short, zh: t.zh, offset: tzOffset(curZone), ny: isNY(curZone)};};
+const setTime = (z, f, sys) => {if (z != null && TZ_BY[z]) curZone = z; if (f === '12' || f === '24') {curFmt = f; c24 = f === '24';} if (sys !== undefined) sysOver = sys || null; return getTime();};
+const timeZones = (d = 0, m = NOWM) => TZ_DEF.map(([id]) => ({...tzInfo(id), offset: tzOffset(id, d, m), offsetMin: tzOffMin(id, d, m)}));
+const parseTimeInput = (text, td = 0, zone) => {
+const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm|a|p)?$/i.exec(String(text == null ? '' : text).trim()), no = {ok: false}; if (!m) return no;
+const h = +m[1], mi = m[2] == null ? 0 : +m[2], ap = m[3] ? m[3][0].toLowerCase() : '';
+if (mi > 59 || (m[2] == null && !ap) || (ap ? h < 1 || h > 12 : h > 23)) return no;
+const lm = (ap ? (h % 12) + (ap === 'p' ? 12 : 0) : h) * 60 + mi, z = zone || curZone, a0 = (td - 1) * 1440 + 1200, a1 = td * 1440 + 1200, [l0, m0] = toZ(td - 1, 1200, z);
+let ld = lm >= m0 ? l0 : l0 + 1, nyA = ld * 1440 + lm - diffMin(tzInfo(z).iana, td, 720);
+for (let i = 0; i < 3; i++) {const [cd, cm] = toZ(...norm(0, nyA), z), e = (ld - cd) * 1440 + (lm - cm); if (!e) break; nyA += e;}
+if (nyA < a0) nyA += 1440; else if (nyA >= a1) nyA -= 1440;
+const [nyD, nyM] = norm(0, nyA), [cd, cm] = toZ(nyD, nyM, z);
+return cm !== lm || nyA < a0 || nyA >= a1 ? no : {ok: true, day: nyD, minute: nyM, localDay: cd, localMinute: cm, weekday: cd !== td ? w3(cd) : '', nyText: `${hmIn(nyD, nyM, {zone: 'ny', tz: true})}, ${dayLabel(nyD)}`, display: rc(cm, c24)};
+};
+const chartTime = () => ({tick: (d, m) => hmIn(d, m, {axis: true}), hm: (d, m) => hmIn(d, m), toZ: (d, m) => toZ(d, m), wd: w3, ny: isNY(), dateTime: (d, m) => dateTime(d, m)});
 const fx = (v, d = 2) => fnum(v, d, '', ''), fsg = (v, d = 2) => fnum(v, d, '+', ''), fpct = (v, d = 2) => (bad(v) ? DASH : fsg(v, d) + '%');
 const fk = v => {if (bad(v)) return DASH; const a = abs(v), s = v < 0 ? MIN : ''; return s + (a >= 999.95e6 ? cut(a / 1e9) + 'B' : a >= 999950 ? cut(a / 1e6) + 'M' : a >= 999.5 ? cut(a / 1e3) + 'k' : String(round(a)));};
 const fmt = {
@@ -69,6 +126,7 @@ usd: (v, d = 2) => fnum(v, d, '', '$'), // '−$5'
 k: fk, // '1.2k', '3.4M'
 vol: v => (bad(v) ? DASH : v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : String(round(v))), // '182.40M'
 hm, // hm(832) '1:52 PM'
+hmIn, dateTime, span, repeatSpan, weekSpan, placed: placedLabel, tzName, tzOffset, toZone, isNY, timeKey, wd: d => WD[dow(d)], wdl: d => WDL[dow(d)],
 dayLabel, // 'Fri, Dec 4'
 dayShort, // 'Dec 4'
 dp: sym => (INST[sym] ? INST[sym].dp : 2) // decimals
@@ -76,7 +134,8 @@ dp: sym => (INST[sym] ? INST[sym].dp : 2) // decimals
 
 // ROWS: name, last, chg %, beta, IV, type, primary exchange, conId, industry, category, subcategory, average volume,
 // dividend [ttm, next 12 months, next ex-date, next amount] or 0, shortable shares, fee rate %
-const TH = 'Mon–Fri ET · Early 8:00–9:00 PM the evening before · weekend Friday 8:00 PM–Sunday 9:00 PM · overnight 9:00 PM–4:00 AM · pre-market 4:00–9:30 AM · regular 9:30 AM–4:00 PM · after-hours 4:00–8:00 PM';
+const thText = () => `Mon–Fri ${tzName()} · Early ${span(-1, 1200, -1, 1260)}${toZ(-1, 1200)[0] < 0 ? ' the evening before' : ''} · weekend ${span(0, 1200, 2, 1260, {wdLong: true})} · overnight ${span(-1, 1260, 0, 240, {collapse: false})} · pre-market ${span(0, 240, 0, 570)} · regular ${span(0, 570, 0, 960, {collapse: false})} · after-hours ${span(0, 960, 0, 1200)}`;
+const ixhText = () => `Mon–Fri ${tzName()} · regular ${span(0, 570, 0, 960, {collapse: false})} (an index is calculated in regular hours only)`;
 const SEMI = ['Technology', 'Semiconductors', 'Electronic Compo-Semicon'], NET = ['Communications', 'Internet'], FUND = ['Funds', 'Equity Fund'];
 const ROWS = {
 NVDA: ['NVIDIA Corp', 184.35, 3.34, 1.72, 0.48, 'STK', 'NASDAQ', 4815747, ...SEMI, 182.4e6, [0.04, 0.04, 'Mar 10 2027', 0.01], 68.4e6, 0.25],
@@ -96,7 +155,6 @@ NFLX: ['Netflix Inc', 928.1, -0.42, 1.2, 0.34, 'STK', 'NASDAQ', 15124833, ...NET
 INTC: ['Intel Corp', 24.18, 1.6, 1.1, 0.44, 'STK', 'NASDAQ', 270639, ...SEMI, 71.5e6, 0, 86.1e6, 0.28]
 };
 const SYMS = Object.keys(ROWS);
-// UNI, the wider universe for search and scanners, by type and exchange: symbol,name,last,chg %,average volume,IV
 // UNI, the wider universe (scanners, search): symbol,name,last,chg %,average volume,IV,beta,industry code (IC),dividend yield %
 const UNI = Object.entries({
 'STK NASDAQ': 'MU,Micron Technology,118.42,4.87,24e6,0.45,1.48,S,0.39;QCOM,Qualcomm Inc,172.35,2.21,8.5e6,0.36,1.25,S,2;ARM,Arm Holdings ADR,148.9,4.1,9e6,0.51,1.9,S,0;SMCI,Super Micro Computer,46.28,7.82,38e6,0.92,2.2,C,0;MRVL,Marvell Technology,96.14,5.41,15e6,0.47,1.6,S,0.25;' +
@@ -122,7 +180,7 @@ const sigD = I => (I.vol / sqrt(252)) * 0.85;
 // the canonical account, positions, orders, fills, alerts and lists (kit/t_data.js checks them)
 const ACCOUNT = ({id: 'DU•••4821', mode: 'PAPER', currency: 'USD', netLiq: 248840.3, dayPnl: 0 /* the positions' sum, set and frozen after FILLS */, unrealized: 27074.2, realized: 412.6, excessLiquidity: 122059, buyingPower: 382250, initMargin: 153278, maintMargin: 126782,
 cash: -237295.7, stockValue: 487926.2, optionValue: -1790, leverage: 1.97, accruedDividends: 42.18, accruedInterest: -42.38, sma: 96410, cushion: 0.49, dayTradesLeft: 3, equityWithLoan: 248840.5, availableFunds: 95562.5,
-asOf: '1:50 PM', asOfMinute: 830, lookAhead: {at: '4:00 PM', atMinute: 960, initMargin: 168410, maintMargin: 131940, excessLiquidity: 116900.3, availableFunds: 80430.5}, postExpiration: {label: 'Dec 18', margin: 117180, excess: 131660.3}});
+get asOf() {return hmIn(0, 830, {refDay: 0});}, asOfMinute: 830, lookAhead: {get at() {return hmIn(0, 960, {refDay: 0});}, atMinute: 960, initMargin: 168410, maintMargin: 131940, excessLiquidity: 116900.3, availableFunds: 80430.5}, postExpiration: {label: 'Dec 18', margin: 117180, excess: 131660.3}});
 // one sentence per account figure for the hover explanations; IB's own term in brackets where it differs
 const ACCOUNT_HELP = fz({
 netLiq: 'What the account would be worth if you closed everything now (IB: Net Liquidation Value).', dayPnl: 'What the account made or lost today, counted from yesterday’s close (IB: Daily P&L).',
@@ -133,8 +191,8 @@ cash: 'Cash in the account; below zero it is a margin loan you pay interest on (
 optionValue: 'What your options are worth at their marks; short options count against you (IB: Option Market Value).', leverage: 'Everything you hold, long and short, divided by net liquidation (IB: Gross Position Value over Net Liquidation).',
 accruedDividends: 'Dividends you have earned that IB has not paid in yet (IB: Accrued Dividend).', sma: 'A Reg T credit line that grows when your positions gain (IB: Special Memorandum Account).',
 cushion: 'Excess liquidity as a share of net liquidation: the room before a margin call.', dayTradesLeft: 'Day trades you can still make in five days before the pattern day trader rule applies (IB: Day Trades Remaining).',
-lookAhead: 'What the margin will be after the next margin change, at 4:00 PM today (IB: Look Ahead values).', postExpiration: `What the margin and the excess would be if the options expiring ${ACCOUNT.postExpiration.label} expire as they stand (IB: Post-Expiration values).`});
-const NOW = fz({day: 0, minute: NOWM, label: 'Fri, Dec 4', year: 2026, month: 11, date: 4, time: '1:52 PM', session: 'regular'});
+get lookAhead() {const [ld] = toZ(0, 960), [nld] = toZ(0, NOWM); return `What the margin will be after the next margin change, ${ld === 0 && nld === 0 ? `at ${hmIn(0, 960)} today` : `${WDL[dow(ld)]} ${hmIn(0, 960)}`} (IB: Look Ahead values).`;}, postExpiration: `What the margin and the excess would be if the options expiring ${ACCOUNT.postExpiration.label} expire as they stand (IB: Post-Expiration values).`});
+const NOW = fz({day: 0, minute: NOWM, label: 'Fri, Dec 4', year: 2026, month: 11, date: 4, get time() {return hmIn(0, NOWM);}, session: 'regular'});
 const OPT_T = dte => (dte + (960 - NOWM) / 1440) / 365; // years to an expiry
 // dayPnl is computed below from the previous close and today's fills (dayPnlOf); the option's prevClose is its mark at Thursday's close (the kit's own model, optMarkAt(-1, 960))
 const POSITIONS = [['NVDA', 600, 176.2, 4890], ['AAPL', 300, 214.5, 2028], ['MSFT', 120, 430.1, 2574], ['META', 40, 588, 591.2], ['SPY', 200, 571.3, 8400], ['QQQ', 100, 498, 3733], ['AMD', 400, 129.4, 4688]]
@@ -142,9 +200,9 @@ const POSITIONS = [['NVDA', 600, 176.2, 4890], ['AAPL', 300, 214.5, 2028], ['MSF
 .concat({id: 'TSLA-P340', sym: 'TSLA', kind: 'OPT', qty: -2, avg: 9.8, dayPnl: 0, unrealized: 170, mult: 100, mark: 8.95, prevClose: 8.85, right: 'P', strike: 340, expiryId: '20261218', expiry: 'Dec 18 2026', dte: 14,
 delta: -0.38, gamma: 0.012, theta: -0.29, vega: 0.31, label: 'TSLA Dec 18 340 P', longLabel: 'TSLA Dec 18 2026 340 Put'});
 const ORDERS = fz([['o1', 4021, 'NVDA', 'SELL', 'STP', 172, 600, 'GTC', -16, 612], ['o2', 4188, 'AMD', 'BUY', 'LMT', 134, 200, 'GTC', 0, 605], ['o3', 4102, 'AAPL', 'SELL', 'LMT', 238, 100, 'GTC', -3, 880], ['o4', 4191, 'META', 'BUY', 'LMT', 596, 20, 'DAY', 0, 622]]
-.map(([id, ibId, sym, side, type, px, qty, tif, day, minute], i) => ({id, ibId, sym, side, type, px, qty, filled: 0, tif, hours: i === 1 ? 'extended' : 'regular', status: i ? 'Submitted' : 'PreSubmitted', day, minute, placed: day ? dayShort(day) : 'Today ' + hm(minute)})));
+.map(([id, ibId, sym, side, type, px, qty, tif, day, minute], i) => ({id, ibId, sym, side, type, px, qty, filled: 0, tif, hours: i === 1 ? 'extended' : 'regular', status: i ? 'Submitted' : 'PreSubmitted', day, minute, get placed() {return placedLabel(day, minute);}})));
 // where history comes from: IB Gateway returns today's executions only; yesterday is Keel's own record, older days an imported statement
-const SOURCES = fz({ib: {label: 'IB Gateway', note: 'From IB Gateway, which returns today only.'}, keel: {label: 'Recorded by Keel', note: 'Keel was running that day and kept its own record.'}, statement: {label: 'IB statement', note: 'From an imported IBKR activity statement.'}});
+const SOURCES = fz({ib: {label: 'IBKR', note: 'From IBKR, which returns today only.'}, keel: {label: 'Recorded by Keel', note: 'Keel was running that day and kept its own record.'}, statement: {label: 'IB statement', note: 'From an imported IBKR activity statement.'}});
 const srcOf = td => (td >= 0 ? 'ib' : td === -1 ? 'keel' : 'statement');
 // fills belong to the trade date of their moment (a fill after 8:00 PM belongs to the next trading day); FILLS is keyed by trade date, newest first
 const mkF = (id, day, minute, side, qty, sym, px, venue, commission, realized, x) => {const td = tradeDate(day, minute); return {id, day, minute, side, qty, sym, und: sym, px, venue, session: sess(day, minute), tradeDay: td, commission, realized, source: srcOf(td), ...x};};
@@ -177,7 +235,11 @@ const LISTS = fz([['all', 'All', uniq([...MINE, ...SEMIS, ...MACRO]), 1], ['held
 const posOf = sym => POSITIONS.find(p => p.kind === 'STK' && p.sym === sym) || null;
 
 const NOTIF_KINDS = fz({fill: 'Fills', order: 'Orders', reject: 'Rejected', price: 'Price alerts', opt: 'Option risk', conn: 'Connection', sys: 'Keel'});
-const mkN = (id, day, minute, kind, sym, title, body, lead, todo, go, goLabel, facts, flags) => ({id, day, minute, kind, sym, title, body, lead, todo, go, goLabel, facts, needsAction: flags === 2, unread: flags > 0});
+const mkN = (id, day, minute, kind, sym, title, body, lead, todo, go, goLabel, facts, flags) => {
+const o = {id, day, minute, kind, sym, title, todo, go, goLabel, needsAction: flags === 2, unread: flags > 0};
+[['body', body], ['lead', lead], ['facts', facts]].forEach(([k, v]) => (typeof v === 'function' ? gd(o, k, v) : (o[k] = v)));
+return o;
+};
 const NOTIFS = fz([
 mkN('n1', 0, 575, 'reject', 'AAPL', 'Order rejected · Sell 50 AAPL stop 220.00', 'IBKR: the stop price is above the last price.',
 'Your stop for 50 AAPL never went live. IBKR rejected it a second after Keel sent it: a sell stop must sit below the last price, and AAPL was at 218.40.',
@@ -189,18 +251,18 @@ mkN('n2', 0, 780, 'opt', 'TSLA', 'TSLA Dec 18 340 P is 2.0% out of the money', '
 [['Position', 'Short 2 · TSLA Dec 18 340 P'], ['Underlying', 'TSLA 346.77'], ['Delta', MIN + '0.38 per contract (IB model greeks)'], ['Assignment cost', '68,000.00']], 2),
 mkN('n5', 0, 768, 'fill', 'AAPL', 'Sold 50 AAPL @ 222.80', 'Realized +412.60 after 2.40 commission.', 'Your sell limit for 50 AAPL filled in full at 222.80 on ARCA.', '', 'filled', 'Show in Filled',
 [['Fill', 'SLD 50 AAPL @ 222.80 · ARCA'], ['Commission', '2.40'], ['Realized', '+412.60']], 1),
-mkN('n3', 0, 692, 'price', 'NVDA', 'NVDA crossed above 183.00', 'Watched by Keel while it was open.', 'NVDA traded through 183.00 at 11:32 AM. Keel was watching it, so this alert only fires while Keel is running.',
-'If you want this level watched when Keel is closed, turn it into an IB price-conditioned order.', 'chart', 'Open NVDA chart', [['Alert', 'NVDA above 183.00'], ['Triggered', '11:32:08 AM at 183.04'], ['Watched by', 'Keel (stops when Keel quits)']], 0),
-mkN('n4', 0, 660, 'conn', null, 'IB Gateway connection lost for 0:42', 'Reconnected at 11:00:42 AM. Nothing was missed.',
-'Keel lost IB Gateway at 11:00:00 AM (error 1100) and reconnected 42 s later (1102). Prices on screen were frozen during the gap.',
-'Nothing to do. Working orders stayed live at IBKR the whole time; executions were re-read on reconnect.', 'none', '', [['Lost', '11:00:00 AM · code 1100'], ['Restored', '11:00:42 AM · code 1102'], ['Retries', '3'], ['Backfilled', '8 bars · 0 fills']], 0),
+mkN('n3', 0, 692, 'price', 'NVDA', 'NVDA crossed above 183.00', 'Watched by Keel while it was open.', () => `NVDA traded through 183.00 at ${hmIn(0, 692)}. Keel was watching it, so this alert only fires while Keel is running.`,
+'If you want this level watched when Keel is closed, turn it into an IB price-conditioned order.', 'chart', 'Open NVDA chart', () => [['Alert', 'NVDA above 183.00'], ['Triggered', `${hmIn(0, 692, {sec: 8})} at 183.04`], ['Watched by', 'Keel (stops when Keel quits)']], 0),
+mkN('n4', 0, 660, 'conn', null, 'Connection lost for 0:42', () => `Reconnected at ${hmIn(0, 660, {sec: 42})}. Nothing was missed.`,
+() => `Keel lost the connection at ${hmIn(0, 660, {sec: 0})} (error 1100) and reconnected 42 s later (1102). Prices on screen were frozen during the gap.`,
+'Nothing to do. Working orders stayed live at IBKR the whole time; executions were re-read on reconnect.', 'none', '', () => [['Lost', `${hmIn(0, 660, {sec: 0})} · code 1100`], ['Restored', `${hmIn(0, 660, {sec: 42})} · code 1102`], ['Retries', '3'], ['Backfilled', '8 bars · 0 fills']], 0),
 mkN('n7', 0, 605, 'order', 'AMD', 'Buy limit 134.00 × 200 AMD placed', 'GTC · working at IBKR.', 'A good-till-cancelled buy limit for 200 AMD at 134.00 is working at IBKR.', '', 'orders', 'Show in Orders',
 [['Order', 'Buy 200 AMD · Limit 134.00 · GTC'], ['IB order id', '4188']], 0),
 mkN('n6', 0, 581, 'fill', 'NVDA', 'Bought 100 NVDA @ 181.20', 'Position now 600 shares.', 'Your buy limit for 100 NVDA filled at 181.20 on NASDAQ.', '', 'filled', 'Show in Filled',
 [['Fill', 'BOT 100 NVDA @ 181.20 · NASDAQ'], ['Commission', '0.50'], ['Position', '600 @ 176.20']], 0),
-mkN('n9', -1, 1425, 'sys', null, 'IB Gateway daily restart', 'Reconnected automatically at 11:47 PM.', 'IB Gateway made its daily restart at 11:45 PM and Keel reconnected at 11:47 PM.', '', 'none', '', [['Restart', '11:45 PM'], ['Reconnected', '11:47 PM']], 0),
+mkN('n9', -1, 1425, 'sys', null, 'Daily restart', () => `Reconnected automatically at ${hmIn(-1, 1427)}.`, () => `The daily restart came at ${hmIn(-1, 1425)} and Keel reconnected at ${hmIn(-1, 1427)}.`, '', 'none', '', () => [['Restart', hmIn(-1, 1425)], ['Reconnected', hmIn(-1, 1427)]], 0),
 mkN('n8', -1, 912, 'fill', 'MSFT', 'Sold 50 MSFT @ 448.20', 'Realized +904.00.', 'Your sell limit for 50 MSFT filled at 448.20.', '', 'filled', 'Show in Filled', [['Fill', 'SLD 50 MSFT @ 448.20 · NASDAQ'], ['Realized', '+904.00']], 0),
-mkN('n10', -3, 640, 'price', 'TSLA', 'TSLA fell below 350.00', 'Watched by Keel.', 'TSLA traded below 350.00 at 10:40 AM.', '', 'chart', 'Open TSLA chart', [['Alert', 'TSLA below 350.00'], ['Triggered', '10:40 AM at 349.96']], 0)
+mkN('n10', -3, 640, 'price', 'TSLA', 'TSLA fell below 350.00', 'Watched by Keel.', () => `TSLA traded below 350.00 at ${hmIn(-3, 640)}.`, '', 'chart', 'Open TSLA chart', () => [['Alert', 'TSLA below 350.00'], ['Triggered', `${hmIn(-3, 640)} at 349.96`]], 0)
 ]);
 const NEWS = fz([
 [0, 820, 'BRFG', 'SPY QQQ', 'Midday: major indices hold their gains as the rally broadens'],
@@ -221,8 +283,8 @@ const NEWS = fz([
 [-1, 578, 'BRFG', '', 'Opening bell: a quiet start as traders wait for direction']
 ].map(([day, minute, provider, syms, headline], i) => ({id: 'h' + (i + 1), day, minute, provider, syms: syms ? syms.split(' ') : [], headline})));
 const BULLETINS = fz([
-{id: 'b1', day: 0, minute: 485, type: 'system', title: 'IB Gateway restarts every night at 11:45 PM ET', text: 'Keel reconnects by itself within two minutes; working orders stay live at IBKR.'},
-{id: 'b2', day: -1, minute: 1010, type: 'exchange', title: 'Holiday schedule: early close Thu Dec 24, closed Fri Dec 25', text: 'US stock markets close at 1:00 PM ET on Dec 24 and stay closed on Dec 25.'}
+{id: 'b1', day: 0, minute: 485, type: 'system', get title() {const m = toZ(0, 1425)[1]; return `Daily restart every ${m >= 1080 || m < 300 ? 'night' : 'day'} at ${hmIn(0, 1425, {tz: true})}`;}, text: 'Keel reconnects by itself within two minutes; working orders stay live at IBKR.'},
+{id: 'b2', day: -1, minute: 1010, type: 'exchange', title: 'Holiday schedule: early close Thu Dec 24, closed Fri Dec 25', get text() {const [ld] = toZ(20, 780); return `US stock markets close at ${hmIn(20, 780, {tz: true})}${ld === 20 ? ' on Dec 24' : ` (${dayShort(ld)}) for Dec 24`} and stay closed on Dec 25.`;}}
 ]);
 
 const SES = {early: ['Early', 1200, 1260], overnight: ['Overnight', 1260, 240], pre: ['Pre-market', 240, 570], regular: ['Regular', 570, 960], after: ['After-hours', 960, 1200], weekend: ['Weekend', 1200, 1260], closed: ['Closed']};
@@ -230,34 +292,38 @@ const SKEYS = Object.keys(SES).slice(0, 5);
 // the owner's sentences for the order's trading hours (docs/HOURS-SPEC.md section 2)
 const HX = {opt: 'Options trade in regular hours only.', optAll: 'Options are not traded 24/7.', lmt: '24/7 takes limit orders only.', day: '24/7 takes DAY and GTC orders only.', brk: 'A stop and target cannot be attached to a 24/7 order (the stop is a stop order).',
 ice: '24/7 does not take iceberg orders.', cond: '24/7 does not take conditional orders.', gat: '24/7 does not take good-after-time orders.', rth: 'FOK and OPG orders work in regular trading hours only.',
-gw: '24/7 needs a newer IB Gateway. Update it, or choose Extended hours.', work: 'IBKR keeps a working order in its trading hours: cancel it and place a new order to change them.', mkt: 'A market order fills in regular hours only. Use a limit to trade outside them.',
+gw: '24/7 needs a newer version of IBKR’s program. Update it, or choose Extended hours.', work: 'IBKR keeps a working order in its trading hours: cancel it and place a new order to change them.', mkt: 'A market order fills in regular hours only. Use a limit to trade outside them.',
 refused: 'IBKR does not trade this stock 24/7 (10378). Choose Extended hours.', fok: 'FOK is for options only.', opgOpt: 'OPG is not for options.', opgType: 'OPG takes market or limit orders only.',
 brtif: 'A stop and target cannot use IOC, FOK or OPG.', wtif: 'A working order can change its time in force only between DAY and GTC, or to IOC.'};
-const HOURS = {tz: 'ET', rollMinute: 1200, order: SKEYS, ...Object.fromEntries(Object.keys(SES).map(k => [k, SES[k][1] == null ? {key: k, label: SES[k][0]} : {key: k, label: SES[k][0], start: SES[k][1], end: SES[k][2]}])), text: TH, sentences: HX};
+const HOURS = {get tz() {return tzName();}, rollMinute: 1200, order: SKEYS, ...Object.fromEntries(Object.keys(SES).map(k => [k, SES[k][1] == null ? {key: k, label: SES[k][0]} : {key: k, label: SES[k][0], start: SES[k][1], end: SES[k][2]}])), get text() {return thText();}, sentences: HX};
 HOURS.early.sundayStart = 1080; fz(HOURS);
 // the order's "Trading hours": IB's three trading sessions, in its order
-const TRADING_HOURS = fz([['regular', 'Regular hours', 'regular', 'Regular hours only, 9:30 AM to 4:00 PM ET.', {exchange: 'SMART', outsideRth: false}, 'regular hours'],
-['extended', 'Extended hours', 'overnight pre regular after', 'Outside regular hours too: Sunday 9:00 PM to Friday 8:00 PM ET, with a pause from 8:00 to 9:00 PM.', {exchange: 'SMART', outsideRth: true}, 'extended hours'],
+const TRADING_HOURS = fz([['regular', 'Regular hours', 'regular', () => `Regular hours only, ${repeatSpan(0, 570, 0, 960, {tz: true, bare: true})}.`, {exchange: 'SMART', outsideRth: false}, 'regular hours'],
+['extended', 'Extended hours', 'overnight pre regular after', () => `Outside regular hours too: ${weekSpan(-5, 1260, 0, 1200)}, with a pause from ${span(0, 1200, 0, 1260, {sep: ' to ', collapse: true})}.`, {exchange: 'SMART', outsideRth: true}, 'extended hours'],
 ['always', '24/7', SKEYS.join(' ') + ' weekend', 'Day and night, weekends too. Limit orders only. At the weekend IBKR sends them to one venue, where few trade.', {exchange: 'SMART', includeEarly: true}, '24/7']]
-.map(([key, label, covers, hint, api, words], i) => ({key, label, hint, covers: covers.split(' '), api, minServer: i === 2 ? 228 : null, canDefault: i < 2, mark: ['', 'EXT', '24/7'][i], words, until: [960, 1200, 1200][i]})));
+.map(([key, label, covers, hint, api, words], i) => {
+const o = {key, label, covers: covers.split(' '), api, minServer: i === 2 ? 228 : null, canDefault: i < 2, mark: ['', 'EXT', '24/7'][i], words, until: [960, 1200, 1200][i]};
+if (typeof hint === 'function') gd(o, 'hint', hint); else o.hint = hint;
+return o;
+}));
 const HT = Object.fromEntries(TRADING_HOURS.map(h => [h.key, h]));
 // options keep the hours of their own contract (read from a paper Gateway on 2026-12-22): OPT_X also trade 7:30 to 9:25 AM and until 4:15 PM ET, OPT_415 have a regular session until 4:15 PM, all others 9:30 AM to 4:00 PM
 const OPT_X = 'NVDA AAPL MSFT AMZN META TSLA AMD AVGO TSM GOOGL NFLX INTC MU MRVL PLTR ORCL BAC F PFE SPY QQQ IWM GLD'.split(' '), OPT_415 = 'SPY QQQ IWM GLD DIA SOXL SMH TLT'.split(' ');
-const optionHours = sym => {const r = String(sym || '').trim().split(/\s/)[0], ext = OPT_X.includes(r), late = OPT_415.includes(r); return {ext, close: late ? 975 : 960, until: ext || late ? 975 : 960, regular: `9:30 AM \u2013 ${late ? '4:15' : '4:00'} PM ET`, extended: ext ? '7:30 AM \u2013 4:15 PM ET' : ''};};
+const optionHours = sym => {const r = String(sym || '').trim().split(/\s/)[0], ext = OPT_X.includes(r), late = OPT_415.includes(r); return {ext, close: late ? 975 : 960, until: ext || late ? 975 : 960, regular: span(0, 570, 0, late ? 975 : 960, {sep: ' \u2013 ', collapse: false, tz: true}), extended: ext ? span(0, 450, 0, 975, {sep: ' \u2013 ', collapse: false, tz: true}) : ''};};
 // optionStatus(sym, hoursKey, day, minute): the status sentence for an option order, from the hours of its contract
 const optionStatus = (sym, key = 'regular', day = 0, minute = NOWM) => {
 const x = optionHours(sym), [d, m] = norm(day, minute), G = key === 'extended' && x.ext ? [[450, 565], [570, 975]] : [[570, x.close]], on = isTD(d) && G.find(g => m >= g[0] && m < g[1]);
-if (on) return `Works now until ${hm(on[1])} ET${on[1] === 565 ? ', then from 9:30 AM' : ''}.`;
+if (on) return `Works now until ${hmIn(d, on[1], {tz: true})}${on[1] === 565 ? ', then from ' + hmIn(d, 570) : ''}.`;
 let e = d, n = isTD(d) && G.find(g => g[0] > m); if (!n) {do e++; while (!isTD(e)); n = G[0];}
-return `Starts ${ph(d, e, n[0], 'at ')}.`;};
+return `Starts ${ph(d, m, e, n[0], 'at ')}.`;};
 const ORDER_TYPES = fz([['LMT', 'Limit', 1, 0, 'Fills at your price or better.'], ['MKT', 'Market', 0, 0, 'Fills at whatever price is there. Regular hours only.'], ['STP', 'Stop', 0, 1, 'Becomes a market order when the stop price trades.'],
 ['STP LMT', 'Stop limit', 1, 1, 'Becomes a limit order when the stop price trades.'], ['TRAIL', 'Trailing stop', 0, 0, 'A stop that follows the price by an amount or a percentage.'], ['MOC', 'Market on close', 0, 0, 'Fills in the closing auction.'],
 ['LOC', 'Limit on close', 1, 0, 'Fills in the closing auction at your price or better.']].map(([id, label, p, s, note]) => ({id, label, word: label.toLowerCase(), needsPx: !!p, needsStop: !!s, note})));
 const TIFS = fz([['DAY', 'Day', 'Cancelled at the end of today’s session.'], ['GTC', 'Good till cancelled', 'Stays until it fills or you cancel it.'], ['IOC', 'Immediate or cancel', 'Fills what it can at once, cancels the rest.'], ['FOK', 'Fill or kill', 'Options only: fills in full at once or is cancelled.'],
 ['GTD', 'Good till date', 'Stays until the date you choose.'], ['OPG', 'At the open', 'Takes part in the opening auction only.']].map(([id, label, note]) => ({id, label, note})));
 const ALGOS = fz([{id: 'Adaptive', label: 'IB Adaptive', priorities: ['Patient', 'Normal', 'Urgent'], defaultPriority: 'Normal', types: ['LMT', 'MKT'], note: 'IB works the order between the bid and the ask for a better fill. Regular hours only.'}]);
-const CONDITIONS = fz([['price', 'Price', 'NVDA last is above 190.00'], ['percent', 'Percent change', 'SPY is down more than 1.5% today'], ['time', 'Time', 'after 3:45 PM ET'], ['volume', 'Volume', 'AMD volume is above 40M'],
-['margin', 'Margin cushion', 'margin cushion falls below 20%']].map(([id, label, example]) => ({id, label, example})));
+const CONDITIONS = fz([['price', 'Price', 'NVDA last is above 190.00'], ['percent', 'Percent change', 'SPY is down more than 1.5% today'], ['time', 'Time', () => 'after ' + hmIn(0, 945, {tz: true})], ['volume', 'Volume', 'AMD volume is above 40M'],
+['margin', 'Margin cushion', 'margin cushion falls below 20%']].map(([id, label, example]) => {const o = {id, label}; if (typeof example === 'function') gd(o, 'example', example); else o.example = example; return o;}));
 
 const SEARCHABLE = fz([...STOCKS, ...INDS.map(x => x[0])].map(s => ({sym: s, name: INST[s].name, type: INST[s].type, exchange: INST[s].exch})));
 // search(q, limit): code prefix first, then company name
@@ -412,34 +478,50 @@ chgPct: rd(((last / I.last) * (1 + I.chg / 100) - 1) * 100, 2), volume: I.avgVol
 dir: k ? sign(last - lastAt(I, k - 1)) : 0, dataType: dataOf(sym)});
 });
 };
-const IVM = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 240};
+const IVM = {'1m':1,'5m':5,'15m':15,'30m':30,'1h':60,'4h':240};
+const fold = (a, b) => {a.h = max(a.h, b.h); a.l = min(a.l, b.l); a.v += b.v;};
 const dayBars = (sym, k, T, until, ext) => {
 const out = [];
-segsOf(T, ext).forEach(([d, s0, s1, name]) => {const D = dayArr(sym, d), u = d < T ? (until < 0 ? until + 1440 : 1440) : until; for (let s = s0; s < s1 && s < u; s += k) out.push({...mkBar(D, d, s, min(s + k, s1, u), name), tradeDay: T});});
+segsOf(T, ext).forEach(([d, s0, s1, name]) => {
+const D = dayArr(sym, d), u = d < T ? (until < 0 ? until + 1440 : 1440) : until;
+if (k === 60 && ext && s0 === 570) {const p = out.at(-1); if (p && p.minute === 540 && u > 570) {const b = mkBar(D, d, 570, min(600, s1, u), name); fold(p, b); p.c = b.c;} s0 = 600;}
+for (let s = s0; s < s1 && s < u; s += k) out.push({...mkBar(D, d, s, min(s + k, s1, u), name), tradeDay: T});
+});
 return out;
 };
 const monthOf = d => {const x = dateOf(d); return x.getUTCFullYear() * 12 + x.getUTCMonth();};
+const IPO = {ARM:24284,RIVN:24262,SOFI:24257,COIN:24255,PLTR:24248,UBER:24232,NIO:24224};
+const mkM = (day, o, h, l, c, v, g) => ({day, minute: 570, o, h, l, c, v, session: 'regular', g});
+const extMo = (sym, raw, need) => {
+const I = INST[sym], m0 = IPO[sym] || 24180; if (!raw.length || raw.length >= need || raw[0].g <= m0) return raw;
+const sd = seedOf(sym) + 89, sm = I.vol * .245, wk = sm * (I.mr ? .35 : .55), pre = [], w = (x, g, j, s) => rt(I, max(I.tick, x * (1 + s * wk * (.2 + .8 * hs(sd + j, g)))));
+for (let g = raw[0].g - 1, c = raw[0].o; g >= m0 && raw.length + pre.length < need; g--) {
+let d = offOf(floor(g / 12), g % 12, 1); while (dow(d) % 6 === 0) d++;
+const o = rt(I, clamp(c * exp(-(I.mr ? log(18 / c) * .35 + .18 * gz(sd, g) : .008 + sm * (.65 * gz(sd, g) + .25 * sin(g / 7 + sd % 5)))), max(I.tick * 10, I.mr ? 10 : I.last * .08), I.mr ? 42 : I.last * 2.5));
+pre.unshift(mkM(d, o, w(max(o, c), g, 1, 1), w(min(o, c), g, 2, -1), c, I.avgVol ? round(I.avgVol * 21 * (.7 + .6 * hs(sd + 3, g))) : 0, g)); c = o;
+}
+return pre.concat(raw);
+};
 const BARS = memo(400);
-// bars(sym, interval, {day, until, count, ext}): OHLCV of trade date `day` (with ext from 8:00 PM the evening before); each bar carries its calendar day and minute and its tradeDay; with count, bars reach back over earlier trade dates
+// bars(sym, interval, {day, until, count, ext}): OHLCV of trade date `day` (with ext from 8:00 PM)
 const bars = (sym, interval = '5m', opts) => {
 const I = INST[sym], o = opts || {}, k = IVM[interval]; if (!I) return [];
-let day = min(0, o.day == null ? 0 : o.day | 0), until = o.until == null ? (day === 0 ? NOWM : 1200) : clamp(+o.until, -360, 1440); // a negative until ends in the evening before
-if (day === 0) until = min(until, NOWM); if (day < TD[TDN]) day = TD[TDN];
+let day = min(0, o.day == null ? 0 : o.day | 0), until = o.until == null ? (day ? 1200 : NOWM) : clamp(+o.until, -360, 1440);
+if (!day) until = min(until, NOWM); if (day < TD[TDN]) day = TD[TDN];
 const ext = o.ext !== false && I.type !== 'IND', count = o.count == null ? 0 : max(1, o.count | 0);
-return BARS([sym, interval, day, until, count, ext].join('|'), () => {
+return BARS([sym, interval, day, until, count, ext, k ? timeKey() : ''].join('|'), () => {
 let raw = [];
 if (k) {
 for (let d = day; d >= TD[TDN] && d > day - 90; d--) {raw = dayBars(sym, k, d, d === day ? until : 1440, ext).concat(raw); if (!count || raw.length >= count) break;}
-raw = (count ? raw.slice(-count) : raw).map(b => ({...b, label: hm(b.minute)}));
+raw = (count ? raw.slice(-count) : raw).map(b => ({...b, label: hmIn(b.day, b.minute)}));
 } else {
 let i = TDI.get(isTD(day) ? day : prevTD(day)); if (isTD(day) && until <= 570) i++;
-const want = count || {'1W': 104, '1M': 24}[interval] || 250, key = interval === '1W' ? d => d - ((dow(d) + 6) % 7) : interval === '1M' ? monthOf : d => d;
-for (; i <= TDN && raw.length <= want; i++) {
-const d = TD[i], b = dstat(sym, d, d === day ? until : null), g = key(d), top = raw[0];
-if (top && top.g === g) {top.day = d; top.o = b.o; top.h = max(top.h, b.h); top.l = min(top.l, b.l); top.v += b.v;}
-else raw.unshift({day: d, minute: 570, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, session: 'regular', g});
-}
-raw = raw.slice(-want).map(({g, ...b}) => ({...b, tradeDay: b.day, label: interval === '1M' ? `${MON[g % 12]} ${floor(g / 12)}` : dayShort(b.day)}));
+const qy = interval === '1Q' ? 3 : interval === '1Y' ? 12 : 0, mo = interval === '1M' || qy;
+const want = count || {'1W':104,'1M':144,'1Q':48,'1Y':16}[interval] || 250, need = qy ? want * qy + qy : want, key = interval === '1W' ? d => d - (dow(d) + 6) % 7 : mo ? monthOf : d => d;
+for (; i <= TDN && raw.length <= need; i++) {const d = TD[i], b = dstat(sym, d, d === day ? until : null), g = key(d), top = raw[0]; if (top && top.g === g) {top.day = d; top.o = b.o; fold(top, b);} else raw.unshift(mkM(d, b.o, b.h, b.l, b.c, b.v, g));}
+if (mo) raw = extMo(sym, raw, need);
+if (qy) {const out = []; for (const b of raw) {const g = floor(b.g / qy), top = out.at(-1); if (top && top.g === g) {fold(top, b); top.c = b.c;} else out.push({...b, g});} raw = out;}
+raw = raw.slice(-want).map(({g, ...b}) => ({...b, tradeDay: b.day, label: qy === 12 ? String(g) : qy ? `Q${g % 4 + 1} ${floor(g / 4)}` : mo ? `${MON[g % 12]} ${floor(g / 12)}` : dayShort(b.day)}));
 }
 return Object.freeze(raw.map((b, t) => Object.freeze({t, ...b})));
 });
@@ -498,14 +580,13 @@ const earnOf = s => {
 const h = seedOf(s), a = offOf(2027, 0, 12); let [d, w] = EARN[s] || [a + floor(hs(h, 7) * (offOf(2027, 1, 26) - a + 1)), hs(h, 8) < 0.4 ? 'b' : 'a']; while (!isTD(d)) d++;
 return {date: dStr(d), short: dayShort(d), dte: d, when: w === 'b' ? 'before open' : 'after close', est: true};
 };
-const SY = {}, IXH = 'Mon–Fri ET · regular 9:30 AM–4:00 PM (an index is calculated in regular hours only)';
+const SY = {};
 const mkSY = (s, core, beta, conId, ind, avgVolume, dv, short, fee) => {
 const I = INST[s], stk = I.type !== 'IND', y = SY[s] = {sym: s, name: I.name, last: I.last, chg: I.chg, prevClose: I.prev, beta, iv: I.vol, strikeStep: stk ? stepOf(I.last) : null, type: I.type, conId, exchange: stk ? 'SMART' : I.exch, primaryExchange: I.exch, currency: 'USD',
-industry: ind[0], category: ind[1], subcategory: ind[2], minTick: 0.01, tradingHours: stk ? TH : IXH, avgVolume, dividend: dv && dv[0] ? {ttm: dv[0], next12m: dv[1], nextDate: dv[2], nextAmount: dv[3]} : null, shortableShares: short ? short[0] : null, shortable: short ? short[1] : null,
+industry: ind[0], category: ind[1], subcategory: ind[2], minTick: 0.01, get tradingHours() {return stk ? thText() : ixhText();}, avgVolume, dividend: dv && dv[0] ? {ttm: dv[0], next12m: dv[1], nextDate: dv[2], nextAmount: dv[3]} : null, shortableShares: short ? short[0] : null, shortable: short ? short[1] : null,
 feeRate: fee, optionImpliedVol: stk ? I.vol : null, historicalVol: 0, week52High: 0, week52Low: 0, core, tradable: stk, dataType: dataOf(s), earnings: I.type === 'STK' ? earnOf(s) : null, proxy: (INDS.find(x => x[0] === s) || [])[8] || null};
-const get = (k, f) => Object.defineProperty(y, k, {enumerable: true, get: f});
-['week52High', 'week52Low'].forEach((k, i) => get(k, () => w52(s)[i]));
-if (core) y.historicalVol = volHistory(s, 1)[0].hv; else get('historicalVol', () => volHistory(s, 1)[0].hv);
+['week52High', 'week52Low'].forEach((k, i) => gd(y, k, () => w52(s)[i]));
+if (core) y.historicalVol = volHistory(s, 1)[0].hv; else gd(y, 'historicalVol', () => volHistory(s, 1)[0].hv);
 };
 SYMS.forEach(s => {const r = ROWS[s]; mkSY(s, true, r[3], r[7], r.slice(8, 11), r[11], r[12], [r[13], 3], r[14]);});
 UNI.forEach(([s, , last, , av, iv, beta, code, yl]) => {
@@ -552,12 +633,14 @@ const BND = [0, 240, 570, 780, 960, 1020, 1080, 1200, 1260];
 const seek = (d, m, f) => {for (let k = 0; k < 15; k++, d++, m = -1) for (const b of BND) if (b > m && f(d, b)) return [d, b]; return [d, 0];};
 // sessionInfo(minute, day): the session, when it ends, what follows, and the toolbar's words
 const sessionInfo = (minute = NOWM, day) => {
-const [d, m] = at0(minute, day), key = sess(d, m), [e, at] = seek(d, m, (x, b) => sess(x, b) !== key), next = sess(e, at), t = hm(at), other = /^(closed|weekend)$/.test(key) && e !== d;
-const text = {regular: `Regular, closes ${t}`, after: `After-hours, until ${t}`, early: `Early, until ${t}`, overnight: `Overnight, pre-market at ${t}`, pre: `Pre-market, opens ${t}`, weekend: `Weekend, until ${other ? WDL[dow(e)] + ' ' : ''}${t}`, closed: `Closed, ${SES[next][0]} opens ${other ? WDL[dow(e)] + ' ' : ''}${t}`}[key];
-return {key, label: SES[key][0], closesAt: (other ? WD[dow(e)] + ' ' : '') + t, closesAtMinute: at, next, nextLabel: SES[next][0], text};
+const [d, m] = at0(minute, day), key = sess(d, m), [e, at] = seek(d, m, (x, b) => sess(x, b) !== key), next = sess(e, at), [l0] = toZ(d, m), [l1, lm] = toZ(e, at), t = rc(lm, c24), other = /^(closed|weekend)$/.test(key) && l1 !== l0;
+const text = {regular: `Regular, closes ${t}`, after: `After-hours, until ${t}`, early: `Early, until ${t}`, overnight: `Overnight, pre-market at ${t}`, pre: `Pre-market, opens ${t}`, weekend: `Weekend, until ${other ? wL(l1) + ' ' : ''}${t}`, closed: `Closed, ${SES[next][0]} opens ${other ? wL(l1) + ' ' : ''}${t}`}[key];
+return {key, label: SES[key][0], closesAt: (other ? w3(l1) + ' ' : '') + t, closesAtMinute: at, next, nextLabel: SES[next][0], text};
 };
-const segOf = ([key, d0, a, d1, b]) => ({key, label: SES[key][0], startDay: d0, start: a, endDay: d1, end: b, text: d1 - d0 > 1 ? `${WD[dow(d0)]} ${hm(a)} – ${WD[dow(d1)]} ${hm(b)}` : `${hm(a)} – ${hm(b)}`, hoursLong: ((d1 - d0) * 1440 + b - a) / 60});
-const verLess = (a, b) => {const x = String(a).split('.'), y = String(b).split('.'); for (let i = 0; i < 3; i++) if ((+x[i] || 0) !== (+y[i] || 0)) return (+x[i] || 0) < (+y[i] || 0); return false;};
+const segOf = ([key, d0, a, d1, b]) => {
+const [l0, m0] = toZ(d0, a), [l1, m1] = toZ(d1, b), far = d1 - d0 > 1;
+return {key, label: SES[key][0], startDay: d0, start: a, endDay: d1, end: b, text: far ? `${w3(l0)} ${rc(m0, c24)} – ${w3(l1)} ${rc(m1, c24)}` : `${rc(m0, c24)} – ${rc(m1, c24)}`, hoursLong: ((d1 - d0) * 1440 + b - a) / 60};
+};
 const TYPEA = {MKT: 'a market order', STP: 'a stop', 'STP LMT': 'a stop limit', TRAIL: 'a trailing stop', MOC: 'a market-on-close order', LOC: 'a limit-on-close order'}, RTH = /^(IOC|FOK|OPG)$/, RTHX = /^(FOK|OPG)$/; // IB takes IOC outside regular hours, FOK and OPG not (previews of 2026-12-22)
 // hoursCheck(order): which trading hours, order types and times in force combine (docs/HOURS-SPEC.md); an inert choice carries the sentence that says why
 const hoursCheck = order => {
@@ -575,12 +658,15 @@ inert: {hours: H, type: Object.fromEntries(ORDER_TYPES.map(t => [t.id, always &&
 tif: Object.fromEntries(TIFS.map(({id: t}) => [t, always && !/^(DAY|GTC)$/.test(t) ? `${HX.day}${RTHX.test(t) ? ' Choose Regular hours for ' : alt}${/^[IO]/.test(t) ? 'an' : 'a'} ${t} order.` : hours === 'extended' && RTHX.test(t) ? HX.rth : fact(t)])),
 bracket: always ? `${HX.brk}${alt}a bracket.` : rth ? HX.brtif : null}};
 };
-// "at 4:00 PM ET", "at 9:30 AM ET tomorrow" (the next day, a trading day), "Sunday 9:00 PM ET"
-const ph = (d0, d, m, at) => (d === d0 ? `${at}${hm(m)} ET` : d === d0 + 1 && isTD(d) ? `${at}${hm(m)} ET tomorrow` : `${WDL[dow(d)]} ${hm(m)} ET`);
+// "at 4:00 PM ET", "at 9:30 AM ET tomorrow" (when neither date shifted with the zone), "Sunday 9:00 PM ET"
+const ph = (d0, m0, d, m, at) => {
+const [l0] = toZ(d0, m0), [l1, lm] = toZ(d, m), t = `${rc(lm, c24)} ${tzName()}`;
+return l1 === l0 ? at + t : l1 === l0 + 1 && isTD(d) && l0 === d0 && l1 === d ? `${at}${t} tomorrow` : `${wL(l1)} ${t}`;
+};
 // hoursStatus(hoursKey, tif, day, minute): the status sentence under the Trading hours control
 const hoursStatus = (hoursKey = 'regular', tif = 'DAY', day = 0, minute = NOWM) => {
 const H = HT[hoursKey] || HT.regular, k = H.key, cv = (x, b) => H.covers.includes(sess(x, b)), [d, m] = norm(day, minute), s = sess(d, m), on = H.covers.includes(s), T = tradeDate(d, m);
-const [sd, sm] = seek(d, m, cv), [ed, em] = seek(d, m, (x, b) => !cv(x, b) || tradeDate(x, b) !== T), S = `Starts ${ph(d, sd, sm, 'at ')}`, E = `${ph(d, ed, em, 'at ')}${ed === T && closeOf(T) < 960 ? ': the market closes early' : ''}`; // a half day says why it ends so soon
+const [sd, sm] = seek(d, m, cv), [ed, em] = seek(d, m, (x, b) => !cv(x, b) || tradeDate(x, b) !== T), S = `Starts ${ph(d, m, sd, sm, 'at ')}`, E = `${ph(d, m, ed, em, 'at ')}${ed === T && closeOf(T) < 960 ? ': the market closes early' : ''}`; // a half day says why it ends so soon
 if (k === 'always') {
 if (!/^(DAY|GTC)$/.test(tif)) return HX.day;
 if (tif === 'GTC') return `${on ? 'Working now,' : S + ', then'} day and night, weekends too, until it fills or you cancel it.`;
@@ -588,22 +674,23 @@ return on ? `Working now${s === 'weekend' ? ', through the weekend' : ''}. Ends 
 }
 if (k === 'extended' && RTHX.test(tif)) return HX.rth;
 if (RTH.test(tif)) {
-if (tif === 'OPG') {const [od] = seek(d, m, (x, b) => b === 570 && isTD(x)); return `Waits for the opening auction ${ph(d, od, 570, 'at ')}.`;}
+if (tif === 'OPG') {const [od] = seek(d, m, (x, b) => b === 570 && isTD(x)); return `Waits for the opening auction ${ph(d, m, od, 570, 'at ')}.`;}
 return on ? (tif === 'IOC' ? 'Works now: fills what it can at once and cancels the rest.' : 'Works now: fills in full at once or is cancelled.') : 'Outside its hours now: IB would cancel it at once.';
 }
-const span = `every trading day ${k === 'regular' ? 'from 9:30 AM to 4:00 PM ET' : 'from 9:00 PM the evening before to 8:00 PM ET'}${tif === 'GTD' ? ' until its date' : ''}.`;
-return tif === 'DAY' ? (on ? `Working now. Ends ${E}.` : `${S}.`) : on ? `Working now, and ${span}` : `${S}, then ${span}`;
+const sp = `every trading day ${k === 'regular' ? repeatSpan(0, 570, 0, 960, {tz: true}) : repeatSpan(-1, 1260, 0, 1200, {tz: true})}${tif === 'GTD' ? ' until its date' : ''}.`;
+return tif === 'DAY' ? (on ? `Working now. Ends ${E}.` : `${S}.`) : on ? `Working now, and ${sp}` : `${S}, then ${sp}`;
 };
 // coverage(hoursKey, day, nowDay, nowMinute): the coverage bar of one trade date, 8:00 PM the evening before (Sunday 6:00 PM) to 8:00 PM:
 // an array of segments [{key, label, from, to (0..1), start, end (minutes), startLabel, endLabel, hoursLong, covered}] with nowAt (0..1 or null), ticks, totalHours, day, hours, label
 // The weekend (49 hours) is drawn as wide as seven hours. The bar of a Friday goes on with the weekend that follows: tif says whether the order does too.
 const coverage = (hoursKey = 'regular', day, nowDay = 0, nowMinute = NOWM, tif = 'DAY') => {
 const T = day == null ? tradeDate(nowDay, nowMinute) : day | 0, own = tdSegs(T), next = own.length > 0 && wknd(T, 1200), S = next ? own.concat([['weekend', T, 1200, T + 2, 1260]]) : own, cov = (HT[hoursKey] || HT.regular).covers;
-const ab = (d, m) => d * 1440 + m, wide = z => (z[0] === 'weekend' ? 420 : ab(z[3], z[4]) - ab(z[1], z[2])), span = S.reduce((t, z) => t + wide(z), 0), at = []; S.reduce((t, z) => (at.push(t), t + wide(z)), 0);
-const tl = m => (m % 60 ? hm(m).slice(0, -3) : hm(m).replace(':00', '')), [nd, nm] = norm(nowDay, nowMinute), x = ab(nd, nm), i = S.findIndex(z => x >= ab(z[1], z[2]) && x < ab(z[3], z[4]));
-const out = S.map((z, j) => {const g = segOf(z), far = z[3] - z[1] > 1, dn = d => (far ? WD[dow(d)] + ' ' : ''); return {key: g.key, label: g.label, from: rd(at[j] / span, 6), to: rd((at[j] + wide(z)) / span, 6), start: z[2], end: z[4], startLabel: dn(z[1]) + hm(z[2]), endLabel: dn(z[3]) + hm(z[4]), hoursLong: g.hoursLong, covered: cov.includes(g.key) && !(next && j === S.length - 1 && !/^(GTC|GTD)$/.test(tif))};});
-return fz(Object.assign(out, {day: T, hours: HT[hoursKey] ? hoursKey : 'regular', label: dayLabel(T), totalHours: own.reduce((t, z) => t + segOf(z).hoursLong, 0), nowAt: i < 0 ? null : rd((at[i] + ((x - ab(S[i][1], S[i][2])) / (ab(S[i][3], S[i][4]) - ab(S[i][1], S[i][2]))) * wide(S[i])) / span, 6),
-ticks: out.map((g, j) => ({at: g.from, label: (g.key === 'weekend' && !next ? 'Fri ' : '') + tl(g.start)})).concat(span ? [{at: 1, label: next ? 'Sun 9 PM' : '8 PM'}] : [])}));
+const ab = (d, m) => d * 1440 + m, wide = z => (z[0] === 'weekend' ? 420 : ab(z[3], z[4]) - ab(z[1], z[2])), spanW = S.reduce((t, z) => t + wide(z), 0), at = []; S.reduce((t, z) => (at.push(t), t + wide(z)), 0);
+const tl = (d, m, p) => {const [ld, lm] = toZ(d, m); return (p ? w3(ld) + ' ' : '') + rc(lm, c24, null, 0, 1);}, [nd, nm] = norm(nowDay, nowMinute), x = ab(nd, nm), i = S.findIndex(z => x >= ab(z[1], z[2]) && x < ab(z[3], z[4]));
+const out = S.map((z, j) => {const g = segOf(z), far = z[3] - z[1] > 1, [l0, m0] = toZ(z[1], z[2]), [l1, m1] = toZ(z[3], z[4]); return {key: g.key, label: g.label, from: rd(at[j] / spanW, 6), to: rd((at[j] + wide(z)) / spanW, 6), start: z[2], end: z[4], startLabel: (far ? w3(l0) + ' ' : '') + rc(m0, c24), endLabel: (far ? w3(l1) + ' ' : '') + rc(m1, c24), hoursLong: g.hoursLong, covered: cov.includes(g.key) && !(next && j === S.length - 1 && !/^(GTC|GTD)$/.test(tif))};});
+const endZ = S[S.length - 1];
+return fz(Object.assign(out, {day: T, hours: HT[hoursKey] ? hoursKey : 'regular', label: dayLabel(T), totalHours: own.reduce((t, z) => t + segOf(z).hoursLong, 0), nowAt: i < 0 ? null : rd((at[i] + ((x - ab(S[i][1], S[i][2])) / (ab(S[i][3], S[i][4]) - ab(S[i][1], S[i][2]))) * wide(S[i])) / spanW, 6),
+ticks: out.map((g, j) => ({at: g.from, label: tl(S[j][1], S[j][2], g.key === 'weekend' && !next)})).concat(spanW ? [{at: 1, label: tl(endZ[3], endZ[4], next)}] : [])}));
 };
 const TYPEW = Object.fromEntries(ORDER_TYPES.map(t => [t.id, t.word]));
 const sideWord = s => (s === 'BUY' ? 'Buy' : 'Sell');
@@ -663,19 +750,19 @@ NEWS.forEach(h => add(h.day, h.minute, 'news', h.syms[0], h.headline, h.id));
 return fz(E.sort((a, b) => a.day - b.day || a.minute - b.minute));
 });
 // dayInfo(offset): a trade date: the kind of day, where its fills come from, its sessions and what happened on it
-const dayInfo = (offset = 0) => {const t = isTD(offset); return {offset, label: dayLabel(offset), short: dayShort(offset), trading: t, half: !!HALF[offset], holiday: HOL[offset] || null, closeMinute: t ? closeOf(offset) : null,
-pnl: dayPnl(offset), fills: (FILLS[offset] || []).length, events: events(offset).length, source: srcOf(offset), startsLabel: t ? `${WD[dow(offset - 1)]} ${hm(eve(offset - 1))}` : null, sessions: tdSegs(offset).filter(z => z[0] !== 'closed').map(segOf)};};
+const dayInfo = (offset = 0) => {const t = isTD(offset), sl = t ? toZ(offset - 1, eve(offset - 1)) : null; return {offset, label: dayLabel(offset), short: dayShort(offset), trading: t, half: !!HALF[offset], holiday: HOL[offset] || null, closeMinute: t ? closeOf(offset) : null,
+pnl: dayPnl(offset), fills: (FILLS[offset] || []).length, events: events(offset).length, source: srcOf(offset), startsLabel: sl ? `${w3(sl[0])} ${rc(sl[1], c24)}` : null, sessions: tdSegs(offset).filter(z => z[0] !== 'closed').map(segOf)};};
 // news(sym, limit): headlines that mention the symbol, newest first, then market-wide ones
 const PROV = {BRFG: 'Briefing.com', BRFUPDN: 'Briefing.com Analyst Actions', DJNL: 'Dow Jones'}, byNew = (a, b) => b.day - a.day || b.minute - a.minute;
-const news = (sym, limit = 5) => {const u = String(sym || '').toUpperCase(), mine = NEWS.filter(h => h.syms.includes(u)).sort(byNew); return mine.concat(NEWS.filter(h => !h.syms.length).sort(byNew)).slice(0, max(0, limit)).map(h => ({...h, providerName: PROV[h.provider], time: hm(h.minute), mentions: h.syms.includes(u)}));};
-// article(id): a headline with two or three sentences of market colour built from the kit's own numbers
+const news = (sym, limit = 5) => {const u = String(sym || '').toUpperCase(), mine = NEWS.filter(h => h.syms.includes(u)).sort(byNew); return mine.concat(NEWS.filter(h => !h.syms.length).sort(byNew)).slice(0, max(0, limit)).map(h => ({...h, providerName: PROV[h.provider], time: hmIn(h.day, h.minute), mentions: h.syms.includes(u)}));};
+// article(id): a headline with two or three sentences of market colour built from the kit's own numbers (article body stays in NY 12h as published)
 const article = id => {
 const h = NEWS.find(x => x.id === id); if (!h) return null;
 const d = h.day, c = closeOf(d), m = min(h.minute, c), open = m >= 570, b = prevTD(d), chg = s => fpct((px(s, d, m) / px(s, b, closeOf(b)) - 1) * 100), lv = s => `${fx(px(s, d, m))} (${chg(s)})`, P = [];
-P.push(open ? `${h.minute >= c ? 'At the close' : `At ${hm(m)} ET`} the S&P 500 stood at ${lv('SPX')}, the Nasdaq 100 at ${lv('NDX')} and the Russell 2000 at ${lv('RUT')}.` : `At ${hm(m)} ET, before the open, SPY traded at ${lv('SPY')} and QQQ at ${lv('QQQ')} against their previous closes.`);
+P.push(open ? `${h.minute >= c ? 'At the close' : `At ${rc(m, false)} ET`} the S&P 500 stood at ${lv('SPX')}, the Nasdaq 100 at ${lv('NDX')} and the Russell 2000 at ${lv('RUT')}.` : `At ${rc(m, false)} ET, before the open, SPY traded at ${lv('SPY')} and QQQ at ${lv('QQQ')} against their previous closes.`);
 h.syms.slice(0, 2).forEach(s => {const st = open && dstat(s, d, m); P.push(open ? `${INST[s].name} (${s}) was at ${lv(s)}, in a range of ${fx(st.l)} to ${fx(st.h)} on ${fmt.vol(st.v)} shares.` : `${INST[s].name} (${s}) traded at ${lv(s)} before the open.`);});
 if (P.length < 2) P.push(h.provider === 'BRFUPDN' ? 'The summary lists rating and price-target changes as the provider sent them; Keel shows the text without comment.' : open ? `The VIX volatility index read ${lv('VIX')}.` : `The VIX volatility index last closed at ${fx(px('VIX', d, m))}.`);
-return fz({id: h.id, headline: h.headline, provider: h.provider, providerName: PROV[h.provider], time: hm(h.minute), day: d, minute: h.minute, syms: h.syms, paragraphs: P});
+return fz({id: h.id, headline: h.headline, provider: h.provider, providerName: PROV[h.provider], time: hmIn(d, h.minute), day: d, minute: h.minute, syms: h.syms, paragraphs: P});
 };// calendar(year, month): weeks (Sunday first) of day cells; month is 0-based
 const calendar = (year = 2026, month = 11) => {
 const first = offOf(year, month, 1), end = offOf(year, month + 1, 1), weeks = [];
@@ -961,16 +1048,17 @@ const ORDER_STATES = fz(Object.fromEntries([['PendingSubmit', 'Sending', 'Sent t
 const BUDGET = fz({lines: 100, depth: 3, ticks: 3, scanners: 10, scannerRows: 50, historyPer10Min: 60, accountRefreshMin: 3});
 const TIFW = {DAY: 'day order', GTC: 'good till cancelled', IOC: 'immediate or cancel', FOK: 'fill or kill', GTD: 'good till date', OPG: 'at the open'};
 // describeOrder(o, tick): an order in words (trail, GTD date, Adaptive and condition included), its distance from the market, its state and its trading hours; a conditional order without a status is held at IB
-const condWords = c => (c.kind === 'price' ? `${c.sym} is ${c.op} ${fx(c.px)}` : c.text || c.kind);
+const condWords = c => (c.kind === 'price' ? `${c.sym} is ${c.op} ${fx(c.px)}` : c.kind === 'time' && c.minute != null ? `${c.op || 'after'} ${hmIn(c.day || 0, c.minute, {tz: true})}` : c.text || c.kind);
 const untilOf = (o, h) => {if (o.kind !== 'OPT' && !o.opt && !/\s/.test(String(o.sym || '').trim())) return h.until; const x = optionHours(o.sym); return h.key === 'extended' ? x.until : x.close;};
-const fromOf = (o, h) => (h.key !== 'extended' ? '9:30 AM' : o.kind !== 'OPT' && !o.opt && !/\s/.test(String(o.sym || '').trim()) ? '9:00 PM' : '7:30 AM'); // an order that stays has its hours every day: from ... to, not until
+const fromAt = (o, h) => (h.key !== 'extended' ? [0, 570] : o.kind !== 'OPT' && !o.opt && !/\s/.test(String(o.sym || '').trim()) ? [-1, 1260] : [0, 450]);
 const describeOrder = (o, tick = 0) => {
 const p = o.type === 'MKT' ? null : /^(MIT|LIT)$/.test(o.type) ? o.stop : /STP|TRAIL/.test(o.type) && o.type !== 'STP LMT' && o.stop != null ? o.stop : o.px, q = quote(o.sym, tick), dist = p == null || !q ? 0 : rd((p / q.last - 1) * 100, 2), h = HT[o.hours] || HT.regular;
 const tr = o.type === 'TRAIL' && o.trail ? (o.trail.pct != null ? `${+o.trail.pct} %` : fx(o.trail.amt)) : null, cs = (o.conditions || []).map(condWords), status = o.status || (cs.length ? 'PreSubmitted' : 'Submitted'), st = ORDER_STATES[status] || ORDER_STATES.Submitted;
 const mw = menuWhat(o, o.opt && INST[o.sym] ? optionQuote(o.sym, o.opt, tick) || q : q), AE = OMI[entryOf(o.type, o.tif)], auc = AE && AE.auction ? auctionWords(AE) : null, what = mw || (tr ? `trailing stop ${tr}` : `${TYPEW[o.type] || o.type}${p == null ? '' : ' ' + fx(p)}`), gd = o.tif === 'GTD' && o.gtd ? ' ' + o.gtd : '', al = o.algo ? `IB Adaptive (${o.priority || 'Normal'})` : '', iff = cs.length ? `only if ${cs.join(' and ')}` : '';
+const [fd, fm0] = fromAt(o, h), um = untilOf(o, h), spanW = /^GT/.test(o.tif || '') ? repeatSpan(fd, fm0, 0, um, {tz: true, bare: true, noBefore: true}) : `until ${hmIn(0, um, {tz: true})}`;
 return {title: `${sideWord(o.side)} ${what}`, detail: `${fx(o.qty, 0)} ${o.sym} · ${o.tif || 'DAY'}${gd}${h.mark ? ' · ' + h.words : ''}${al ? ' · ' + al : ''}${iff ? ' · ' + iff : ''}`, distancePct: dist, distanceText: abs(dist) < 0.05 ? 'at the market' : `${fx(abs(dist), 1)}% ${dist < 0 ? 'below' : 'above'} the market`,
 state: st.label, stateNote: status === 'PreSubmitted' && cs.length ? `Held at IB until ${cs.join(' and ')}` : status === 'PreSubmitted' && p != null ? `Working · held at IB until ${fx(p)} trades` : status === 'PendingCancel' ? 'Cancelling: may still fill' : st.label, hours: h.key, hoursMark: h.mark, hoursText: h.label,
-sentence: `${sideWord(o.side)} ${fx(o.qty, 0)} ${o.sym}, ${what}, ${auc || `${gd ? 'good till' + gd : TIFW[o.tif || 'DAY'] || o.tif}, ${h.words}${h.key === 'always' && o.tif === 'GTC' ? '' : ` (${/^GT/.test(o.tif || '') ? fromOf(o, h) + ' to' : 'until'} ${hm(untilOf(o, h))} ET)`}`}${al ? ', ' + al : ''}${iff ? ', ' + iff : ''}`};
+sentence: `${sideWord(o.side)} ${fx(o.qty, 0)} ${o.sym}, ${what}, ${auc || `${gd ? 'good till' + gd : TIFW[o.tif || 'DAY'] || o.tif}, ${h.words}${h.key === 'always' && o.tif === 'GTC' ? '' : ` (${spanW})`}`}${al ? ', ' + al : ''}${iff ? ', ' + iff : ''}`};
 };// reviewWarnings(order): what the review sheet lists before Confirm
 const reviewWarnings = order => {
 const o = order || {}, out = [], q = quote(o.sym), qty = o.qty || 0, pct = ((qty * (o.px || o.entry || (q ? q.last : 0))) / NL) * 100, held = heldQty(o.sym), add = (id, text, mustTick = true) => out.push({id, text, mustTick});
@@ -1029,7 +1117,6 @@ noPrice: !fields.some(f => /^(lmt|stp|trg|start)$/.test(f.id)), evidence, ref};
 const OMI = Object.fromEntries(ORDER_MENU.map(e => [e.id, e]));
 // entryOf(type, tif): the menu entry of a stored order (Market on Open and Limit on Open are MKT or LMT with tif OPG); null for a type the menu does not have
 const entryOf = (type, tif) => (tif === 'OPG' && (type === 'MKT' || type === 'LMT') ? type + '+OPG' : OMI[type] ? type : null);
-const omNote = (E, side) => (E ? (typeof E.note === 'string' ? E.note : E.note[side === 'SELL' ? 'SELL' : 'BUY']) : '');
 const T_MORE = ' Remove it or choose another type.';
 // orderCheck(order): hoursCheck, then the menu rules R1 to R8 and the mirror of r13/ORDER-WINDOW-TYPES.md 1.5 and 2.4. order as hoursCheck takes it, plus algo, cancelIf, adjust, tifBefore, offered (IB's orderTypes)
 // → {ok, problems [{field, text}], warnings [{id, text, mustTick}], inert {type: {menu id: text | null}, hours, tif, bracket, algo, cond, cancelIf, iceberg, adjust}, entry, hours, locked}
@@ -1100,12 +1187,13 @@ return {...L, ref: R > 0 ? R : near, fieldProblems: F};
 // the words of a menu type's order (r13/ORDER-WINDOW-TYPES.md 4.1) for describeOrder: [what, the time-in-force and hours words or null]
 const nextOpen = (d, m) => seek(d, m, (x, b) => b === 570 && isTD(x))[0];
 const auctionWords = (E, d = 0, m = NOWM) => {
-if (E.auction === 'open') {const od = m < 570 && isTD(d) ? d : nextOpen(d, m); return `in the opening auction at 9:30 AM ET on ${dayLabel(od)}`;}
-const today = isTD(d) && m < closeOf(d), cd = today ? d : nextOpen(d, m); return today ? `in today's closing auction at ${hm(closeOf(d))} ET` : `in the closing auction at ${hm(closeOf(cd))} ET on ${dayLabel(cd)}`;
+if (E.auction === 'open') {const od = m < 570 && isTD(d) ? d : nextOpen(d, m), [ld] = toZ(od, 570); return `in the opening auction at ${hmIn(od, 570, {tz: true})} on ${dayLabel(ld)}`;}
+const today = isTD(d) && m < closeOf(d), cd = today ? d : nextOpen(d, m), cm = closeOf(cd), [l0] = toZ(d, m), [l1] = toZ(cd, cm);
+return today && l0 === l1 && l1 === cd ? `in today's closing auction at ${hmIn(cd, cm, {tz: true})}` : `in the closing auction at ${hmIn(cd, cm, {tz: true})} on ${dayLabel(l1)}`;
 };
-// auctionAt(menu id, day, minute): when Market or Limit on Open / Close takes part: {auction: 'open' | 'close', time: '9:30 AM', today, day: 'Mon, Dec 7', words}
-const auctionAt = (id, day = 0, minute = NOWM) => {const E = OMI[id]; if (!E || !E.auction) return null; const op = E.auction === 'open', today = isTD(day) && minute < (op ? 570 : closeOf(day)), d = today ? day : nextOpen(day, minute);
-return {auction: E.auction, time: hm(op ? 570 : closeOf(d)), today, day: dayLabel(d), words: auctionWords(E, day, minute)};};
+// auctionAt(menu id, day, minute): when Market or Limit on Open / Close takes part: {auction: 'open' | 'close', time, today, day, words}
+const auctionAt = (id, day = 0, minute = NOWM) => {const E = OMI[id]; if (!E || !E.auction) return null; const op = E.auction === 'open', today = isTD(day) && minute < (op ? 570 : closeOf(day)), d = today ? day : nextOpen(day, minute), tm = op ? 570 : closeOf(d), [ld] = toZ(d, tm);
+return {auction: E.auction, time: hmIn(d, tm), today: today && ld === d && toZ(day, minute)[0] === day, day: dayLabel(ld), words: auctionWords(E, day, minute)};};
 const menuWhat = (o, q) => {
 const E = OMI[entryOf(o.type, o.tif)], buy = o.side !== 'SELL';
 if (!E || ORDER_TYPES.some(t => t.id === o.type) && !E.auction) return null; // the seven present types keep their words (TRAIL included)
@@ -1117,7 +1205,7 @@ return {MTL: 'market to limit', MIDPRICE: 'at the midpoint' + most, 'TRAIL LIMIT
 'MKT+OPG': 'market on open', 'LMT+OPG': `limit on open ${fx(o.px)}`, MOC: 'market on close', LOC: `limit on close ${fx(o.px)}`, REL: `relative, the ${buy ? 'bid +' : 'ask −'} ${off}${most}`, 'SNAP MID': +o.offset > 0 ? `snap to midpoint ${pm} ${off}` : 'snap to midpoint', 'SNAP MKT': +o.offset > 0 ? `snap to market, the ${buy ? 'ask' : 'bid'} ${pm} ${off}` : `snap to market, the ${buy ? 'ask' : 'bid'}`}[E.id]; // a zero offset is not said (no '− 0.00')
 };
 // the review warnings a menu type adds (r13/ORDER-WINDOW-TYPES.md 4.3, W2 to W10; W1 is the present 'market')
-const T_CUT = 'IBKR must pass it on before the exchange\'s closing-auction cut-off: Nasdaq 3:55 PM ET; NYSE 3:50 PM ET, which IBKR passes on at 3:45 PM ET. On a half day the cut-off is earlier; the IB preview checks it.';
+const tCut = () => `IBKR must pass it on before the exchange's closing-auction cut-off: Nasdaq ${hmIn(0, 955, {tz: true})}; NYSE ${hmIn(0, 950, {tz: true})}, which IBKR passes on at ${hmIn(0, 945, {tz: true})}. On a half day the cut-off is earlier; the IB preview checks it.`;
 const menuWarnings = o => {
 const E = OMI[entryOf(o.type, o.tif)], out = [], buy = o.side !== 'SELL', qt = +o.qTick || 0, q = INST[o.sym] && (o.opt ? optionQuote(o.sym, o.opt, qt) : quote(o.sym, qt)), add = (id, text, mustTick) => out.push({id, text, mustTick});
 if (!E) return out;
@@ -1126,7 +1214,7 @@ if (E.id === 'MOC') add('W2', 'Market on Close: it fills at the closing price, w
 if (E.id === 'MTL') add('W3', 'Market to limit: the part that does not fill at once waits as a limit at its first price.', false);
 if (q && /^(MIT|LIT)$/.test(E.id) && o.stop > 0 && (buy ? o.stop >= q.last : o.stop <= q.last)) add('W4', `The trigger ${fx(o.stop)} is already reached (last ${fx(q.last)}): this becomes a ${E.id === 'MIT' ? 'market' : 'limit'} order at once.`, E.id === 'MIT');
 if (/^(STP LMT|LIT)$/.test(E.id) && o.px > 0 && o.stop > 0 && (buy ? o.px < o.stop : o.px > o.stop)) add('W5', `The limit ${fx(o.px)} is ${buy ? 'under' : 'above'} the ${E.id === 'LIT' ? 'trigger' : 'stop'} ${fx(o.stop)}: after the trigger it fills only if the price comes back to ${fx(o.px)}.`, false);
-if (/^(MOC|LOC)$/.test(E.id)) add('W6', T_CUT, false);
+if (/^(MOC|LOC)$/.test(E.id)) add('W6', tCut(), false);
 if (q && /^(MIDPRICE|REL)$/.test(E.id) && o.cap > 0) {const b = E.id === 'REL' ? (buy ? q.bid : q.ask) : rd((q.bid + q.ask) / 2, 3), w = E.id === 'REL' ? (buy ? 'the bid' : 'the ask') : 'the midpoint';
 if (buy ? o.cap < b : o.cap > b) add('W8', `The price cap ${fx(o.cap)} is ${buy ? 'under' : 'above'} ${w} (${fx(b, E.id === 'MIDPRICE' ? 3 : 2)}): it waits until ${w} ${buy ? 'falls' : 'rises'} to it.`, false);}
 if ((o.kind === 'opt' || o.kind === 'OPT') && OM_TRIG.includes(E.id)) add('W9', 'Option stops trigger on the bid and ask (double bid/ask), IBKR\'s default for options.', false);
@@ -1137,7 +1225,7 @@ return out;
 const isOpt = r => r.kind === 'OPT';
 // positionRows(tick): positions with live values and their working orders
 const ROWSM = memo(300);
-const positionRows = (tick = 0) => ROWSM(tk(tick), () => {
+const positionRows = (tick = 0) => ROWSM(tk(tick) + '|' + timeKey(), () => {
 const k = tk(tick), spy = lastAt(INST.SPY, k), rows = POSITIONS.map(p => {
 const I = INST[p.sym], S = SY[p.sym], u = lastAt(I, k), opt = isOpt(p), last = opt ? optMarkLive(p, u) : u, un = (last - p.avg) * p.qty * p.mult, day = p.dayPnl + p.qty * p.mult * (last - (opt ? p.mark : I.last));
 return {...p, name: opt ? p.longLabel : S.name, label: opt ? p.label : p.sym, last, underlyingLast: u, chgPct: opt ? rd((day / (p.qty * p.mult * last - day)) * 100, 2) : quote(p.sym, k).chgPct, marketValue: r2(p.qty * last * p.mult), dayPnl: r2(day), unrealized: r2(un),
@@ -1164,7 +1252,7 @@ excessLiquidityAfter: r2(A.excessLiquidity + total - 0.2 * dStk), buyingPowerAft
 
 return fz({
 VERSION: 1.1, optionHours, optionStatus, NOW, ACCOUNT, ACCOUNT_HELP, SY, UNIVERSE, STRIP, LISTS, POSITIONS, ORDERS, ORDER_STATES, FILLS, CANCELLED, SOURCES, ALERTS, ALERT_NOTE, NOTIFS, NOTIF_KINDS, NEWS, BULLETINS, get SCANNERS() {return scanners();}, SCANNER_NAMES, BUDGET,
-HOURS, TRADING_HOURS, ORDER_TYPES, ORDER_GROUPS, ORDER_MENU, ORDER_FIELDS, TIFS, ALGOS, CONDITIONS, EXPIRIES: EXPS, fmt, entryOf, orderCheck, orderLevels, auctionAt, optionQuote,
+HOURS, TRADING_HOURS, ORDER_TYPES, ORDER_GROUPS, ORDER_MENU, ORDER_FIELDS, TIFS, ALGOS, CONDITIONS, EXPIRIES: EXPS, fmt, setTime, getTime, timeZones, parseTimeInput, chartTime, entryOf, orderCheck, orderLevels, auctionAt, optionQuote,
 px, quote, bars, ma, hiLo, spark, dayStats, volumeProfile, volHistory, depth, prints, strip, sessionAt, sessionInfo, tradeDate, hoursCheck, hoursStatus, coverage, dayInfo, calendar, events, accountAt, positionsAt, search, news, article,
 expiries, chain, payoff, strategyStats, templates, parseOrder, ticket, whatIf, reviewWarnings, describeOrder, positionRows, totals, account, stress
 });})();

@@ -7,11 +7,11 @@ const KW = {fill: 'Fills', order: 'Orders', reject: 'Rejected', price: 'Price Al
 const KW1 = {fill: 'Fill', order: 'Order', reject: 'Rejected', price: 'Price alert', opt: 'Option risk', conn: 'Connection', sys: 'Keel'};
 const CATS = [['action', 'Needs Action'], ['all', 'All'], ['unread', 'Unread']].concat(KINDS.map(k => [k, KW[k]]));
 const FILTERS = [['all', 'All'], ['unread', 'Unread'], ['trading', 'Trading'], ['connection', 'Connection']];
-const GO = {ticketStop: 'Fix and Send Again…', chain: 'Open the Option Chain', filled: 'Show in Filled', orders: 'Show in Orders', chart: 'Show Chart'};
+const GO = {ticketStop: 'Fix and Send Again…', chain: 'Open the Option Chain', filled: 'Show in Filled', orders: 'Show in Orders', chart: 'Show Chart', about: 'Show in Settings'};
 const IBK = {fill: 1, order: 1, reject: 1, conn: 1, sys: 1};
 const MIN = '−';
 const dayGroup = d => (d === 0 ? 'Today' : d === -1 ? 'Yesterday' : d >= -4 ? 'This Week' : 'Earlier');
-const when = n => (n.day === 0 ? '' : n.day === -1 ? 'Yesterday ' : F.dayShort(n.day) + ' ') + F.hm(n.minute);
+const when = n => {const z = F.toZone(n.day, n.minute), t = F.hmIn(n.day, n.minute); return n.day === 0 ? F.hmIn(0, n.minute, {refDay: 0}) : (n.day === -1 ? (z.day === -1 ? 'Yesterday ' : F.wd(z.day) + ' ') : F.dayShort(z.day) + ' ') + t;};
 const isSel = (st, kind, id) => !!st.sel && st.sel.kind === kind && st.sel.id === id;
 const act = n => !!n.needsAction && !n.handled;
 const inCat = (n, c) => (c === 'action' ? act(n) : c === 'all' ? true : c === 'unread' ? !!n.unread : n.kind === c);
@@ -45,10 +45,10 @@ const menu = (A, n) => e => {
 };
 // one row's words and handlers; pop = the popover's row (a click follows the link) or the page's (a click reads it)
 const row = (A, n, pop) => {
-  const st = A.st, sel = isSel(st, 'notif', n.id), a = act(n);
+  const st = A.st, sel = isSel(st, 'notif', n.id), a = act(n), z = F.toZone(n.day, n.minute);
   return {id: n.id, k: (pop ? 'ntp-' : 'nt-') + n.id, title: n.title, time: when(n), kind: KW1[n.kind], unread: !!n.unread, act: a,
     cls: 'nt-row' + (n.unread ? ' unread' : '') + (a ? ' act' : '') + (sel ? ' cur' : '') + (st.ui.ctx && st.ui.ctx.src === n.id ? ' ctx' : ''), glCls: 'nt-gl k-' + n.kind,
-    tip: 'Replay ' + (n.day === 0 ? 'today at ' : F.dayLabel(n.day) + ' at ') + F.hm(n.minute) + ' ET',
+    tip: 'Replay ' + (F.isNY() && n.day === 0 ? 'today at ' : F.dayLabel(z.day) + ' at ') + F.hmIn(n.day, n.minute, {tz: true}),
     pick: pop ? () => {A.do.select('notif', n.id); A.do.openNotif(n.id); A.do.close('pop');} : () => {A.do.select('notif', n.id); A.do.markRead(n.id);},
     open: () => {const p = primary(A, n); if (p && !p.why) p.run();},
     replay: e => {stop(e); A.do.replay(n.day, n.minute);},
@@ -74,10 +74,10 @@ const risks = A => A.memo('nt.risks', [KA.positions(A), KA.account(A), A.st.sel]
     pick: () => A.do.select('risk', r.id),
     open: () => A.do.symbol(r.sym, {page: 'trade', view: r.chain ? 'options' : 'chart'}),
     menu: e => A.do.ctx(e, [{label: r.chain ? 'Open the Option Chain' : 'Show ' + r.sym + ' Chart', run: () => A.do.symbol(r.sym, {page: 'trade', view: r.chain ? 'options' : 'chart'})},
-      {label: 'Show in Portfolio', run: () => {A.do.select('position', r.pos); A.do.go('portfolio');}}])}));
+      {label: 'Show in Portfolio', run: () => {A.do.go('portfolio'); A.do.select('position', r.pos);}}])}));
 });
 // a row: the sentence, its note, its state and Repeat (r13/ALERTS2.md); st.notifications.alSym shows one symbol's alerts (the chart head's count opens it so)
-const alertRows = A => A.memo('nt.alerts', [KA.alerts(A), A.st.sel, A.st.conn.up, A.st.ui.ctx, A.st.notifications.alSym], () => KA.alerts(A).filter(a => !A.st.notifications.alSym || a.sym === A.st.notifications.alSym).map(a => {
+const alertRows = A => A.memo('nt.alerts', [KA.alerts(A), A.st.sel, A.st.conn.up, A.st.ui.ctx, A.st.notifications.alSym, F.timeKey()], () => KA.alerts(A).filter(a => !A.st.notifications.alSym || a.sym === A.st.notifications.alSym).map(a => {
   const sel = isSel(A.st, 'alert', a.id);
   const q = A.q(a.sym);
   return {id: a.id, k: 'nt-al-' + a.id, sym: a.sym, delayed: !!q && q.dataType === 'delayed', what: a.text, note: a.note, hasNote: !!a.note,
@@ -92,20 +92,21 @@ const alertRows = A => A.memo('nt.alerts', [KA.alerts(A), A.st.sel, A.st.conn.up
 const alertsVals = A => {
   const al = alertRows(A), rk = risks(A), c = conn(A);
   return {rows: al, has: al.length > 0, none: !al.length, risks: rk, hasRisks: rk.length > 0, noRisks: !rk.length, note: KA.note(A, 'alerts'), foot: KD.ALERT_NOTE,
-    frozen: !c.up, frozenText: !c.up ? 'Frozen since ' + c.lostAt + ': distances wait for IB Gateway.' : '',
+    frozen: !c.up, frozenText: !c.up ? 'Frozen since ' + c.lostAt + ': distances wait for the connection.' : '',
     countA: String(al.length), countR: String(rk.length), add: () => {const sy = A.st.notifications.alSym; A.do.close('pop'); A.cmd('alert', sy ? {sym: sy} : undefined);},
     symOn: !!A.st.notifications.alSym, symChip: (A.st.notifications.alSym || '') + ' only', allSyms: () => A.put('notifications', {alSym: null}),
     emptyText: A.st.notifications.alSym ? 'No alerts on ' + A.st.notifications.alSym + '.' : 'No alerts. Add one from a chart or with Add Alert.'};
 };
 // the reader of one notification
 const timeline = (A, n) => {
-  const c = conn(A), fx = (n.facts || []).reduce((o, f) => {o[f[0]] = f[1]; return o;}, {}), t = F.hm(n.minute);
-  if (n.kind === 'conn' && n.id === c.nid) return [{t: c.lostAt, text: 'IBKR link lost (1100): orders held until IB Gateway reconnects'}, {t: '', text: c.tries || c.up ? 'Keel tried to reconnect ' + c.tries + (c.tries === 1 ? ' time' : ' times') : 'Keel did not try: Reconnect automatically is off'}]
-    .concat(c.up ? [{t: c.restoredAt, text: 'Connection restored (1102); data kept'}, {t: '', text: 'Caught up ' + (c.back ? c.back.bars + ' bars · ' + c.back.fills + ' fills arrived meanwhile' : 'nothing')}] : [{t: '', text: 'Still waiting for IB Gateway'}]);
-  if (n.kind === 'conn') return [{t: (fx.Lost || t).split(' · ')[0], text: 'IBKR link lost (1100): orders held until IB Gateway reconnects'}, {t: '', text: 'Keel tried again ' + (fx.Retries || 'several') + ' times'},
+  const c = conn(A), fx = (n.facts || []).reduce((o, f) => {o[f[0]] = f[1]; return o;}, {}), t = F.hmIn(n.day, n.minute, {refDay: n.day});
+  if (n.kind === 'conn' && n.id === c.nid) return [{t: c.lostAt, text: 'IBKR link lost (1100): orders cannot be sent until it is back'}, {t: '', text: c.tries || c.up ? 'Keel tried to reconnect ' + c.tries + (c.tries === 1 ? ' time' : ' times') : 'Keel did not try: Reconnect automatically is off'}]
+    .concat(c.up ? [{t: c.restoredAt, text: 'Connection restored (1102); data kept'}, {t: '', text: 'Caught up ' + (c.back ? c.back.bars + ' bars · ' + c.back.fills + ' fills arrived meanwhile' : 'nothing')}] : [{t: '', text: 'Still waiting for the connection'}]);
+  if (n.kind === 'conn') return [{t: (fx.Lost || t).split(' · ')[0], text: 'IBKR link lost (1100): orders cannot be sent until it is back'}, {t: '', text: 'Keel tried again ' + (fx.Retries || 'several') + ' times'},
     {t: (fx.Restored || '').split(' · ')[0], text: 'Connection restored (1102); data kept'}, {t: '', text: 'Caught up ' + (fx.Backfilled || 'nothing') + ' arrived meanwhile'}];
-  if (n.kind === 'sys') return [{t: fx.Restart || t, text: 'IB Gateway made its daily restart'}, {t: fx.Reconnected || '', text: 'Keel reconnected by itself'}];
-  if (n.kind === 'reject') return [{t, text: 'Sent to IB Gateway'}, {t, text: n.body}].concat(act(n) ? [{t: 'Now', text: 'Not sent again yet'}] : n.handled ? [{t: '', text: 'Marked as handled'}] : []);
+  if (n.go === 'about') return [{t, text: n.title}];
+  if (n.kind === 'sys') return [{t: fx.Restart || t, text: 'Daily restart'}, {t: fx.Reconnected || '', text: 'Keel reconnected by itself'}];
+  if (n.kind === 'reject') return [{t, text: 'Sent to IBKR'}, {t, text: n.body}].concat(act(n) ? [{t: 'Now', text: 'Not sent again yet'}] : n.handled ? [{t: '', text: 'Marked as handled'}] : []);
   if (n.kind === 'fill') return [{t: '', text: 'Order working at IBKR'}, {t, text: n.title}];
   if (n.kind === 'price') return [{t: '', text: 'Alert set; Keel watches it while it is open'}, {t: (fx.Triggered || t).split(' at ')[0], text: n.title}];
   if (n.kind === 'opt') return [{t, text: 'Keel checked the position against TSLA ' + (fx.Underlying || '').replace('TSLA ', '')}];
@@ -113,15 +114,16 @@ const timeline = (A, n) => {
 };
 const reader = (A, n, w) => {
   if (!n) return {on: false, off: true};
-  const p = primary(A, n), a = act(n), facts = (n.facts || []).map((f, i) => ({k: 'nt-f' + i, label: f[0], value: f[1]}));
-  if (IBK[n.kind]) facts.push({k: 'nt-fib', label: 'Time reported by IB Gateway', value: F.hm(n.minute) + ' ET · ' + (n.day === 0 ? 'today' : F.dayLabel(n.day))});
+  const fCls = v => 'nt-fv' + (/^[+\-\u2212$€¥£]?\d[\d,.\s%×–\-]*$/.test(String(v || '').trim()) ? ' num' : '');
+  const p = primary(A, n), a = act(n), facts = (n.facts || []).map((f, i) => ({k: 'nt-f' + i, label: f[0], value: f[1], cls: fCls(f[1])})), z = F.toZone(n.day, n.minute);
+  if (IBK[n.kind] && n.go !== 'about') facts.push({k: 'nt-fib', label: 'Time reported by IBKR', value: F.hmIn(n.day, n.minute, {tz: true}) + ' · ' + (F.isNY() && n.day === 0 ? 'today' : F.dayLabel(z.day)), cls: 'nt-fv'});
   let chart = null;
   if (n.kind === 'price' && n.sym) {
     const m = /(\d+\.\d\d)/.exec(n.title), px = m ? +m[1] : null, cw = Math.max(200, Math.round(w)), sp = px && KC.spark(KD.spark(n.sym, 60, n.day), cw, 96, {base: px, pad: 6});
     if (sp) chart = {w: cw, view: '0 0 ' + cw + ' 96', line: sp.line, alert: 'M0 ' + sp.baseY + 'H' + cw, label: n.sym + ' that day · alert at ' + F.n(px, 2), ly: String(Math.max(12, sp.baseY - 4)), dot: sp};
   }
   return {on: true, id: n.id, title: n.title, what: n.lead || n.body, todo: n.todo, hasTodo: !!n.todo, kind: KW1[n.kind], glCls: 'nt-gl k-' + n.kind, act: a,
-    when: (n.day === 0 ? 'Today, ' : F.dayLabel(n.day) + ', ') + F.hm(n.minute) + ' ET', quote: n.body, hasQuote: !!n.body && n.body !== (n.lead || n.body),
+    when: F.isNY() && n.day === 0 ? 'Today, ' + F.hmIn(n.day, n.minute, {tz: true}) : F.dateTime(n.day, n.minute, {tz: true}), quote: n.body, hasQuote: !!n.body && n.body !== (n.lead || n.body),
     hasPrimary: !!p, primary: p ? p.label : '', run: p ? p.run : null, why: p ? p.why : '', primaryCls: 'btn pri' + (p && p.why ? ' off' : ''), hasSecond: !!(p && p.second), second: p && p.second, go: p && p.go,
     handled: () => A.do.handled(n.id, true), wasHandled: !!n.handled, unhandle: () => A.do.handled(n.id, false),
     readLabel: n.unread ? 'Mark as Read' : 'Mark as Unread', read: () => A.do.markRead(n.id, !!n.unread),
@@ -131,7 +133,7 @@ const reader = (A, n, w) => {
 };
 const pageVals = (A, o) => {
   const st = A.st, me = st.notifications, items = KA.notifs(A).items, box = o.box || {w: 900, h: 796}, narrow = box.w < 900, cat = me.cat;
-  const v = A.memo('nt.page', [items, cat, st.sel, st.ui.ctx, conn(A), narrow], () => {
+  const v = A.memo('nt.page', [items, cat, st.sel, st.ui.ctx, conn(A), narrow, F.timeKey()], () => {
     const list = items.filter(n => inCat(n, cat)).slice().sort((a, b) => b.day - a.day || b.minute - a.minute);
     const cats = CATS.map(([id, label]) => {const c = items.filter(n => inCat(n, id)).length; return {id, label, k: 'nt-cat-' + id, count: c ? String(c) : '', cls: 'nt-cat' + (id === cat ? ' cur' : '') + (id === 'action' && c ? ' act' : ''), pick: () => A.put('notifications', {cat: id})};});
     const sel = st.sel && st.sel.kind === 'notif' ? list.find(n => n.id === st.sel.id) : null, cur = sel || list[0] || null;
@@ -143,27 +145,28 @@ const pageVals = (A, o) => {
       catMenu: e => A.do.ctx(e, cats.map(c => ({label: c.label + (c.count ? ' (' + c.count + ')' : ''), chk: c.id === cat, run: c.pick})))};
   });
   const rw = narrow ? box.w - 300 : box.w - 540, rp = st.replay;
-  return {...v, narrow, wide: !narrow, cls: 'nt-page' + (narrow ? ' narrow' : ''), rd: A.memo('nt.rd', [v.cur, conn(A), rw], () => reader(A, v.cur, rw - 34)), note: KA.note(A, 'notifs'),
-    unread: KA.notifs(A).unread > 0, markAll: () => A.do.markRead('all'), markWhy: KA.notifs(A).unread ? '' : 'Everything is read.', markCls: 'btn sm' + (KA.notifs(A).unread ? '' : ' off'),
-    showAll: () => A.put('notifications', {cat: 'all'}), replaying: !!rp.on, replayText: rp.on ? 'Replaying ' + F.dayLabel(rp.day) + ', ' + F.hm(rp.minute) + ' ET: notifications up to that moment.' : ''};
+  return {...v, narrow, wide: !narrow, cls: 'nt-page' + (narrow ? ' narrow' : ''), rd: A.memo('nt.rd', [v.cur, conn(A), rw, F.timeKey()], () => reader(A, v.cur, rw - 34)), note: KA.note(A, 'notifs'),
+    unread: KA.notifs(A).unread > 0, markAll: () => A.do.markRead('all'), markWhy: KA.notifs(A).unread ? (narrow ? 'Mark All Read' : '') : 'Everything is read.', markCls: 'btn sm' + (narrow ? ' icon' : '') + (KA.notifs(A).unread ? '' : ' off'),
+    showAll: () => A.put('notifications', {cat: 'all'}), replaying: !!rp.on, replayText: rp.on ? 'Replaying ' + F.dateTime(rp.minute < 0 ? rp.day - 1 : rp.day, rp.minute < 0 ? rp.minute + 1440 : rp.minute, {tz: true}) + ': notifications up to that moment.' : ''};
 };
+const popNotifs = (A, f) => KA.notifs(A).items.filter(n => inFilter(n, f)).slice().sort((a, b) => b.day - a.day || b.minute - a.minute);
 const popVals = A => {
   const st = A.st, me = st.notifications, items = KA.notifs(A).items, f = st.notifs.filter || 'all', isN = me.tab !== 'alerts';
-  const v = A.memo('nt.pop', [items, f, st.sel, st.ui.ctx], () => {
-    const list = items.filter(n => inFilter(n, f)).slice().sort((a, b) => b.day - a.day || b.minute - a.minute);
+  const v = A.memo('nt.pop', [items, f, st.sel, st.ui.ctx, F.timeKey()], () => {
+    const list = popNotifs(A, f);
     return {groups: groups(list.map(n => ({day: n.day, vm: row(A, n, true)}))), has: list.length > 0, none: !list.length,
       emptyText: f === 'unread' ? 'Everything is read.' : 'Nothing here yet. Fills, rejected orders, price alerts and connection changes appear here.',
-      chips: FILTERS.map(([id, label]) => ({label, k: 'nt-f-' + id, cls: 'chip' + (id === f ? ' on' : ''), pick: () => A.put('notifs', {filter: id})}))};
+      chips: FILTERS.map(([id, label]) => ({label, k: 'nt-f-' + id, cls: 'seg-i' + (id === f ? ' on' : ''), pick: () => A.put('notifs', {filter: id})}))};
   });
   const n = KA.notifs(A);
-  return {on: true, ...KA.place(A, {w: 380, h: 520}, {side: 'bottom', align: 'end', gap: 8}), ...v, isN, isA: !isN,
+  return {on: true, ...KA.place(A, {w: 441, h: 520}, {side: 'bottom', align: 'end', gap: 8}), ...v, isN, isA: !isN,
     tabN: 'tab' + (isN ? ' on' : ''), tabA: 'tab' + (isN ? '' : ' on'), toN: () => A.put('notifications', {tab: 'notifs'}), toA: () => A.put('notifications', {tab: 'alerts'}),
     markAll: () => A.do.markRead('all'), markCls: 'btn plain mini' + (n.unread ? '' : ' off'), markWhy: n.unread ? '' : 'Everything is read.',
     gear: () => A.do.settings('notifications'), all: () => {A.do.close('pop'); A.do.go('notifications');}, note: KA.note(A, 'notifs'), alerts: alertsVals(A)};
 };
 const bellVals = A => {
   const n = KA.notifs(A), urg = n.urgent || n.items.some(x => act(x) && x.unread);
-  return {count: n.unread ? String(n.unread) : '', has: n.unread > 0 || urg, urgent: urg, badgeCls: 'tb-badge nt-bd' + (urg ? ' urg' : ''),
+  return {icon: A.st.notifications.quiet ? 'k-bell-slash' : 'k-bell', count: n.unread ? String(n.unread) : '', has: n.unread > 0 || urg, urgent: urg, badgeCls: 'tb-badge nt-bd' + (urg ? ' urg' : ''),
     cls: 'tb-btn' + (st0(A) ? ' on' : ''), tip: 'Show notifications' + (n.unread ? ' (' + n.unread + ' unread' + (urg ? ', one needs action' : '') + ')' : ''),
     label: 'Notifications' + (n.unread ? ', ' + n.unread + ' unread' : ''), open: e => {A.put('notifications', {alSym: null}); A.do.pop('notifications.pop', e);}};
 };
@@ -177,8 +180,19 @@ const walk = (A, d) => {
   A.do.select('notif', list[Math.min(k, list.length - 1)].id);
   return true;
 };
+// rows shown in the bell for {tab, filter, alSym} (defaults to current bell state)
+const bellRows = (A, o) => {
+  const st = A.st, me = st.notifications, tab = (o && o.tab) || me.tab, f = (o && o.filter) || st.notifs.filter || 'all';
+  if (tab === 'alerts') {
+    const sym = o && 'alSym' in o ? o.alSym : me.alSym;
+    return KA.alerts(A).filter(a => !sym || a.sym === sym).map(a => ({kind: 'alert', id: a.id, k: 'nt-al-' + a.id}))
+      .concat(risks(A).map(r => ({kind: 'risk', id: r.id, pos: r.pos, k: r.k})));
+  }
+  return popNotifs(A, f).map(n => ({kind: 'notif', id: n.id, k: 'ntp-' + n.id}));
+};
 KA.part('notifications', {
-  init: () => ({tab: 'notifs', cat: 'action', alSym: null}),
+  init: () => ({tab: 'notifs', cat: 'action', alSym: null, quiet: false}), // quiet: Do Not Disturb, here only Simulate turns it on
+  cmd: (A, id) => id === 'quiet' && (A.put('notifications', {quiet: !A.st.notifications.quiet}), true),
   vals: (A, opts) => {
     const o = opts && typeof opts === 'object' ? opts : {};
     return {bell: bellVals(A), pop: st0(A) ? popVals(A) : {on: false}, page: o.page === false ? {} : pageVals(A, o.page && typeof o.page === 'object' ? o.page : {}), alerts: alertsVals(A)};
@@ -197,4 +211,6 @@ KA.part('notifications', {
     return false;
   },
 });
+KA.parts.notifications.bellRows = bellRows;
+KA.parts.notifications.risks = risks;
 })();

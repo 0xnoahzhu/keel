@@ -8,7 +8,8 @@ const PARTS = KA.parts, ORDER = KA.order, N = KD.NOW, OFF = {on: false, sub: {on
 // -- routing
 // KA.menuState(A): the flags KG.menus reads
 const menuState = A => {const st = A.st, p = st.prefs, n = st.nav, x = st.ui.aux; return {...p, page: n.page, sym: n.sym, replay: st.replay.on, connected: st.conn.up, strip: p.stripShow, light: light(A._r), undoLabel: (st.undo.last || {}).label || '', redoLabel: (st.undo.redo || {}).label || '', hasPosition: !!menuPos(A), hasOrders: st.book.orders.some(o => LIVE[o.status] && !o.cancelling), locked: st.lock.on, fullScreen: false, popout: !!x && /popout/.test(x.id)};};
-const FREE = /^(lock|about|keelWin|appearance|themeAuto|themeLight|themeDark|switchTheme|cut|copy|paste|selectAll|login(\..+)?)$/, GATED = /^(buy|sell|stopTarget|closePos|cancelAll)$/, NATIVE = /^(undo|redo|cut|copy|paste|selectAll)$/;
+const FREE = /^(lock|about|keelWin|appearance|themeAuto|themeLight|themeDark|switchTheme|cut|copy|paste|selectAll|login(\..+)?|cards(\..+)?|twPrice(\..+)?|connection)$/, GATED = /^(buy|sell|stopTarget|closePos|cancelAll)$/, NATIVE = /^(undo|redo|cut|copy|paste|selectAll)$/;
+const TW_PRICES = [['live', 'Live'], ['none', 'None'], ['olderTime', 'Older, with Its Time'], ['olderNoTime', 'Older, Time Not Known'], ['delayed', 'Delayed'], ['flap', 'Comes and Goes']];
 // Buy and Sell act on the selection's symbol (a symbol, a tile, a position, order or fill row), else on the page's; the menu names it
 const tradeSym = A => {const st = A.st, s = st.sel, x = s && (/symbol|tile/.test(s.kind) ? {sym: s.id} : KA.positions(A).concat(st.book.orders, st.book.fills).find(z => z.id === s.id)), y = x && KD.SY[x.sym]; return y && y.tradable ? x.sym : st.nav.sym;};
 // The position that the stop and Close Position… of the menu Trade act on: the one whose row is selected, else the shares held of the symbol that Buy and Sell name; null: both are dimmed
@@ -22,7 +23,7 @@ const build = () => {
 const ts = tradeSym(A), nm = st.nav.sym, lab = i => (ts !== nm && /^(buy|sell)$/.test(i.id) ? {...i, label: i.label.replace(nm, ts)} : i);
 const g = gate(st), u = st.ui, busy = !!(u.sheet || u.alert), h = R.hooks.menus, ex = (h && h(A)) || {}, lk = st.lock.on;
 const dim = i => (!i.id ? i : {...i, off: !!(i.off || (busy && !FREE.test(i.id)) || (!g.ok && GATED.test(i.id))), why: !g.ok && GATED.test(i.id) ? g.why : '', ...(i.sub ? {sub: i.sub.map(dim)} : null)});
-return KG.menus(menuState(A), {...ex, Simulate: [{id: 'viewOnly', label: 'Read-Only API (View Only)', chk: st.conn.viewOnly, after: 'connection'}, {id: 'hold', label: 'Hold Prices', chk: st.prefs.hold, after: 'viewOnly'}, {id: 'halfDay', label: 'Day That Closes Early', chk: !!(st.ticket && st.ticket.half), after: 'hold'}, {id: 'tick', label: 'Next Price Tick', after: 'halfDay'}, {id: 'noHistory', label: 'No Imported Trades', chk: !!PARTS.portfolio && !PARTS.portfolio.allTrades(A), after: 'tick'}, ...(PARTS.login ? [{id: 'login', label: 'IB Gateway Is Signed In To', sub: PARTS.login.menu(A), after: 'connection'}] : []), {id: 'udSwap', label: 'Red Up, Green Down', chk: st.prefs.udSwap, after: 'inactive'}].concat(ex.Simulate || [])})
+return KG.menus(menuState(A), {...ex, Keel: [{id: 'checkUpdate', label: 'Check for Updates…', after: 'about'}].concat(ex.Keel || []), Simulate: [...(PARTS.about ? [{id: 'aboutNew', label: 'A Check for Updates Finds', sub: PARTS.about.menu(A), after: 'connection'}] : []), {id: 'quiet', label: 'Do Not Disturb', chk: A.st.notifications && A.st.notifications.quiet, after: 'connection'}, {id: 'viewOnly', label: 'Read-Only API (View Only)', chk: st.conn.viewOnly, after: 'connection'}, {id: 'hold', label: 'Hold Prices', chk: st.prefs.hold, after: 'viewOnly'}, {id: 'halfDay', label: 'Day That Closes Early', chk: !!(st.ticket && st.ticket.half), after: 'hold'}, {id: 'tick', label: 'Next Price Tick', after: 'halfDay'}, {id: 'noHistory', label: 'No Imported Trades', chk: !!PARTS.portfolio && !PARTS.portfolio.allTrades(A), after: 'tick'}, {id: 'twPrice', label: 'Price in the Order Window', sub: TW_PRICES.map(([k, label]) => ({id: 'twPrice.' + k, label, chk: (st.prefs.twPrice || 'live') === k})), after: 'noHistory'}, {id: 'holdOpt', label: 'Hold an Option to Exercise', chk: !!st.prefs.holdOpt, after: 'twPrice'}, ...(PARTS.login ? [{id: 'login', label: 'Signed In To', sub: PARTS.login.menu(A), after: 'connection'}] : []), ...(PARTS.cards ? [{id: 'cards', label: 'Card of Today', sub: PARTS.cards.menu(A), after: PARTS.login ? 'login' : 'connection'}] : []), {id: 'udSwap', label: 'Red Up, Green Down', chk: st.prefs.udSwap, after: 'inactive'}].concat(ex.Simulate || [])})
 .map(m => (m.id === 'trade' ? {...m, items: m.items.map(i => (i.id === 'alert' ? {...i, label: 'Add Alert…', key: '⌥⌘A'} : i))} : m)) // the New Alert window (part alertwin) for any kind of alert, not only a price
 .map(m => (m.id === 'file' ? {...m, items: m.items.flatMap(i => (i.id === 'export' ? [{...i, label: 'Export for Another Mac…', off: false}, {id: 'move.import', label: 'Import from Another Mac…'}] : [i]))} : m))
 .map(m => (m.id === 'help' && KA.parts.problem ? {...m, items: m.items.concat([{id: 'noteProblem', label: 'Note a Problem…'}])} : m)) // one sentence into the log, with the last minutes complete
@@ -42,9 +43,9 @@ buy: A => A.do.ticket({side: 'BUY', sym: tradeSym(A)}), sell: A => A.do.ticket({
 stopTarget: A => addStop(A, menuPos(A)), closePos: A => {const p = menuPos(A); return !!p && A.do.review({kind: 'close', positionId: p.id});}, cancelAll: A => A.do.askCancelAll(),
 chain: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'options'}), book: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'chart'}),
 whatIf: A => A.do.whatIf(), prevDay: A => A.do.stepDay(-1), nextDay: A => A.do.stepDay(1), today: A => A.do.live(),
-reconnect: A => A.do.reconnect(), connection: A => (A.st.conn.up ? A.do.lose() : A.do.reconnect()), viewOnly: A => A.do.viewOnly(), reset: A => A.do.reset(), hold: tg('hold'), halfDay: A => A.put('ticket', {half: !(A.st.ticket && A.st.ticket.half)}), tick: A => KA.step(A, 1), noHistory: A => A.cmd('portfolio.noHistory'),
+reconnect: A => A.do.reconnect(), connection: A => (A.st.conn.up ? A.do.lose() : A.do.reconnect()), viewOnly: A => A.do.viewOnly(), reset: A => A.do.reset(), hold: tg('hold'), halfDay: A => A.put('ticket', {half: !(A.st.ticket && A.st.ticket.half)}), tick: A => KA.step(A, 1), noHistory: A => A.cmd('portfolio.noHistory'), holdOpt: A => A.do.holdOpt(), ...Object.fromEntries(TW_PRICES.map(([k]) => ['twPrice.' + k, A => A.do.twPrice(k)])),
 undo: A => A.do.undo(), redo: A => A.do.redo(), lock: A => A.do.lock(), settings: (A, arg) => A.do.settings(arg), mainWin: A => A.do.close('aux'), keelWin: () => true,
-about: ov('aux', 'settings.about'),
+about: A => PARTS.about.open(A),
 search: ov('pop', 'palette'), find: ov('pop', 'palette', 'find'), addSymbol: ov('pop', 'watchlist.add'), alert: (A, arg) => (KA.parts.alertwin ? KA.parts.alertwin.open(A, arg) : A.do.pop('watchlist.alert', null, arg)), replayDay: ov('pop', 'timeline.calendar'),
 newList: ov('sheet', 'watchlist.lists', 'new'), manageLists: ov('sheet', 'watchlist.lists'),  popOut: ov('aux', 'grid.popout'), shortcuts: ov('aux', 'settings.shortcuts'),
 };
@@ -83,7 +84,7 @@ if (id === 'lock') return use(command(A, id));
 if (u.menu || u.ctx) return use(k === 'Escape' ? esc(A) : menuKey(A, e)), true;
 if (al) {const i = al.buttons.findIndex(b => b.role === 'default'); return use(k === 'Escape' ? esc(A) : k === 'Enter' || k === ' ' ? (i >= 0 && k === 'Enter' && A.do.answer(i), true) : false);}
 if (st.lock.on) return !!(PARTS.lock && PARTS.lock.key) && PARTS.lock.key(A, e) === true;
-if (id) return typing && NATIVE.test(id) ? false : use(command(A, id) || true);
+if (id && !(u.pop && u.pop.id === 'palette' && !e.metaKey && !e.ctrlKey)) return typing && NATIVE.test(id) ? false : use(command(A, id) || true);
 if (k === 'Escape') return use(esc(A, typing && t));
 if (st.review && k === 'Enter') return A.do.confirm(), use(true);
 if (u.sheet) {const p = PARTS[String(u.sheet.id).split('.')[0]], f = (p && p.key) || R.hooks.key; return !!f && use(f(A, e) === true);}
@@ -93,8 +94,9 @@ return false;
 };
 // KA.place(A, size, opts): where a popover of {w, h} goes (KU.place) + style, arrowCls, arrowStyle
 const place = (A, size, opts) => {
-const o = opts || {}, pop = A.st.ui.pop, a = o.anchor || (pop && pop.anchor) || {x: 720 - size.w / 2, y: 180, w: size.w, h: 0}, p = KU.place(a, size, o), v = p.side === 'top' || p.side === 'bottom';
-return {...p, style: 'left: ' + p.x + 'px; top: ' + p.y + 'px; width: ' + size.w + 'px; transform-origin: ' + p.origin, arrowCls: 'pop-arrow ' + {bottom: 'up', top: 'down', right: 'left', left: 'right'}[p.side], arrowStyle: (v ? 'left: ' : 'top: ') + (p.arrow - 11) + 'px'};
+const o = opts || {}, pop = A.st.ui.pop, rt = A._r && A._r.root, bw = (rt && rt.offsetWidth) || 1440, bh = (rt && rt.offsetHeight) || 900, a = o.anchor || (pop && pop.anchor) || {x: bw / 2 - size.w / 2, y: 180, w: size.w, h: 0}, p = KU.place(a, size, {tip: true, bounds: {x: 8, y: 8, w: bw - 16, h: bh - 16}, ...o}), v = p.side === 'top' || p.side === 'bottom';
+if (o.tip !== false) {const mid = v ? a.x + (a.w || 0) / 2 : a.y + (a.h || 0) / 2, d = mid - ((v ? p.x : p.y) + p.arrow); if (d && Math.abs(d) < 1) {const s = Math.sign(d); if (v) p.x += s; else p.y += s; p.arrow = Math.round((mid - (v ? p.x : p.y)) * 100) / 100;}}
+return {...p, style: 'left: ' + p.x + 'px; top: ' + p.y + 'px; width: ' + size.w + 'px; transform-origin: ' + p.origin, arrowCls: 'pop-arrow ' + {bottom: 'up', top: 'down', right: 'left', left: 'right'}[p.side], arrowStyle: (v ? 'left: ' + (p.arrow - 11) : 'top: ' + (p.arrow - 4.5)) + 'px'}; // the arrow is 22 x 9 and turns about its middle
 };
 // KA.note(A, where): the inline note of an area, for a part's values
 const note = (A, where) => {
@@ -128,7 +130,7 @@ Object.assign(KA, {menuState, menuPos, addStop, menus, command, key, esc, place,
 
 // -- the overlay actions
 const sameBox = (a, b) => a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
-const boxOf = (R, a) => {const t = a && (a.currentTarget || a); return t && t.getBoundingClientRect ? KU.box(t, rootOf(R), 1440) : isObj(a) && fin(a.x) != null && fin(a.y) != null ? {x: a.x, y: a.y, w: fin(a.w, 0), h: fin(a.h, 0)} : null;};
+const boxOf = (R, a) => {const t = a && (a.currentTarget || a), rt = rootOf(R); return t && t.getBoundingClientRect ? KU.box(t, rt, (rt && rt.offsetWidth) || 1440) : isObj(a) && fin(a.x) != null && fin(a.y) != null ? {x: a.x, y: a.y, w: fin(a.w, 0), h: fin(a.h, 0)} : null;};
 Object.assign(ACT, {
 pop: (R, w, id, anchor, arg) => {const p = w.ui.pop, a = boxOf(R, anchor), el = (anchor && (anchor.currentTarget || anchor)) || null; if (typeof id !== 'string' || (p && p.id === id && (sameBox(p.anchor, a) || (el && el === R.popEl)))) return !!p && (U(w, {pop: null}), true); if (w.lock.on) return false; R.popEl = el; U(w, {menu: null, ctx: null, tip: null, pop: {id, anchor: a, arg: sane(arg) ? arg : null}}); return true;},
 sheet: (R, w, id, arg) => {
@@ -150,7 +152,7 @@ return ['menu', 'ctx', 'pop', 'aux', 'tip'].includes(kind) && !!u[kind] && (U(w,
 menu: (R, w, id, x) => {if (typeof id !== 'string') return !!w.ui.menu && (U(w, {menu: null}), true); if (!menus(R.A).some(m => m.id === id)) return false; shut(w, {menu: {id, x: fin(x, 0), at: -1, sub: null, subAt: -1}}); return true;},
 ctx: (R, w, e, items, o) => {
 const clean = (a, top) => (Array.isArray(a) ? a : []).filter(isObj).map((i, n) => (i.sep ? {sep: true} : txt(i.head) ? {head: i.head} : {id: txt(i.id) || (top ? 'c' : 's') + n, label: txt(i.label), key: txt(i.key), chk: i.chk == null ? null : !!i.chk, off: !!i.off, why: txt(i.why), danger: !!i.danger, run: typeof i.run === 'function' ? i.run : null, inert: typeof i.inert === 'function' ? i.inert : null, sub: top && i.sub ? clean(i.sub) : null}));
-const its = clean(items, 1), root = e && e.clientX != null && rootOf(R, e), p = root ? KU.pt(e, root, 1440) : isObj(e) ? e : {}, ne = e && (e.nativeEvent || (e.timeStamp != null && e));
+const its = clean(items, 1), root = e && e.clientX != null && rootOf(R, e), p = root ? KU.pt(e, root, root.offsetWidth || 1440) : isObj(e) ? e : {}, ne = e && (e.nativeEvent || (e.timeStamp != null && e));
 if (e && e.preventDefault) e.preventDefault();
 if (w.lock.on || !its.some(i => i.label) || (ne && ne === R.ctxE)) return false; // one event, one menu: the innermost element's
 R.ctxE = ne || null;
@@ -213,7 +215,7 @@ const R = A._r, u = A.st.ui, kind = u.menu ? 'menu' : 'ctx', m = u[kind], k = e.
 const ok = i => !!i && !i.sep && !i.head && !dimmed(i);
 const go = d => {for (let n = 0, i = at < 0 && d < 0 ? 0 : at; n < its.length; n++) {i = (i + d + its.length) % its.length; if (ok(its[i])) return setM(A, kind, inSub ? {subAt: i, kb: true} : {at: i, sub: null, kb: true});}};
 const open = () => setM(A, kind, {sub: it.id, subAt: it.sub.findIndex(ok), kb: true});
-const hop = d => {const n = ms[(mi + d + ms.length) % ms.length], el = R.root && R.root.querySelector('[data-k="mb-' + n.id + '"]'); A.do.menu(n.id, el ? KU.box(el, R.root, 1440).x : m.x);};
+const hop = d => {const n = ms[(mi + d + ms.length) % ms.length], el = R.root && R.root.querySelector('[data-k="mb-' + n.id + '"]'); A.do.menu(n.id, el ? KU.box(el, R.root, R.root.offsetWidth || 1440).x : m.x);};
 if (k === 'ArrowDown' || k === 'ArrowUp') go(k === 'ArrowDown' ? 1 : -1);
 else if (k === 'Enter' || (k === ' ' && !(R.tsel && Date.now() - (R.tselAt || 0) <= 1000))) {if (ok(it)) it.sub ? open() : runItem(A, it);} // a space inside a typed search belongs to it
 else if (k === 'ArrowRight') {if (!inSub && ok(it) && it.sub) open(); else if (u.menu) hop(1);}
@@ -236,10 +238,10 @@ const c = A.st.conn, b = c.back, d = A.do, set = {label: 'Connection Settings…
 const mv = c.up && !b ? (PARTS.login && PARTS.login.banner(A)) || (PARTS.move && PARTS.move.banner(A)) : null;
 if (mv) return {on: true, state: 'move', back: true, cls: 'banner info', ...mv};
 const tries = A.st.prefs.autoReconnect !== false, own = !!A.st.prefs.viewOnly; // Settings › Connection
-return memo(A._r, 'banner', [c, tries, own], () => (c.refused ? {on: true, state: 'refused', lost: true, cls: 'banner warn', title: 'Not connected.', text: PARTS.login.ONLY_PAPER, sub: c.triedAt ? 'Tried again at ' + c.triedAt + '.' : '', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
-: !c.up ? {on: true, state: 'lost', lost: true, cls: 'banner warn', title: 'Not connected to IB Gateway since ' + c.lostAt + '.', text: 'Prices are frozen. Working orders stay live at IBKR.', sub: tries ? 'Trying to reconnect: attempt ' + c.tries + '.' : 'Reconnect automatically is off.', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
+return memo(A._r, 'banner', [c, tries, own, KD.fmt.timeKey()], () => (c.refused ? {on: true, state: 'refused', lost: true, cls: 'banner warn', title: 'Not connected.', text: PARTS.login.ONLY_PAPER, sub: c.triedAt ? 'Tried again at ' + c.triedAt + '.' : '', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
+: !c.up ? {on: true, state: 'lost', lost: true, cls: 'banner warn', title: 'Not connected since ' + c.lostAt + '.', text: 'Prices are frozen. Working orders stay live at IBKR.', sub: tries ? 'Trying to reconnect: attempt ' + c.tries + '.' : 'Reconnect automatically is off.', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
 : b ? {on: true, state: 'back', back: true, cls: 'banner info', title: 'Reconnected at ' + c.restoredAt + '.', text: 'The connection was down for ' + b.downFor + '. ' + (b.bars || b.fills ? 'Caught up: ' + b.bars + ' one-minute ' + (b.bars === 1 ? 'bar' : 'bars') + (b.fills ? ' and ' + b.fills + (b.fills === 1 ? ' fill.' : ' fills.') : ', no fills while away.') : 'Nothing was missed.'), sub: '', buttons: [{label: 'Dismiss', k: 'bn-dismiss', pick: () => d.close('banner')}]}
-: c.viewOnly || own ? {on: true, state: 'viewOnly', view: true, cls: 'banner info', title: 'View only.', text: (c.viewOnly ? 'The Read-Only API is on in IB Gateway' : 'View only in Keel is on') + ': orders cannot be sent, changed or cancelled.', sub: '', buttons: [set]} : OFF));
+: c.viewOnly || own ? {on: true, state: 'viewOnly', view: true, cls: 'banner info', title: 'View only.', text: (c.viewOnly ? 'Read-Only API is on' : 'View only in Keel is on') + ': orders cannot be sent, changed or cancelled.', sub: '', buttons: [set]} : OFF));
 };
 KA.banner = bannerVm; // part notice says it beside the bell
 // help tags: data-tip="…" shows after 600 ms of hovering; a press or a key hides it
@@ -254,11 +256,11 @@ const out = (A, e) => {const R = A._r, to = e.relatedTarget; if (R.tipEl && !(to
 
 KA.part('chrome', {
 vals: (A, opts) => {
-const u = A.st.ui, ms = menus(A), M = u.menu && ms.find(x => x.id === u.menu.id), R = A._r, bx = e => KU.box(e.currentTarget, rootOf(R, e), 1440).x, el = R.tipEl;
+const u = A.st.ui, ms = menus(A), M = u.menu && ms.find(x => x.id === u.menu.id), R = A._r, bx = e => {const rt = rootOf(R, e); return KU.box(e.currentTarget, rt, (rt && rt.offsetWidth) || 1440).x;}, el = R.tipEl;
 if (u.tip && el && u.tip.text === R.tipT) A.after('tipEl', 0, () => {const t = A.st.ui.tip; if (t && t.text === R.tipT && R.tipEl === el && !(el.isConnected && el.getAttribute('data-tip') === t.text)) A.do.tip(null);}); // gone with its element
 return {
 titles: ms.map(m => ({title: m.title, k: 'mb-' + m.id, cls: 'mbar-i' + (M === m ? ' on' : '') + (m.off ? ' off' : ''), press: e => {e.preventDefault(); if (!e.button) A.do.menu(M === m ? null : m.id, bx(e));}, enter: e => {const c = A.st.ui.menu; if (c && c.id !== m.id) A.do.menu(m.id, bx(e));}})),
-clock: N.label.replace(',', '') + '  ' + N.time, menu: M ? menuVm(A, 'menu', M.items, u.menu, Math.max(4, Math.min(u.menu.x, 1436 - menuW(M.items))), 24) : OFF, ctx: u.ctx ? ctxVm(A, u.ctx) : OFF, back: !!(M || u.ctx),
+clock: KD.fmt.dateTime(N.day, N.minute, {zone: 'system', fmt: '12', style: 'mbar'}), menu: M ? menuVm(A, 'menu', M.items, u.menu, Math.max(4, Math.min(u.menu.x, 1436 - menuW(M.items))), 24) : OFF, ctx: u.ctx ? ctxVm(A, u.ctx) : OFF, back: !!(M || u.ctx),
 alert: u.alert ? alertVm(A, u.alert) : OFF, tip: u.tip ? tipVm(u.tip) : OFF, banner: bannerVm(A), note: opts && opts.note ? note(A, opts.note) : OFF,
 };
 },

@@ -23,6 +23,7 @@ const told = (w, where, n) => {
     if ((m = /^Rejected by IBKR: (.*)$/.exec(s))) return {...base, icon: 'k-error', title: 'Order rejected', text: cap(cut(m[1])), go: 'orders'};
     if (/^Cancel requested/.test(s)) return {...base, icon: 'k-clock', title: 'Cancel requested', text: 'It may still fill until IBKR confirms', go: 'orders'};
   }
+  if (where === 'draft' && (m = /^(Draft kept: .+)\. (Open its .+)$/.exec(s))) return {...base, icon: 'k-check', title: m[1], text: cut(m[2])};
   if (where === 'lists' && !own && tone === 'info') return null;
   if (where === 'lists' && (m = /^(.*?) (holds every symbol of your lists|is filled from [^.]*|is automatic)[.:].*cannot be removed\.$/.exec(s))) return {...base, title: m[1] + ' cannot be edited', text: /holds/.test(m[2]) ? 'It holds the symbols of all your lists' : 'It ' + m[2].replace('is automatic', 'fills itself'), icon: 'k-info'};
   if (where === 'lists' && (m = /^IB’s scanner fills (.*?)\..*cannot be removed\.$/.exec(s))) return {...base, title: m[1] + ' cannot be edited', text: 'IB’s scanner fills it', icon: 'k-info'};
@@ -38,7 +39,7 @@ const lasting = A => {
   const b = KA.banner(A), c = A.st.conn; if (!b || !b.on) return null;
   const off = (b.buttons || []).find(x => x.label === 'Dismiss'), re = (b.buttons || []).find(x => /^Reconnect/.test(x.label)), set = () => A.do.settings('connection');
   if (b.state === 'refused') return {id: 'refused', stay: true, tone: 'warn', icon: 'k-wifi-off', title: 'Not connected', text: 'Paper accounts only', btn: re && {label: 'Reconnect', run: re.pick}, open: set};
-  if (b.state === 'lost') return {id: 'lost', stay: true, tone: 'warn', icon: 'k-wifi-off', title: 'Not connected', text: 'since ' + String(c.lostAt).replace(/^(\d+:\d\d):\d\d/, '$1') + (c.tries ? ' · attempt ' + c.tries : ''), btn: re && {label: 'Reconnect', run: re.pick}, open: set};
+  if (b.state === 'lost') return {id: 'lost', stay: true, tone: 'warn', icon: 'k-wifi-off', title: 'Not connected', text: 'since ' + String(c.lostAt).replace(/:\d\d(?= |$)/, '') + (c.tries ? ' · attempt ' + c.tries : ''), btn: re && {label: 'Reconnect', run: re.pick}, open: set};
   if (b.state === 'viewOnly') return null; // a tag beside PAPER says it
   if (b.state === 'back') return {id: 'back', tone: 'good', icon: 'k-check', title: 'Connected again', text: (/fill/.test(b.text) && !/no fills/.test(b.text) ? (/and (\d+ fills?)/.exec(b.text) || ['', ''])[1] + ' caught up' : 'Nothing was missed'), end: off && off.pick};
   return {id: 'b:' + b.title, tone: 'info', icon: 'k-info', title: cut(b.title), text: cut(b.text), end: off && off.pick, long: true};

@@ -38,10 +38,10 @@ function QK1(id, st, set, ctx) {
     F.text('Market value', n2(pos.marketValue)),
     F.signed('Day P&L', pos.dayPnl, 2),
     F.meter('Share of net liq.', fm.n(pos.pctNetLiq, 1) + '%', pos.pctNetLiq),
-    F.text('Volume', fm.vol(q.volume), { note: QP.usualPct(SYM, ctx.tick || 0) + '% of a usual day', tip: 'Since 8:00 PM, against a usual whole day' }),
+    F.text('Volume', fm.vol(q.volume), { note: QP.usualPct(SYM, ctx.tick || 0) + '% of a usual day', tip: 'Since ' + fm.hmIn(T.td - 1, KD.HOURS.early.start) + ', against a usual whole day' }),
     ord ? F.chip(ords.length > 1 ? 'Orders' : 'Order', QKO.title(ord) + ' × ' + fm.n(ord.qty, 0) + (ords.length > 1 ? ' +' + (ords.length - 1) : ''), { icon: ord.side === 'SELL' ? 'arrow-down-right' : 'arrow-up-right' })
       : F.text('Order', 'None working', { tone: 'muted' }),
-    F.range(reg.label + ' range', q.low, q.high, q.last, { tip: 'High and low of the ' + reg.label + ' session, ' + fm.hm(reg.start) + ' to ' + fm.hm(reg.end) + ' ET' }),
+    F.range(reg.label + ' range', q.low, q.high, q.last, { tip: 'High and low of the ' + reg.label + ' session, ' + fm.hmIn(T.td, reg.start) + ' to ' + fm.hmIn(T.td, reg.end, { tz: true }) }),
   ]);
   const night = KD.hiLo(T.bars5(SYM)), ex = { NASDAQ: 'Nasdaq', NYSE: 'NYSE', ARCA: 'NYSE Arca' }[y.primaryExchange] || y.primaryExchange;
   const v0 = ord ? ifFill(ord) : null;
@@ -49,7 +49,7 @@ function QK1(id, st, set, ctx) {
     QP.group('Position', [F.text('Quantity', (long ? '' : 'Short ') + fm.n(Math.abs(pos.qty), 0) + ' shares'), F.text('Average cost', n2(pos.avg)), F.text('Cost basis', n2(pos.avg * pos.qty)), F.signed('Unrealized', pos.unrealized, 2, { pct: pos.unrealizedPct })]
       .concat(v0 == null ? [] : [F.signed('Against cost, if the ' + QKO.word(ord).split(' ').slice(1).join(' ') + ' fills at ' + n2(ord.px), v0, 2, { wide: true })])),
     QP.group('Quote', [F.text('Bid × ask', n2(q.bid) + ' × ' + n2(q.ask)), F.text('Sizes', fm.n(q.bidSize, 0) + ' × ' + fm.n(q.askSize, 0)), F.text('Open', n2(q.open)), F.text('Previous close', n2(q.prevClose)),
-      F.text(reg.label + ' range', n2(q.low) + ' – ' + n2(q.high)), F.text('Since ' + fm.hm(KD.HOURS.early.start), n2(night.lo) + ' – ' + n2(night.hi)), F.text('VWAP', n2(q.vwap)), F.text('Last size', fm.n(q.lastSize, 0))]),
+      F.text(reg.label + ' range', n2(q.low) + ' – ' + n2(q.high)), F.text('Since ' + fm.hmIn(T.td - 1, KD.HOURS.early.start), n2(night.lo) + ' – ' + n2(night.hi)), F.text('VWAP', n2(q.vwap)), F.text('Last size', fm.n(q.lastSize, 0))]),
   ].concat(ords.map((o, i) => QP.group(ords.length > 1 ? 'Order ' + (i + 1) + ' of ' + ords.length : 'Order on this position', [F.text('Order', QP.nb(o.sentence || QKO.title(o) + ' × ' + fm.n(o.qty, 0)), { wide: true, tall: true }),
     F.text('State', o.state || 'Working'), F.text('Placed', (o.placed || 'today') + (o.ibId ? ' · IB id ' + o.ibId : '')),
     F.text('Note', (KD.ORDER_STATES[o.status] || {}).note || o.stateNote || '', { wide: true, tall: true })])))
@@ -74,7 +74,7 @@ function QK1(id, st, set, ctx) {
     tabs: QP.tabs(TABS, st, set), on: QP.on(st, TABS.map((t) => t[0])),
     head: QP.head({ tick: ctx.tick || 0, sym: pos.sym, name: pos.name, ans: fm.sg(pos.unrealized, 2), tone: QP.dir(pos.unrealized), word: 'unrealized', pill: fm.pct(pos.unrealizedPct), pillTone: QP.dir(pos.unrealizedPct),
       say: held + ' ' + n + ' @ ' + n2(pos.avg) + ' · ' + (tc ? '' : fm.n(pos.pctNetLiq, 1) + '% of net liquidation'), cost: tc ? { text: 'Diluted cost ' + tc.text, pick: () => set({ tab: 'details' }) } : null }),
-    stage, facts, details, book: QP.book(SYM), news: QP.news(SYM, 6), newsSrc: 'Headlines through IB Gateway, from the news providers of the account.',
+    stage, facts, details, book: QP.book(SYM), news: QP.news(SYM, 6), newsSrc: 'Headlines from the news providers of the account.',
     cmds: QP.cmds([   // one letter, one side: B always buys and S always sells, so a short position adds with S and reduces with B
       { label: 'Add…', key: long ? 'B' : 'S', tip: (long ? 'Buy more ' : 'Sell more ') + SYM + ' in the order window', pick: go.add },
       { label: 'Reduce…', key: long ? 'S' : 'B', tip: (long ? 'Sell part of the ' : 'Buy back part of the ') + n + ' shares in the order window', pick: go.reduce },

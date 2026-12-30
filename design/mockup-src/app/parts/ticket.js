@@ -9,8 +9,6 @@ const n2 = v => F.n(v, 2), n0 = v => F.n(v, 0);
 const usd = v => (v < 0 ? MINUS : '') + '$' + F.n(Math.abs(v), 2);
 const usd0 = v => '$' + F.n(Math.abs(v), Math.abs(v) >= 1000 ? 0 : 2);
 const dot = s => (s && !/[.?!]$/.test(s) ? s + '.' : s || '');
-const PX = {LMT: ['entry'], MKT: [], STP: ['entry'], 'STP LMT': ['trigger', 'entry'], TRAIL: ['trail'], MOC: [], LOC: ['entry']};
-const PXLAB = {entry: t => (t === 'STP' ? 'Stop price' : 'Limit price'), trigger: () => 'Stop price', stop: () => 'Stop', target: () => 'Target', trail: () => 'Trailing amount'};
 const TIFS = ['DAY', 'GTC', 'IOC', 'GTD', 'OPG', 'FOK'];
 const MODES = [['shares', 'Shares'], ['usd', '$'], ['risk', 'Risk $']];
 const QF = {shares: 'qty', usd: 'usd', risk: 'risk'};
@@ -20,6 +18,15 @@ const PXERR = 'Type a price, or bid, ask, mid, last, +0.5% or \u22121';
 const pxParse = (v, ctx) => {const r = KU.price(v, ctx); return r.ok || !/^Type a price/.test(r.error) ? r : {ok: false, error: PXERR};};
 // the problem text of KD.ticket → the field it belongs under
 const fieldOf = (p, type) => /limit price/i.test(p) ? (type === 'STP LMT' ? 'entry' : 'entry') : /Enter a stop price/i.test(p) ? 'entry' : /trailing/i.test(p) ? 'trail' : /stop must sit|stop is on the wrong/i.test(p) ? (type === 'STP' ? 'entry' : type === 'STP LMT' ? 'trigger' : 'stop') : /target/i.test(p) ? 'target' : /share|size|quantity|risk|buying power|zero/i.test(p) ? 'qty' : '';
+const hasTypedPx = d => {
+const E = entryOfD(d);
+if (!E) return false;
+if (E.fields.some(f => f.id === 'lmt')) return d.entry > 0;
+if (E.fields.some(f => f.id === 'stp')) return d[E.fields.find(f => f.id === 'stp').key] > 0;
+if (E.fields.some(f => f.id === 'trg')) return d.trigger > 0;
+if (E.fields.some(f => f.id === 'start')) return d.initStop > 0;
+return false;
+};
 
 const V = {}; // view-model builders, one per fragment
 const untx = (A, f) => A.put('ticket', u => {const tx = {...u.tx}; delete tx[f]; return {tx};});
@@ -27,15 +34,15 @@ const QB = q => ({bid: q.bid, ask: q.ask, last: q.last});
 const tickOf = sym => (KD.SY[sym] && KD.SY[sym].minTick) || 0.01;
 
 V.header = (A, c) => {
-const {d, q, I, opts} = c, fz = !!q.frozen, del = q.dataType === 'delayed', rp = !!q.replay;
-const up = q.chg >= 0;
-return {sym: d.sym, name: I.name, last: n2(q.last), chg: (up ? '+' : MINUS) + n2(Math.abs(q.chg)) + ' (' + F.pct(q.chgPct) + ')', chgCls: 'num ' + (up ? 'up' : 'down'),
-bidAsk: n2(q.bid) + ' × ' + n2(q.ask), sizes: n0(q.bidSize) + ' × ' + n0(q.askSize), pxCls: 'tk-px' + (fz ? ' tk-fz' : ''),
+const {d, q, I, opts, noLive, isFrozen, isDelayed} = c, fz = isFrozen, del = isDelayed, rp = !noLive && !del && !!q.replay;
+const up = q.chg >= 0, ND = '\u2013';
+return {sym: d.sym, name: I.name, last: noLive ? ND : n2(q.last), chg: noLive ? ND : (up ? '+' : MINUS) + n2(Math.abs(q.chg)) + ' (' + F.pct(q.chgPct) + ')', chgCls: noLive ? 'num muted' : 'num ' + (up ? 'up' : 'down'),
+bidAsk: noLive ? ND + ' \u00d7 ' + ND : n2(q.bid) + ' × ' + n2(q.ask), sizes: noLive ? ND + ' \u00d7 ' + ND : n0(q.bidSize) + ' × ' + n0(q.askSize), pxCls: 'tk-px' + (fz ? ' tk-fz' : ''),
 mark: fz ? 'Frozen' : del ? 'Delayed' : rp ? 'Replay' : '', markOn: !fz && (del || rp), markCls: 'tag ' + (fz ? '' : del ? 'warn' : 'info'),
-markTip: fz ? 'Frozen since ' + c.st.conn.lostAt + ': not connected to IB Gateway.' : del ? 'Delayed about 15 minutes: no live data subscription for this symbol.' : rp ? 'The prices of the day being replayed.' : '',
+markTip: fz ? 'Frozen since ' + c.st.conn.lostAt + ': not connected.' : del ? 'Delayed about 15 minutes: no live data subscription for this symbol.' : rp ? 'The prices of the day being replayed.' : '',
 frozenLine: fz ? 'Frozen since ' + c.st.conn.lostAt + '.' : '', frozenOn: fz,
 inelig: opts.ineligible ? 'IB says your account cannot trade this: ' + dot(opts.ineligible) : '', ineligOn: !!opts.ineligible,
-optOn: !!c.opt, optTitle: c.opt ? c.oq.label : '', optLast: c.opt ? n2(c.oq.last) : '', optBidAsk: c.opt ? n2(c.oq.bid) + ' × ' + n2(c.oq.ask) : '', optGreeks: c.opt ? 'IV ' + F.n(c.oq.iv * 100, 1) + '% · Delta ' + F.n(c.oq.delta, 2) : '',
+optOn: !!c.opt, optTitle: c.opt ? c.oq.label : '', optLast: c.opt ? (noLive ? ND : n2(c.oq.last)) : '', optBidAsk: c.opt ? (noLive ? ND + ' \u00d7 ' + ND : n2(c.oq.bid) + ' × ' + n2(c.oq.ask)) : '', optGreeks: c.opt ? (noLive ? 'IV \u2013 \u00b7 Delta \u2013' : 'IV ' + F.n(c.oq.iv * 100, 1) + '% · Delta ' + F.n(c.oq.delta, 2)) : '',
 modOn: !!c.mod, modTitle: c.mod ? 'Modify: ' + c.mod.v.title : '', modLine: c.mod ? 'A working order keeps its trading hours; its time in force can change only between DAY and GTC, or to IOC.' : ''};
 };
 
@@ -54,8 +61,8 @@ const s = c.ui, typing = s.id === c.d.id && s.tx && Object.prototype.hasOwnPrope
 const r = typing ? parse(text) : null, err = (r && !r.ok ? dot(r.error) : '') || c.probs[f] || '';
 const setTx = v => A.put('ticket', u => ({id: c.d.id, tx: {...(u.id === c.d.id ? u.tx : null), [f]: v}}));
 const done = () => A.put('ticket', u => {const tx = {...u.tx}; const p = parse(tx[f] == null ? '' : tx[f]); if (p.ok || tx[f] === undefined) delete tx[f]; return {tx};});
-return {f, label, text, k: 'tk-f-' + f, cls: 'field num tk-in' + (err ? ' err' : ''), err, errOn: !!err, note: r && r.ok ? r.note : '', noteOn: !!(r && r.ok && r.note),
-type: e => {const v = e.target.value; setTx(v); const p = parse(v); if (p.ok && SURE.test(String(v).trim())) commit(p.value); else if (opt && opt.empty && !String(v).trim()) opt.empty();},
+return {f, label, text, k: 'tk-f-' + f, cls: 'field num tk-in' + (opt && opt.narrow ? ' tk-tin' : '') + (err ? ' err' : ''), err, errOn: !!err, note: r && r.ok ? r.note : '', noteOn: !!(r && r.ok && r.note), tz: '',
+type: e => {const v = e.target.value; setTx(v); const p = parse(v); if (p.ok && (opt && opt.commitNow ? true : SURE.test(String(v).trim()))) commit(p.value); else if (opt && opt.empty && !String(v).trim()) opt.empty();},
 // a price field that gets the keyboard takes the price it shows: from then on the draft no longer follows the market, so a tick cannot rewrite the field under the caret (review of 2026-12-20)
 focus: () => {if (c.d.touched === false && !typing && /^(entry|trigger|stop|target)$/.test(f)) {const p = parse(shown); if (p && p.ok) commit(p.value);}},
 blur: () => {const p = typing && parse(text); if (p && p.ok) commit(p.value); done();}, done,
@@ -70,20 +77,20 @@ const {d, t, held} = c, mode = d.qtyMode || 'shares', f = QF[mode];
 const conv = (to) => {
 if (to === mode) return;
 // to Dollars at Risk without a stop there is no distance to convert with: the draft keeps its own risk amount (Settings' risk per trade) instead of taking the whole order value as the risk (review of 2026-12-20)
-const cur = mode === 'shares' ? d.qty : d[f], stp = t.stop || d.stop, v = to === 'risk' && !stp ? null : KU.convertQty(mode, to, +cur || 0, {entry: t.price, stop: stp});
+const cur = mode === 'shares' ? d.qty : d[f], stp = t.stop || d.stop, v = c.pxMissing || (to === 'risk' && !stp) ? null : KU.convertQty(mode, to, +cur || 0, {entry: t.price, stop: stp});
 A.do.draft({qtyMode: to, ...(v != null && v > 0 ? {[QF[to]]: v} : null)});
 A.put('ticket', {tx: {}});
 };
 const modes = MODES.map(([id, label]) => ({label, k: 'tk-mode-' + id, cls: 'seg-i' + (mode === id ? ' on' : ''), pick: () => conv(id),
 tip: id === 'shares' ? 'Size the order in shares' : id === 'usd' ? 'Size the order by a dollar amount' : 'Size the order by the dollars you risk to the stop'}));
 const cur = mode === 'shares' ? d.qty : d[f], shown = cur == null ? '' : mode === 'shares' ? String(cur) : F.n(cur, 0).replace(/,/g, '');
-const ctx = {position: held, buyingPower: c.acct.buyingPower, entry: t.price, stop: t.stop || d.stop, last: c.q.last};
+const ctx = {position: held, buyingPower: c.acct.buyingPower, ...(c.pxMissing ? null : {entry: t.price}), stop: t.stop || d.stop, ...(c.noLive ? null : {last: c.q.last})};
 const fv = fieldVm(A, c, 'qty', mode === 'shares' ? 'Quantity' : mode === 'usd' ? 'Amount' : 'Risk', shown, v => (String(v).trim() ? KU.qty(v, mode, ctx) : {ok: false, error: mode === 'shares' ? 'Enter a quantity' : 'Enter an amount'}),
 v => c.w({[f]: v}), {step: (dir, big) => {const s = mode === 'shares' ? (big ? 100 : 1) : big ? 1000 : 100, v = Math.max(s, (+cur || 0) + dir * s); c.w({[f]: v}); untx(A, 'qty');},
 upTip: mode === 'shares' ? 'Add one share (Shift: 100)' : 'Add $100 (Shift: $1,000)', dnTip: mode === 'shares' ? 'Remove one share (Shift: 100)' : 'Remove $100 (Shift: $1,000)'});
 const sh = t.shares, pbad = (t.fieldProblems || []).some(p => p.field !== 'qty'); // review S11: no amount built on a price field in error
-const line = pbad ? '' : mode === 'shares' ? (sh ? '= ' + usd(t.notional) + ' at ' + n2(t.price) : '') : mode === 'usd' ? (sh ? '= ' + n0(sh) + ' shares. Whole shares only.' : 'Whole shares only.')
-: (t.stop ? 'Risk ' + usd0(d.risk || 0) + ' ÷ ' + n2(Math.abs(t.price - t.stop)) + ' to the stop = ' + n0(sh) + ' shares' : 'Risk $ needs a stop: set one under Stop and target.');
+const line = pbad ? '' : mode === 'shares' ? (sh ? (c.pxMissing ? '= \u2013' : '= ' + usd(t.notional) + ' at ' + n2(t.price)) : '') : mode === 'usd' ? (c.pxMissing ? '= \u2013' : sh ? '= ' + n0(sh) + ' shares. Whole shares only.' : 'Whole shares only.')
+: (t.stop ? (c.pxMissing ? '= \u2013' : 'Risk ' + usd0(d.risk || 0) + ' ÷ ' + n2(Math.abs(t.price - t.stop)) + ' to the stop = ' + n0(sh) + ' shares') : 'Risk $ needs a stop: set one under Stop and target.');
 const needStop = mode === 'risk' && !t.stop;
 const quick = d.side === 'SELL' && held > 0 ? [[25, '25%'], [50, '50%'], [100, 'All']].map(([p, label]) => ({label, k: 'tk-q' + p, tip: 'Sell ' + (p === 100 ? 'all ' : p + '% of ') + 'the ' + n0(held) + ' shares you hold',
 pick: () => {c.w({qtyMode: 'shares', qty: Math.max(1, Math.floor((held * p) / 100))}); A.put('ticket', {tx: {}});}})) : [];
@@ -95,7 +102,7 @@ const qtyOpt = (A, c) => {
 const {d, t, held} = c, cur = d.qty;
 const fv = fieldVm(A, c, 'qty', 'Contracts', cur == null ? '' : String(cur), v => {if (!String(v).trim()) return {ok: false, error: 'Enter a number of contracts'}; const n = +String(v).replace(/[,\s]/g, ''); return n >= 1 && n % 1 === 0 ? {ok: true, value: n, note: ''} : {ok: false, error: 'Whole contracts only, 1 or more'};},
 v => c.w({qty: v}), {step: (dir, big) => {c.w({qty: Math.max(1, (+cur || 0) + dir * (big ? 10 : 1))}); untx(A, 'qty');}, upTip: 'Add one contract (Shift: ten)', dnTip: 'Remove one contract (Shift: ten)'});
-const line = t.shares ? '= ' + usd(t.notional) + ' (' + n2(t.price) + ' × 100 × ' + n0(t.shares) + ')' : '';
+const line = t.shares ? (c.pxMissing ? '= \u2013' : '= ' + usd(t.notional) + ' (' + n2(t.price) + ' × 100 × ' + n0(t.shares) + ')') : '';
 const quick = d.side === 'SELL' && held > 0 ? [[25, '25%'], [50, '50%'], [100, 'All']].map(([p, label]) => ({label, k: 'tk-q' + p, tip: 'Sell ' + (p === 100 ? 'all ' : p + '% of ') + 'the ' + n0(held) + ' contracts you hold',
 pick: () => {c.w({qty: Math.max(1, Math.floor((held * p) / 100))}); A.put('ticket', {tx: {}});}})) : [];
 return {modes: [], field: fv, line, lineOn: !!line, needStop: false, addStop: () => {}, quick, quickOn: quick.length > 0, segCls: 'seg sm tk-seg off', modesOn: false};
@@ -115,14 +122,14 @@ const K = {lmt: m.lmt || d.keepLmt, stp: m.stp || d.keepStp, trg: m.trg || d.kee
 p.keepLmt = K.lmt || null; p.keepStp = K.stp || null; p.keepTrg = K.trg || null;
 // defaults 1 % from the last price and at least three price steps past it: on an option 1 % is less than a step (4.60 × 1 % < 0.05), and one step is gone at the next tick
 const up = v => Math.round(Math.ceil(v / tk - 1e-9) * tk * 100) / 100, dn = v => Math.round(Math.floor(v / tk + 1e-9) * tk * 100) / 100; // rounded away from the market, never onto it
-if (has('stp')) p[has('stp').key] = K.stp || (buy ? up(Math.max(last * 1.01, last + 3 * tk)) : dn(Math.min(last * 0.99, last - 3 * tk)));
-if (has('trg')) p.trigger = K.trg || (buy ? dn(Math.min(last * 0.99, last - 3 * tk)) : up(Math.max(last * 1.01, last + 3 * tk)));
-if (has('lmt')) p.entry = K.lmt || (X.id === 'STP LMT' || X.id === 'LIT' ? p.trigger : buy ? q.ask : q.bid);
+if (has('stp')) p[has('stp').key] = K.stp || (c.noLive ? null : (buy ? up(Math.max(last * 1.01, last + 3 * tk)) : dn(Math.min(last * 0.99, last - 3 * tk))));
+if (has('trg')) p.trigger = K.trg || (c.noLive ? null : (buy ? dn(Math.min(last * 0.99, last - 3 * tk)) : up(Math.max(last * 1.01, last + 3 * tk))));
+if (has('lmt')) p.entry = K.lmt || (X.id === 'STP LMT' || X.id === 'LIT' ? p.trigger : c.noLive ? null : buy ? q.ask : q.bid);
 let far = '';
 if (/^(STP LMT|LIT)$/.test(X.id) && K.lmt && p.trigger > 0 && (buy ? K.lmt < p.trigger : K.lmt > p.trigger)) {far = 'Limit set to the ' + (X.id === 'LIT' ? 'trigger ' : 'stop ') + n2(p.trigger) + ': your limit ' + n2(K.lmt) + ' was ' + (buy ? 'under' : 'above') + ' it and would fill only if the price came back.'; p.entry = p.trigger;} // review S2: F1's default wins over the carry-over when the limit is on the far side
-if (has('trail') && !(d.trail && (d.trail.amt > 0 || d.trail.pct > 0))) p.trail = {amt: Math.max(tk, grid(last * 0.01, tk))};
+if (has('trail') && !(d.trail && (d.trail.amt > 0 || d.trail.pct > 0))) p.trail = c.noLive ? null : {amt: Math.max(tk, grid(last * 0.01, tk))};
 if (has('start') && !(E.group === 'trailing' && (E.id === 'TRAIL MIT') === (X.id === 'TRAIL MIT'))) p.initStop = null;
-if (has('lmtOffset') && d.lmtOffset == null) p.lmtOffset = Math.max(tk, grid(last * 0.001, tk));
+if (has('lmtOffset') && d.lmtOffset == null) p.lmtOffset = c.noLive ? null : Math.max(tk, grid(last * 0.001, tk));
 if (has('offset')) {const snap = /^SNAP/.test(X.id); if (d.offset == null || (snap && d.offsetMode === 'pct')) {p.offset = snap ? 0 : tk; p.offsetMode = 'amt';}}
 let said = far;
 const was = E.api.tif === 'OPG', is = X.api.tif === 'OPG';
@@ -141,7 +148,7 @@ items.push({head: g.label});
 MENU().filter(x => x.group === g.id).forEach(x => {const w = why(x); items.push({id: 'ot-' + x.id.replace(/[ +]/g, '-'), label: x.label, chk: x.id === E.id, off: !!w, why: w || noteOf(x, d.side), run: () => c.pickType(x), inert: w ? () => A.put('ticket', {said: 'type:' + w, saidAt: d.type + '|' + d.tif + '|' + d.id, saidErr: true}) : null});}); // an inert entry pressed: its reason stays under the pop-up, in red, until the next change
 });
 const open = e => {
-const el = e && e.currentTarget, root = el && el.closest && el.closest('[data-root]'), b = root ? KU.box(el, root, 1440) : {x: 0, y: 0, w: 0, h: 0};
+const el = e && e.currentTarget, root = el && el.closest && el.closest('[data-root]'), b = root ? KU.box(el, root, root.offsetWidth || 1440) : {x: 0, y: 0, w: 0, h: 0};
 const at = Math.max(0, items.findIndex(i => i.chk)), h = rowY(items, items.length) + 5, y = Math.max(30, Math.min(b.y + b.h / 2 - 12 - rowY(items, at), 890 - h)); // the chosen entry over the button
 A.do.ctx({x: b.x - 8, y}, items, {at});
 };
@@ -156,14 +163,15 @@ paper: E.paperNote || '', paperOn: !!E.paperNote, said: saidOn ? sm[1] : '', sai
 const typeLine = (c, E, L) => {
 const {d, q} = c, buy = d.side !== 'SELL', near = buy ? q.ask : q.bid, sd = buy ? 'ask' : 'bid', au = KD.auctionAt ? KD.auctionAt(E.id) : null;
 const off = d.offset == null ? '0.00' : E.id === 'REL' && d.offsetMode === 'pct' ? F.n(+d.offset, 2) + ' %' : n2(+d.offset);
+if (c.noLive && !/^(MKT\+OPG|LMT\+OPG|MOC|LOC)$/.test(E.id)) return '';
 switch (E.id) {
 case 'MKT': return 'Fills at the market: about ' + n2(near) + ' now (the ' + sd + ').';
 case 'MTL': return 'Fills at about ' + n2(near) + ' now (the ' + sd + '); what is left waits as a limit at its first price.';
 case 'MIDPRICE': return 'Midpoint now ' + F.n(L.mid, 3) + '.';
 case 'TRAIL': case 'TRAIL LIMIT': return L.start == null ? '' : 'Stop now ' + n2(L.start) + '; it ' + (buy ? 'falls with the price and never rises.' : 'rises with the price and never falls.') + (E.id === 'TRAIL LIMIT' && L.limit != null ? ' Then a limit at ' + n2(L.limit) + ' (' + n2(Math.abs(L.limit - L.start)) + (buy ? ' over' : ' under') + ' the stop).' : '');
 case 'TRAIL MIT': return L.start == null ? '' : 'Trigger now ' + n2(L.start) + '; it ' + (buy ? 'rises with the price and never falls.' : 'falls with the price and never rises.');
-case 'MKT+OPG': case 'LMT+OPG': return au ? 'Fills in the opening auction at ' + au.time + ' ET on ' + au.day + '.' : '';
-case 'MOC': case 'LOC': return au ? 'Fills in the closing auction at ' + au.time + ' ET ' + (au.today ? 'today.' : 'on ' + au.day + '.') : '';
+case 'MKT+OPG': case 'LMT+OPG': return au ? 'Fills in the opening auction at ' + au.time + ' ' + F.tzName() + ' on ' + au.day + '.' : '';
+case 'MOC': case 'LOC': return au ? 'Fills in the closing auction at ' + au.time + ' ' + F.tzName() + ' ' + (au.today ? 'today.' : 'on ' + au.day + '.') : '';
 case 'REL': return L.peg == null ? '' : 'Price now ' + n2(L.peg) + ': the ' + (buy ? 'bid plus ' : 'ask less ') + off + '. It moves with the ' + (buy ? 'bid.' : 'ask.') + (L.cap != null && (buy ? L.cap < L.peg : L.cap > L.peg) ? ' Capped at ' + n2(L.cap) + '.' : '');
 case 'SNAP MID': return L.peg == null ? '' : 'Set at about ' + n2(L.peg) + ' if IB received it now (midpoint ' + (buy ? 'less ' : 'plus ') + off + ').';
 case 'SNAP MKT': return L.peg == null ? '' : 'Set at about ' + n2(L.peg) + ' if IB received it now (the ' + sd + (buy ? ' less ' : ' plus ') + off + ').';
@@ -172,21 +180,22 @@ default: return '';
 };
 
 V.fprice = (A, c) => {
-const {d, t, q, E} = c, tk = c.tick, L = t.levels || {}, buy = d.side !== 'SELL';
-const distOf = v => {const dd = v > 0 ? v - q.last : null, pc = dd != null ? (dd / q.last) * 100 : 0; return dd == null ? '' : Math.abs(dd) < tk / 2 ? 'At the last price' : n2(Math.abs(dd)) + ' ' + (dd > 0 ? 'above' : 'below') + ' the last price (' + F.n(Math.abs(pc), 2) + '%)';};
+const {d, t, q, E, noLive} = c, tk = c.tick, L = t.levels || {}, buy = d.side !== 'SELL';
+const distOf = v => {if (noLive) return ''; const dd = v > 0 ? v - q.last : null, pc = dd != null ? (dd / q.last) * 100 : 0; return dd == null ? '' : Math.abs(dd) < tk / 2 ? 'At the last price' : n2(Math.abs(dd)) + ' ' + (dd > 0 ? 'above' : 'below') + ' the last price (' + F.n(Math.abs(pc), 2) + '%)';};
+const pctx = ref => (noLive ? {tick: tk, ...(ref ? {ref} : null)} : {...QB(q), ref: ref || q.last, tick: tk});
 const plain = {unit: false, units: [], unitLabel: '', quick: [], quickOn: false};
 const fields = E.fields.map(fd => {
 if (fd.id === 'trail') {
 const tr = d.trail || {}, pct = tr.pct != null && !tr.amt, cur = pct ? tr.pct : tr.amt, shown = cur == null ? '' : n2(cur).replace(/,/g, '');
 const fv = fieldVm(A, c, 'trail', pct ? 'Trailing %' : 'Trailing amount', shown, v => {const n = parseFloat(String(v).replace(/[$%,\s]/g, '')); return n > 0 ? {ok: true, value: n, note: ''} : {ok: false, error: 'Enter a trailing amount above zero'};},
 v => c.w({trail: pct ? {pct: v} : {amt: v}}), {step: (dir, big) => c.w({trail: pct ? {pct: Math.max(0.1, +((+cur || 0) + dir * (big ? 1 : 0.1)).toFixed(2))} : {amt: Math.max(tk, KU.step(+cur || 0, dir, tk, big))}}), upTip: 'Widen the trail (Shift: ten steps)', dnTip: 'Narrow the trail (Shift: ten steps)'});
-return {...fv, ...plain, unit: true, unitLabel: 'Trail by', units: [['amt', '$'], ['pct', '%']].map(([u, l]) => ({label: l, k: 'tk-tr-' + u, cls: 'seg-i' + ((u === 'pct') === pct ? ' on' : ''), pick: () => (u === 'pct') !== pct && c.w({trail: u === 'pct' ? {pct: cur ? +(cur / q.last * 100).toFixed(2) : 1} : {amt: cur ? grid(q.last * cur / 100, tk) : grid(q.last * 0.01, tk)}})})),
+return {...fv, ...plain, unit: true, unitLabel: 'Trail by', units: [['amt', '$'], ['pct', '%']].map(([u, l]) => ({label: l, k: 'tk-tr-' + u, cls: 'seg-i' + ((u === 'pct') === pct ? ' on' : ''), pick: () => (u === 'pct') !== pct && c.w({trail: u === 'pct' ? {pct: !noLive && cur ? +(cur / q.last * 100).toFixed(2) : 1} : {amt: !noLive && cur ? grid(q.last * cur / 100, tk) : noLive ? 1 : grid(q.last * 0.01, tk)}})})),
 dist: '', distOn: false};
 }
 if (fd.id === 'start') {
-const sv = L.start, fv = fieldVm(A, c, 'initStop', c.mod ? (E.id === 'TRAIL MIT' ? 'Trigger now' : 'Stop now') : 'Starts at', sv == null ? '' : n2(sv).replace(/,/g, ''), v => pxParse(v, {...QB(q), ref: sv || q.last, tick: tk}), v => c.w({initStop: v}),
-{step: (dir, big) => {c.w({initStop: KU.step(+sv || q.last, dir, tk, big)}); untx(A, 'initStop');}, empty: () => c.w({initStop: null})});
-const dist = c.mod ? (sv == null ? '' : 'Where the order stands now at IB; it moves only ' + ((E.id === 'TRAIL MIT') !== buy ? 'down' : 'up') + ' with the price.') : d.initStop > 0 ? distOf(sv) : sv == null ? '' : 'Follows the quote until you change it.';
+const sv = noLive ? d.initStop : L.start, fv = fieldVm(A, c, 'initStop', c.mod ? (E.id === 'TRAIL MIT' ? 'Trigger now' : 'Stop now') : 'Starts at', sv == null ? '' : n2(sv).replace(/,/g, ''), v => pxParse(v, pctx(sv)), v => c.w({initStop: v}),
+{step: (dir, big) => {if (noLive && !sv) return; c.w({initStop: KU.step(+sv || q.last, dir, tk, big)}); untx(A, 'initStop');}, empty: () => c.w({initStop: null})});
+const dist = noLive ? '' : c.mod ? (sv == null ? '' : 'Where the order stands now at IB; it moves only ' + ((E.id === 'TRAIL MIT') !== buy ? 'down' : 'up') + ' with the price.') : d.initStop > 0 ? distOf(sv) : sv == null ? '' : 'Follows the quote until you change it.';
 return {...fv, ...plain, dist, distOn: !!dist};
 }
 if (fd.id === 'lmtOffset' || fd.id === 'offset') {
@@ -196,16 +205,19 @@ const parse = v => {const s = String(v).trim().replace(/[$%,\s]/g, ''), n = pars
 const st = pm ? 0.01 : tk, fv = fieldVm(A, c, k, pm ? 'Offset %' : fd.label, shown, parse, v => c.w({[k]: v}), {step: (dir, big) => {c.w({[k]: Math.max(0, +((+cur || 0) + dir * st * (big ? 10 : 1)).toFixed(2))}); untx(A, k);},
 upTip: 'Raise by one step (Shift: ten)', dnTip: 'Lower by one step (Shift: ten)'});
 const base = buy ? q.bid : q.ask, units = k === 'offset' && E.id === 'REL' ? [['amt', '$'], ['pct', '%']].map(([u, l]) => ({label: l, k: 'tk-off-' + u, cls: 'seg-i' + ((u === 'pct') === pm ? ' on' : ''),
-pick: () => (u === 'pct') !== pm && c.w({offsetMode: u, offset: u === 'pct' ? Math.max(0.01, +(((+cur || 0) / base) * 100).toFixed(2)) : grid((base * (+cur || 0)) / 100, tk)})})) : [];
+pick: () => (u === 'pct') !== pm && c.w({offsetMode: u, offset: noLive ? (u === 'pct' ? 0.1 : tk) : u === 'pct' ? Math.max(0.01, +(((+cur || 0) / base) * 100).toFixed(2)) : grid((base * (+cur || 0)) / 100, tk)})})) : [];
 const dist = ''; // the type line under the fields says where the limit is
 return {...fv, ...plain, unit: units.length > 0, unitLabel: 'Offset in', units, dist, distOn: !!dist};
 }
 // a price: lmt, stp, trg or cap
 const f = fd.key, cur = d[f], cap = fd.id === 'cap', shown = cur == null ? '' : n2(cur).replace(/,/g, '');
-const fv = fieldVm(A, c, f, fd.label, shown, v => (cap && !String(v).trim() ? {ok: true, value: null, note: ''} : pxParse(v, {...QB(q), ref: cur || q.last, tick: tk})), v => c.w({[f]: v}),
-{step: (dir, big) => {c.w({[f]: KU.step(+cur || (cap ? L.mid || q.last : q.last), dir, tk, big)}); untx(A, f);}, empty: () => c.w({[f]: null})});
+const fv = fieldVm(A, c, f, fd.label, shown, v => (cap && !String(v).trim() ? {ok: true, value: null, note: ''} : pxParse(v, pctx(cur))), v => c.w({[f]: v}),
+{step: (dir, big) => {if (noLive && !cur) return; c.w({[f]: KU.step(+cur || (cap ? L.mid || q.last : q.last), dir, tk, big)}); untx(A, f);}, empty: () => c.w({[f]: null})});
 const dist = cap ? 'Optional. ' + (buy ? 'Buy: the highest price you pay.' : 'Sell: the lowest price you take.') : distOf(cur);
-const quick = fd.id === 'lmt' ? [['bid', 'Bid', q.bid], ['mid', 'Mid', KU.step((q.bid + q.ask) / 2, 0, tk)], ['ask', 'Ask', q.ask]].map(([w, l, v]) => ({label: l, k: 'tk-px-' + w, tip: 'Use the ' + w + ', ' + n2(v), pick: () => {c.w({[f]: v}); untx(A, f);}})) : [];
+const noTip = c.isFrozen ? 'Not connected: no live quote' : 'No live price available';
+const quick = fd.id === 'lmt' ? [['bid', 'Bid', q.bid], ['mid', 'Mid', KU.step((q.bid + q.ask) / 2, 0, tk)], ['ask', 'Ask', q.ask]].map(([w, l, v]) => (noLive
+? {label: l, k: 'tk-px-' + w, cls: 'btn sm off', tip: noTip, pick: () => {}}
+: {label: l, k: 'tk-px-' + w, cls: 'btn sm', tip: 'Use the ' + w + ', ' + n2(v), pick: () => {c.w({[f]: v}); untx(A, f);}})) : [];
 return {...fv, ...plain, dist, distOn: !!dist, quick, quickOn: quick.length > 0};
 });
 const mkt = typeLine(c, E, L);
@@ -213,14 +225,14 @@ return {fields, on: fields.length > 0, mkt, mktOn: !!mkt, step: 'Price step ' + 
 };
 
 V.fbracket = (A, c) => {
-const {d, t, q, inert} = c, tk = c.tick, why = inert.bracket || (c.mod ? 'Attach a stop and target only to a new order.' : ''), on = !!d.bracket && !why;
+const {d, t, q, inert, noLive, pxMissing} = c, tk = c.tick, why = inert.bracket || (c.mod ? 'Attach a stop and target only to a new order.' : ''), on = !!d.bracket && !why;
 const fld = f => {
 const cur = d[f], shown = cur == null ? '' : n2(cur).replace(/,/g, '');
-return fieldVm(A, c, f, f === 'stop' ? 'Stop' : 'Target', shown, v => pxParse(v, {...QB(q), ref: cur || t.price, tick: tk}), v => A.do.draft({[f]: v}),
-{step: (dir, big) => {A.do.draft({[f]: KU.step(+cur || t.price, dir, tk, big)}); untx(A, f);}, empty: () => A.do.draft({[f]: null})});
+return fieldVm(A, c, f, f === 'stop' ? 'Stop' : 'Target', shown, v => pxParse(v, noLive ? {tick: tk, ...(cur || !pxMissing ? {ref: cur || t.price} : null)} : {...QB(q), ref: cur || t.price, tick: tk}), v => A.do.draft({[f]: v}),
+{step: (dir, big) => {if (noLive && !cur && pxMissing) return; A.do.draft({[f]: KU.step(+cur || t.price, dir, tk, big)}); untx(A, f);}, empty: () => A.do.draft({[f]: null})});
 };
 const flip = () => {if (why) return A.put('ticket', {said: 'bracket'}); if (d.bracket) return A.do.draft({bracket: false}); const s = d.stop || c.defStop(), tg = d.target || c.defTarget(s); A.do.draft({bracket: true, stop: s, target: tg});};
-const risk = t.riskUsd != null ? MINUS + usd0(t.riskUsd) + ' at the stop' : '', rew = t.rewardUsd != null ? '+' + usd0(t.rewardUsd) + ' at the target' + (t.rMultiple ? ' (' + F.n(t.rMultiple, 1) + ' R)' : '') : '';
+const risk = !pxMissing && t.riskUsd != null ? MINUS + usd0(t.riskUsd) + ' at the stop' : '', rew = !pxMissing && t.rewardUsd != null ? '+' + usd0(t.rewardUsd) + ' at the target' + (t.rMultiple ? ' (' + F.n(t.rMultiple, 1) + ' R)' : '') : '';
 return {on, swCls: 'sw' + (on ? ' on' : '') + (why ? ' off' : ''), rowCls: 'tk-swrow' + (why ? ' tk-dim' : ''), flip, why, whyOn: !!why, tip: why || (on ? 'Remove the stop and target' : 'Attach a stop and a target'),
 stop: on ? fld('stop') : null, target: on ? fld('target') : null, sum: [risk, rew].filter(Boolean).join(' · '), sumOn: on && !!(risk || rew),
 oca: 'Sent to IBKR as attached orders: when one fills, the other is cancelled.'};
@@ -241,7 +253,7 @@ openGtd: e => A.do.pop('ticket.gtd', e)};
 
 // Simulate › Day That Closes Early: the bar and the sentences of the next half day (Thu, Dec 24, 12:42 PM); the rest of the window stays on its own day
 const HALF = (() => {for (let i = 0; i < 60; i++) if ((KD.dayInfo(i) || {}).half) return i; return 0;})();
-KA.halfText = (A, s) => (A.st.ticket && A.st.ticket.half ? String(s || '').replace('until 4:00 PM', 'until 1:00 PM').replace('until 8:00 PM', 'until 5:00 PM') : s || '');
+KA.halfText = (A, s) => (A.st.ticket && A.st.ticket.half ? String(s || '').replace('until ' + F.hmIn(0, 960, {tz: true}), 'until ' + F.hmIn(HALF, 780, {tz: true})).replace('until ' + F.hmIn(0, 1200, {tz: true}), 'until ' + F.hmIn(HALF, 1020, {tz: true})) : s || '');
 KA.hoursMoment = A => (A.st.ticket && A.st.ticket.half ? {day: HALF, minute: 762} : A.moment);
 V.fhours = (A, c) => {
 const {d, opts} = c, kind = c.opt ? 'OPT' : 'STK';
@@ -250,12 +262,10 @@ const pop = c.st.ui.pop, menuOpen = !!pop && pop.id === 'ticket.hours';
 return KHR.vals({order, moment: KA.hoursMoment(A), set: c.mod ? undefined : k => A.do.draft({hours: k}), menuOpen, openMenu: e => A.do.pop('ticket.hours', e), closeMenu: () => A.do.pop(null)});
 };
 
-const ALGO_WHY = 'IB Adaptive works on limit and market orders in regular hours only.';
-const condText = (x, cancel) => (cancel ? 'Cancel if ' + x.sym + ' ' + (x.op === 'above' ? 'rises above ' : 'falls below ') : 'Send only when ' + x.sym + ' is ' + x.op + ' ') + n2(x.px);
-const hm = m => {const h = Math.floor(m / 60) % 24, mm = m % 60; return ((h + 11) % 12) + 1 + ':' + (mm < 10 ? '0' : '') + mm + ' ' + (h < 12 ? 'AM' : 'PM');};
-const parseTime = v => {const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm|a|p)?$/i.exec(String(v).trim()); if (!m) return {ok: false, error: 'Type a time such as 3:45 PM'}; let h = +m[1]; const mm = +(m[2] || 0), ap = (m[3] || '').toLowerCase();
-if (h > 23 || mm > 59) return {ok: false, error: 'Type a time such as 3:45 PM'}; if (ap[0] === 'p' && h < 12) h += 12; if (ap[0] === 'a' && h === 12) h = 0; if (!ap && h < 8) h += 12; return {ok: true, value: h * 60 + mm, note: ''};};
-const toMin = s => {const r = parseTime(s || ''); return r.ok ? r.value : null;};
+const condText = (x, c) => (x.kind === 'time' ? (c ? 'Cancel ' : 'Send only ') + (x.op || 'after') + ' ' + F.hmIn(x.day || 0, x.minute, {tz: true, refDay: 0}) : (c ? 'Cancel if ' + x.sym + ' ' + (x.op === 'above' ? 'rises above ' : 'falls below ') : 'Send only when ' + x.sym + ' is ' + x.op + ' ') + n2(x.px));
+const gaOf = v => (v && v.minute != null ? {day: v.day || 0, minute: v.minute} : typeof v === 'string' && v.trim() ? (r => (r.ok ? {day: r.day, minute: r.minute} : null))(KD.parseTimeInput(v, 0, 'ny')) : null);
+const parseTimeIn = (v, td) => {const r = KD.parseTimeInput(v, td); return r.ok ? {ok: true, value: {day: r.day, minute: r.minute}, r, note: ''} : {ok: false, error: 'Type a time such as ' + F.hmIn(td, 945)};};
+const gaStep = (g, dir, td) => {const a = Math.max((td - 1) * 1440 + 1200, Math.min(td * 1440 + 1199, (g ? g.day * 1440 + g.minute + dir * 15 : td * 1440 + 600))), d = Math.floor(a / 1440); return {day: d, minute: a - d * 1440};};
 
 V.fmore = (A, c) => {
 const {d, t, q} = c, open = !!c.ui.more, HX = KD.HOURS.sentences, always = d.hours === 'always', tk = c.tick;
@@ -272,11 +282,12 @@ prios: KD.ALGOS[0].priorities.map(p => ({label: p, k: 'tk-prio-' + p, cls: 'seg-
 const cx = (d.conditions && d.conditions[0]) || null, cc = d.cancelIf || null, cWhy = (cx ? IN.cond : cc ? IN.cancelIf : always ? HX.cond : IN.cond && IN.cancelIf ? IN.cond : '') || '';
 out.cond = {has: !!(cx || cc), none: !(cx || cc), text: cx ? condText(cx) : cc ? condText(cc, true) : '', why: cWhy, whyOn: !!cWhy, k: 'tk-cond',
 btnCls: 'btn sm' + (cWhy && !(cx || cc) ? ' off' : ''), edit: e => !(cWhy && !(cx || cc)) && A.do.pop('ticket.cond', e), remove: () => A.do.draft({conditions: [], cancelIf: null}), note: cc ? 'Limit and midprice orders only; set when the order is placed.' : 'IBKR holds the order until the condition is met.'};
-// good after a time
-const gWhy = always ? HX.gat : '', gm = toMin(d.goodAfter);
-out.ga = fieldVm(A, c, 'goodAfter', 'Good after', d.goodAfter || '', v => (String(v).trim() ? parseTime(v) : {ok: true, value: null, note: ''}), v => A.do.draft({goodAfter: v == null ? null : hm(v)}),
-{step: dir => A.do.draft({goodAfter: hm(Math.max(0, (gm == null ? 600 : gm) + dir * 15))}), upTip: 'Later by 15 minutes', dnTip: 'Earlier by 15 minutes'});
-out.ga.why = gWhy; out.ga.whyOn = !!gWhy; out.ga.wrap = 'tk-sub' + (gWhy ? ' tk-dim' : ''); out.ga.hint = 'ET, today. Blank sends it at once.';
+// good after a time (docs/TIME.md section 5)
+const gWhy = always ? HX.gat : '', td = KD.tradeDate(A.moment.day, A.moment.minute), ga = gaOf(d.goodAfter), gaLd = ga ? F.toZone(ga.day, ga.minute).day : null;
+out.ga = fieldVm(A, c, 'goodAfter', 'Good after', ga ? F.hmIn(ga.day, ga.minute) : '', v => (String(v).trim() ? parseTimeIn(v, td) : {ok: true, value: null, note: ''}), v => A.do.draft({goodAfter: v}),
+{step: dir => A.do.draft({goodAfter: gaStep(ga, dir, td)}), narrow: true, commitNow: true, empty: () => A.do.draft({goodAfter: null})});
+Object.assign(out.ga, {tz: (ga && gaLd !== td ? F.wd(gaLd) + ' ' : '') + F.tzName(), why: gWhy, whyOn: !!gWhy, wrap: 'tk-sub' + (gWhy ? ' tk-dim' : ''), ny: ga && !F.isNY() ? F.hmIn(ga.day, ga.minute, {zone: 'ny', tz: true}) + ', ' + F.dayLabel(ga.day) : '', hint: F.isNY() ? 'ET, today. Blank sends it at once.' : F.tzName() + ', trade date ' + F.dayShort(td) + '. Blank sends it at once.'});
+out.ga.nyOn = !!out.ga.ny;
 // iceberg: the size shown
 const iWhy = IN.iceberg || '';
 out.ice = fieldVm(A, c, 'iceberg', 'Show only', d.iceberg ? String(d.iceberg) : '', v => {if (!String(v).trim()) return {ok: true, value: null, note: ''}; const r = KU.qty(v, 'shares', {}); return r.ok && r.value >= t.shares ? {ok: false, error: 'Show fewer than the ' + n0(t.shares) + ' shares of the order'} : r;},
@@ -298,19 +309,25 @@ return out;
 const DAYS = (() => {const out = [], W = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']; for (let i = 0, day = 7; i < 10; i++, day += (i % 5 === 0 ? 3 : 1)) out.push({w: W[i % 5], n: day, label: 'Dec ' + day}); return out;})();
 V.overlay = (A, c) => {
 const pop = c.st.ui.pop, id = pop && pop.id, {d, q} = c, o = {gtd: {on: false}, cond: {on: false}, hmenu: {on: false}};
-if (id === 'ticket.gtd') o.gtd = {on: true, ...KA.place(A, {w: 236, h: 132}, {side: 'left', align: 'start', gap: 8}), days: DAYS.map(x => ({w: x.w, n: String(x.n), k: 'tk-gtd-' + x.n, cls: 'btn sm tk-day' + (d.gtd === x.label ? ' pri' : ''),
+if (id === 'ticket.gtd') o.gtd = {on: true, ...KA.place(A, {w: 236, h: 132}, {side: 'left', align: 'start', gap: 8}), days: DAYS.map(x => ({w: x.w, n: String(x.n), k: 'tk-gtd-' + x.n, cls: 'btn sm tk-day' + (d.gtd === x.label ? ' on' : ''),
 pick: () => {A.do.draft({tif: 'GTD', gtd: x.label}); A.do.pop(null);}})), title: 'Good till the end of'};
 if (id === 'ticket.cond') {
-const e = c.ui.ce || {}, cur = (d.conditions && d.conditions[0]) || d.cancelIf || {}, kind = e.kind || (d.cancelIf ? 'cancel' : 'send'), sym = e.sym != null ? e.sym : cur.sym || 'SPY', op = e.op || cur.op || 'above';
-const px = e.px != null ? e.px : cur.px ? n2(cur.px).replace(/,/g, '') : '', ok = !!KD.SY[String(sym).toUpperCase()], pq = A.q(String(sym).toUpperCase()), pr = KU.price(px, pq ? {bid: pq.bid, ask: pq.ask, last: pq.last, tick: 0.01} : {}), cWhy = kind === 'cancel' ? c.inert.cancelIf || '' : c.inert.cond || '';
-const set = p => A.put('ticket', u => ({ce: {kind, sym, op, px, ...u.ce, ...p}}));
-const err = !ok ? 'Unknown symbol.' : !pr.ok ? dot(pr.error) : cWhy;
-o.cond = {on: true, ...KA.place(A, {w: 300, h: 200}, {side: 'left', align: 'start', gap: 8}), sym, px, err, errOn: !!err && px !== '', last: pq ? 'Last ' + n2(pq.last) : '',
-kinds: [['send', 'Send Only When'], ['cancel', 'Cancel If']].map(([k, l]) => ({label: l, k: 'tk-ck-' + k, cls: 'seg-i' + (kind === k ? ' on' : ''), pick: () => set({kind: k})})),
-ops: [['above', 'Above'], ['below', 'Below']].map(([k, l]) => ({label: l, k: 'tk-co-' + k, cls: 'seg-i' + (op === k ? ' on' : ''), pick: () => set({op: k})})),
-onSym: ev => set({sym: ev.target.value.toUpperCase()}), onPx: ev => set({px: ev.target.value}),
-preview: ok && pr.ok ? condText({sym: String(sym).toUpperCase(), op, px: pr.value}, kind === 'cancel') + '.' : '', okCls: 'btn sm pri' + (err ? ' off' : ''), why: err,
-done: () => {if (err) return; const x = {kind: 'price', sym: String(sym).toUpperCase(), op, px: pr.value}; A.do.draft(kind === 'cancel' ? {cancelIf: x, conditions: []} : {conditions: [x], cancelIf: null}); A.put('ticket', {ce: null}); A.do.pop(null);},
+const e = c.ui.ce || {}, cur = (d.conditions && d.conditions[0]) || d.cancelIf || {}, kind = e.kind || (d.cancelIf ? 'cancel' : 'send'), by = e.by || (cur.kind === 'time' ? 'time' : 'price'), td = KD.tradeDate(A.moment.day, A.moment.minute);
+const sym = e.sym != null ? e.sym : cur.sym || 'SPY', op = e.op || (cur.kind === 'price' && cur.op) || 'above', top = e.top || (cur.kind === 'time' && cur.op) || 'after';
+const px = e.px != null ? e.px : cur.px ? n2(cur.px).replace(/,/g, '') : '', tm = e.tm != null ? e.tm : cur.kind === 'time' ? F.hmIn(cur.day || 0, cur.minute) : F.hmIn(td, 945);
+const U = String(sym).toUpperCase(), ok = !!KD.SY[U], pq = A.q(U), pr = KU.price(px, pq ? {bid: pq.bid, ask: pq.ask, last: pq.last, tick: 0.01} : {}), tr = parseTimeIn(tm, td), cWhy = (kind === 'cancel' ? c.inert.cancelIf : c.inert.cond) || '';
+const set = p => A.put('ticket', u => ({ce: {kind, by, sym, op, top, px, tm, ...u.ce, ...p}}));
+const seg = (arr, curV, pre, fn) => arr.map(([k, l]) => ({label: l, k: pre + k, cls: 'seg-i' + (curV === k ? ' on' : ''), pick: () => fn(k)}));
+const err = by === 'time' ? (!tr.ok ? dot(tr.error) : cWhy) : !ok ? 'Unknown symbol.' : !pr.ok ? dot(pr.error) : cWhy;
+const tNy = tr.ok && !F.isNY() ? tr.r.nyText : '', mkC = () => (by === 'time' ? {kind: 'time', op: top, day: tr.value.day, minute: tr.value.minute} : {kind: 'price', sym: U, op, px: pr.value});
+o.cond = {on: true, ...KA.place(A, {w: 316, h: by === 'time' ? 216 : 228}, {side: 'left', align: 'start', gap: 8}), isPrice: by === 'price', isTime: by === 'time', sym, px, tm, tTz: (tr.ok && tr.r.weekday ? tr.r.weekday + ' ' : '') + F.tzName(), tNy, tNyOn: !!tNy, err, errOn: !!err && (by === 'time' ? tm !== '' : px !== ''), last: pq ? 'Last ' + n2(pq.last) : '',
+kinds: seg([['send', 'Send Only When'], ['cancel', 'Cancel If']], kind, 'tk-ck-', k => set({kind: k})),
+bys: seg([['price', 'Price'], ['time', 'Time']], by, 'tk-cb-', k => set({by: k})),
+ops: seg([['above', 'Above'], ['below', 'Below']], op, 'tk-co-', k => set({op: k})),
+tops: seg([['after', 'After'], ['before', 'Before']], top, 'tk-ct-', k => set({top: k})),
+onSym: ev => set({sym: ev.target.value.toUpperCase()}), onPx: ev => set({px: ev.target.value}), onTm: ev => set({tm: ev.target.value}),
+preview: (by === 'time' ? tr.ok : ok && pr.ok) ? condText(mkC(), kind === 'cancel') + '.' : '', okCls: 'btn sm pri' + (err ? ' off' : ''), why: err,
+done: () => {if (err) return; const x = mkC(); A.do.draft(kind === 'cancel' ? {cancelIf: x, conditions: []} : {conditions: [x], cancelIf: null}); A.put('ticket', {ce: null}); A.do.pop(null);},
 cancel: () => {A.put('ticket', {ce: null}); A.do.pop(null);}};
 }
 if (id === 'ticket.hours') o.hmenu = {on: true, ...KA.place(A, {w: 300, h: 230}, {side: 'left', align: 'start', gap: 8})};
@@ -318,33 +335,36 @@ return o;
 };
 
 V.footer = (A, c) => {
-const {d, t} = c, rows = [];
+const {d, t, noLive, pxMissing} = c, rows = [];
 if (c.mod) return {rows, sentence: t.sentence, sentenceOn: !!t.sentence, warns: [], warnsOn: false, title: '', titleOn: false, pend: c.mod.v.pendingText || 'No change yet: edit a field above.', pendOn: true};
-const pa = t.positionAfter, bad = (t.fieldProblems || []).some(p => p.field !== 'qty'), DASH = '\u2014'; // review S11: no figures built on a price that does not hold
+const pa = t.positionAfter, bad = (t.fieldProblems || []).some(p => p.field !== 'qty'), DASH = '\u2014', ND = noLive ? '\u2013' : DASH, hidePx = bad || pxMissing; // review S11: no figures built on a price that does not hold
 if (c.opt) { // the option ticket's footer (2.5): premium × 100 × contracts, contracts after, a Keel estimate of buying power, the per-contract commission
 const cn = v => n0(Math.abs(v)) + (Math.abs(v) === 1 ? ' contract' : ' contracts');
-rows.push({label: 'Amount', value: bad ? DASH : usd(t.notional), sub: bad ? '' : n2(t.price) + ' × 100 × ' + n0(t.shares), k: 'tk-ft-amt'});
-rows.push({label: 'Position after', value: (pa.qty < 0 ? MINUS : '') + cn(pa.qty), sub: pa.qty ? (bad ? '' : 'average ' + n2(pa.avg)) : 'flat', k: 'tk-ft-pos'});
-rows.push(t.short ? {label: 'Margin', value: 'In the review', sub: 'IB preview', k: 'tk-ft-mgn', cls: 'muted'} : {label: 'Buying power after', value: bad ? DASH : n2(t.buyingPowerAfter), sub: 'Keel estimate', k: 'tk-ft-bp'});
+rows.push({label: 'Amount', value: hidePx ? ND : usd(t.notional), sub: hidePx ? '' : n2(t.price) + ' × 100 × ' + n0(t.shares), k: 'tk-ft-amt'});
+rows.push({label: 'Position after', value: (pa.qty < 0 ? MINUS : '') + cn(pa.qty), sub: pa.qty ? (hidePx ? '' : 'average ' + n2(pa.avg)) : 'flat', k: 'tk-ft-pos'});
+rows.push(t.short ? {label: 'Margin', value: 'In the review', sub: 'IB preview', k: 'tk-ft-mgn', cls: 'muted'} : {label: 'Buying power after', value: hidePx ? ND : n2(t.buyingPowerAfter), sub: 'Keel estimate', k: 'tk-ft-bp'});
 rows.push({label: 'Commission', value: 'Est. $' + n2(t.estCommission), sub: '$0.65 a contract', k: 'tk-ft-comm'});
 rows.forEach(r => {r.cls = r.cls || 'num'; r.subOn = !!r.sub;});
 const warns = (t.warnings || []).filter(x => x.text).map(x => ({text: x.text, cls: 'tk-warn tk-w'}));
 return {rows, sentence: t.sentence || '', sentenceOn: !!t.sentence, warns, warnsOn: warns.length > 0, title: 'If it fills', titleOn: true, pend: '', pendOn: false};
 }
-rows.push({label: 'Amount', value: bad ? DASH : usd(t.notional), sub: bad ? '' : F.n(t.pctNetLiq, 1) + '% of net liquidation', k: 'tk-ft-amt'});
-rows.push({label: 'Position after', value: (pa.qty > 0 ? '' : pa.qty < 0 ? MINUS : '') + n0(Math.abs(pa.qty)) + ' ' + d.sym, sub: pa.qty ? (bad ? '' : 'average ' + n2(pa.avg)) : 'flat', k: 'tk-ft-pos'});
-rows.push({label: 'Buying power after', value: bad ? DASH : n2(t.buyingPowerAfter), sub: '', k: 'tk-ft-bp'});
-if (t.riskUsd != null) rows.push({label: 'Loss at the stop', value: MINUS + usd(t.riskUsd).replace(MINUS, ''), sub: t.distanceToStopPct != null ? F.n(Math.abs(t.distanceToStopPct), 2) + '% away' : '', k: 'tk-ft-loss', cls: 'num down'});
-if (t.rewardUsd != null) rows.push({label: 'Gain at the target', value: '+' + usd(t.rewardUsd), sub: t.rMultiple ? F.n(t.rMultiple, 1) + ' R' : '', k: 'tk-ft-gain', cls: 'num up'});
+const qtyNeedsPx = pxMissing && (d.qtyMode || 'shares') !== 'shares';
+rows.push({label: 'Amount', value: hidePx ? ND : usd(t.notional), sub: hidePx ? '' : F.n(t.pctNetLiq, 1) + '% of net liquidation', k: 'tk-ft-amt'});
+rows.push({label: 'Position after', value: qtyNeedsPx ? ND : (pa.qty > 0 ? '' : pa.qty < 0 ? MINUS : '') + n0(Math.abs(pa.qty)) + ' ' + d.sym, sub: qtyNeedsPx ? '' : pa.qty ? (hidePx ? '' : 'average ' + n2(pa.avg)) : 'flat', k: 'tk-ft-pos'});
+rows.push({label: 'Buying power after', value: hidePx ? ND : n2(t.buyingPowerAfter), sub: '', k: 'tk-ft-bp'});
+if (t.riskUsd != null) rows.push({label: 'Loss at the stop', value: hidePx ? ND : MINUS + usd(t.riskUsd).replace(MINUS, ''), sub: hidePx ? '' : t.distanceToStopPct != null ? F.n(Math.abs(t.distanceToStopPct), 2) + '% away' : '', k: 'tk-ft-loss', cls: 'num' + (hidePx ? '' : ' down')});
+if (t.rewardUsd != null) rows.push({label: 'Gain at the target', value: hidePx ? ND : '+' + usd(t.rewardUsd), sub: hidePx ? '' : t.rMultiple ? F.n(t.rMultiple, 1) + ' R' : '', k: 'tk-ft-gain', cls: 'num' + (hidePx ? '' : ' up')});
 const w = c.wi;
-rows.push({label: 'Commission', value: 'Est. $' + n2(w ? w.commissionMin : t.estCommission) + ' – $' + n2(w ? w.commissionMax : t.estCommission), sub: '', k: 'tk-ft-comm'});
-if (w) rows.push({label: 'Initial margin', value: bad ? DASH : (w.initMarginChange >= 0 ? '+' : MINUS) + n2(Math.abs(w.initMarginChange)), sub: 'Keel estimate', k: 'tk-ft-mgn'});
+rows.push({label: 'Commission', value: hidePx ? ND : 'Est. $' + n2(w ? w.commissionMin : t.estCommission) + ' – $' + n2(w ? w.commissionMax : t.estCommission), sub: '', k: 'tk-ft-comm'});
+if (w) rows.push({label: 'Initial margin', value: hidePx ? ND : (w.initMarginChange >= 0 ? '+' : MINUS) + n2(Math.abs(w.initMarginChange)), sub: 'Keel estimate', k: 'tk-ft-mgn'});
 if (d.hours !== 'regular' && !c.opt) rows.push({label: 'Margin outside regular hours (IBKR estimate)', value: 'In the review', sub: 'IBKR sends it with the preview', k: 'tk-ft-ext', cls: 'muted'});
 rows.forEach(r => {r.cls = r.cls || 'num'; r.subOn = !!r.sub;});
 const warns = (t.warnings || []).filter(x => x.text).map(x => ({text: x.text, cls: 'tk-warn ' + (x.level === 'warn' ? 'tk-w' : 'tk-i')}));
 return {rows, sentence: KA.halfText(A, t.sentence || c.tk.sentence), sentenceOn: !!(c.tk.sentence), warns, warnsOn: warns.length > 0, title: 'If it fills', titleOn: true, pend: '', pendOn: false};
 };
 
+// a draft has no row of its own on the pages: the way back is the order window of the same stock or contract
+const kept = d => 'Draft kept: ' + (d.opt ? (KD.optionQuote(d.sym, d.opt) || {}).label || d.sym : d.sym) + '. Open its order window to continue.';
 V.actions = (A, c) => {
 const g = A.can.trade, ferr = c.fieldErr, why = !g.ok ? g.why : c.opts.ineligible ? 'IB says your account cannot trade this.' : ferr || c.own || (c.tk.canReview.ok ? '' : c.tk.canReview.why);
 const ok = !why, mo = c.mod && c.mod.o, review = () => {if (!ok) return; c.commit(); if (!mo) return A.do.review(); const p = {...(mo.pending || {})}; if (c.mtif !== mo.tif) p.tif = c.mtif; A.do.review({kind: 'modify', orderId: mo.id, patch: p});};
@@ -352,9 +372,9 @@ if (mo) return {ok, why: dot(why), whyOn: !!why, reviewCls: 'btn pri tk-rv' + (o
 close: () => {const had = !!mo.pending || c.mtif !== mo.tif; A.do.pending(mo.id, null); A.put('ticket', {mtif: null, tx: {}}); if (had) A.do.note({where: 'orders', text: 'Change discarded: the order works as before.'});},
 clear: () => {}, closeTip: 'Discard the change; the order keeps working as it is', clearTip: '', reviewTip: why || 'Review the change before anything is sent (Return)', closeLabel: 'Discard Change'};
 return {ok, why: dot(why), whyOn: !!why, reviewCls: 'btn pri tk-rv' + (ok ? '' : ' off'), review, label: c.mod ? 'Review Change…' : 'Review…',
-close: () => {const tch = c.d.touched; A.do.closeTicket(); if (tch) A.do.note({where: 'draft', text: 'Draft kept. Resume it from the Draft row.'});},
+close: () => {const tch = c.d.touched, text = kept(c.d); A.do.closeTicket(); if (tch) A.do.note({where: 'draft', text});},
 clear: () => {
-const old = {...c.d}, fresh = {type: 'LMT', qtyMode: 'shares', qty: c.opt ? 1 : 100, usd: null, entry: c.d.side === 'BUY' ? c.q.ask : c.q.bid, stop: null, target: null, bracket: false, tif: 'DAY', gtd: null,
+const old = {...c.d}, fresh = {type: 'LMT', qtyMode: 'shares', qty: c.opt ? 1 : 100, usd: null, entry: c.noLive ? null : (c.d.side === 'BUY' ? c.q.ask : c.q.bid), stop: null, target: null, bracket: false, tif: 'DAY', gtd: null,
 hours: c.st.prefs.hours === 'extended' && !c.opt ? 'extended' : 'regular', trail: null, algo: null, priority: null, conditions: [], cancelIf: null, adjust: null, goodAfter: null, iceberg: null,
 trigger: null, initStop: null, lmtOffset: null, offset: null, offsetMode: 'amt', cap: null, tifBefore: null, keepLmt: null, keepStp: null, keepTrg: null};
 A.do.draft(fresh); A.put('ticket', {tx: {}, said: ''});
@@ -376,12 +396,13 @@ const pg = /^(MIDPRICE|REL)$/.test(mo.type), pv = k => (pd[k] != null ? pd[k] : 
 d = A.memo('tk.mod', [mo, mtif], () => ({id: 'mod-' + mo.id, sym: mo.sym, side: mo.side, type: mo.type, qtyMode: 'shares', qty: pd.qty || mo.qty, usd: null, risk: null, entry: pg ? null : pd.px != null ? pd.px : mo.px, trigger: /^(STP LMT|MIT|LIT)$/.test(mo.type) ? pv('stop') : null,
 stop: null, target: null, bracket: false, tif: mtif, gtd: mo.gtd, hours: mo.hours, trail: pv('trail') || null, algo: mo.algo || null, priority: mo.priority || null, conditions: [], cancelIf: null, touched: true,
 initStop: pv('initStop') || null, lmtOffset: pv('lmtOffset'), offset: pv('offset'), offsetMode: mo.offsetMode || 'amt', cap: pg ? pv('px') || null : null}));
-tk = A.memo('tk.modt', [d, st.tick], () => {const t = KD.ticket(d, st.tick), hc = KD.orderCheck ? KD.orderCheck({...d, working: true}) : KD.hoursCheck({...d, working: true}), blocks = t.problems.filter(p => !/buying power|short/i.test(p) && !hc.problems.some(h => h.text === p));
+tk = A.memo('tk.modt', [d, st.tick, F.timeKey()], () => {const t = KD.ticket(d, st.tick), hc = KD.orderCheck ? KD.orderCheck({...d, working: true}) : KD.hoursCheck({...d, working: true}), blocks = t.problems.filter(p => !/buying power|short/i.test(p) && !hc.problems.some(h => h.text === p));
 return {...t, hoursCheck: hc, inert: hc.inert, blocks, canReview: {ok: !blocks.length, why: blocks[0] || ''}, sentence: KA.orderView(A, {...mo, ...(pd || {}), px: pg ? d.cap : d.entry, qty: d.qty, tif: mtif, stop: d.trigger, pending: null}).sentence};});
 } else tk = KA.ticketOf(A);
 const opt = !!d.opt && !!tk.oq, sq = A.q(d.sym), oq = opt ? tk.oq : null, q = opt ? {...sq, bid: oq.bid, ask: oq.ask, last: oq.last, bidSize: 0, askSize: 0} : sq, I = KD.SY[d.sym]; // an option ticket's fields are in the option's prices
+const ps = KA.twPrice(st, d.sym, opt ? d.opt : null), noLive = !ps.showQuote, pxMissing = noLive && !hasTypedPx(d);
 const pos = opt ? null : KA.positions(A).find(p => p.sym === d.sym && p.kind !== 'OPT'), held = opt ? tk.held || 0 : pos ? pos.qty : 0;
-const c = {st, d, ui, q, sq, oq, tick: opt ? oq.tick : tickOf(d.sym), I, opts, t: tk, tk, held, acct: KA.account(A), inert: tk.inert || {}, opt, offered: null, mod: mo ? {o: mo, v: KA.orderView(A, mo)} : null, mtif: mtif || d.tif, E: entryOfD(d)};
+const c = {st, d, ui, q, sq, oq, ps, noLive, pxMissing, isFrozen: ps.state === 'frozen', isDelayed: ps.state === 'delayed', tick: opt ? oq.tick : tickOf(d.sym), I, opts, t: tk, tk, held, acct: KA.account(A), inert: tk.inert || {}, opt, offered: null, mod: mo ? {o: mo, v: KA.orderView(A, mo)} : null, mtif: mtif || d.tif, E: entryOfD(d)};
 c.chk = A.memo('tk.chk', [d, !!mo, mtif], () => KD.orderCheck({sym: d.sym, kind: c.opt ? 'OPT' : 'STK', type: d.type, tif: mo ? mtif : d.tif, hours: d.hours, bracket: !!d.bracket, iceberg: d.iceberg, conditions: d.conditions, cancelIf: d.cancelIf, goodAfter: d.goodAfter, algo: d.algo, adjust: d.adjust, working: !!mo}));
 c.inert = c.chk.inert;
 c.pickType = x => {if (x.id === c.E.id || c.mod) return; const r = typePatch(c, x); A.put('ticket', {tx: {}, saidErr: false, said: r.said ? 'type:' + r.said : '', saidAt: r.said ? x.api.type + '|' + (r.p.tif || d.tif) + '|' + d.id : ''}); A.do.draft(r.p);};
@@ -392,9 +413,9 @@ const probs = {};
 (tk.blocks || []).forEach(p => {const f = fieldOf(p, d.type); if (f && !probs[f] && !/^(entry|trigger|trail)$/.test(f)) probs[f] = dot(p);});
 c.own = '';
 c.probs = probs;
-c.wi = mo || opt ? null : A.memo('tk.wi', [d, st.tick], () => {try {return KD.whatIf({sym: d.sym, side: d.side, type: 'LMT', qty: tk.shares, px: tk.price, hours: 'regular'});} catch (e) {return null;}}); // at the price the form shows, as the review previews it
-c.defStop = () => {const r = KU.price((d.side === 'BUY' ? '-' : '+') + '2%', {ref: tk.price, last: q.last, bid: q.bid, ask: q.ask, tick: c.tick}); return r.ok ? r.value : null;};
-c.defTarget = s => {const r = KU.price((d.side === 'BUY' ? '+' : '-') + (Math.abs(tk.price - s) * 2).toFixed(2), {ref: tk.price, last: q.last, bid: q.bid, ask: q.ask, tick: c.tick}); return r.ok ? r.value : null;};
+c.wi = mo || opt ? null : A.memo('tk.wi', [d, st.tick, ps.state], () => {try {return KD.whatIf({sym: d.sym, side: d.side, type: 'LMT', qty: tk.shares, px: tk.price, hours: 'regular'});} catch (e) {return null;}}); // at the price the form shows, as the review previews it
+c.defStop = () => {if (c.pxMissing) return null; const r = KU.price((d.side === 'BUY' ? '-' : '+') + '2%', {ref: tk.price, ...(noLive ? null : QB(q)), tick: c.tick}); return r.ok ? r.value : null;};
+c.defTarget = s => {if (c.pxMissing || !s) return null; const r = KU.price((d.side === 'BUY' ? '+' : '-') + (Math.abs(tk.price - s) * 2).toFixed(2), {ref: tk.price, ...(noLive ? null : QB(q)), tick: c.tick}); return r.ok ? r.value : null;};
 return c;
 };
 
@@ -468,9 +489,9 @@ return false;
 },
 esc: A => {
 if (!A.st.draft) return false;
-const tch = A.st.draft.touched;
+const tch = A.st.draft.touched, text = kept(A.st.draft);
 A.do.closeTicket(); A.put('ticket', {tx: {}, said: ''});
-if (tch) A.do.note({where: 'draft', text: 'Draft kept. Resume it from the Draft row.'});
+if (tch) A.do.note({where: 'draft', text});
 return true;
 },
 });

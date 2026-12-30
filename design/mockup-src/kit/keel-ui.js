@@ -87,7 +87,7 @@ const drag = (e, h) => {
   const noDrag = (v) => v.preventDefault();
   const wire = (f) => {
     [[kind + 'move', onMove], [UP, onUp], ['pointercancel', onLost], ['contextmenu', onLost], ['dragstart', noDrag]].forEach((p) => D[f](p[0], p[1], true));
-    W[f]('keydown', onKey, true); W[f]('blur', onLost); // the window hears Esc before the board does
+    W[f]('keydown', onKey, true); W[f]('blur', onLost); // the window hears Esc first
   };
   S.userSelect = S.webkitUserSelect = 'none';
   wire('addEventListener');
@@ -117,23 +117,26 @@ const esc = (levels) => {
 };
 
 // -- popovers and menus
-// place(anchor, size, {side, align, gap, bounds}) → {x, y, side, origin, arrow}: a popover that stays inside the window
+// place(anchor, size, {side, align, gap, bounds, tip}) → {x, y, side, origin, arrow}: a popover that stays inside the window
+// tip: its arrow stands at the middle of the anchor and the popover gives way (25: the corner, 14, and half the arrow, 11)
 const place = (a, s, o) => {
   o = o || {};
   const b = o.bounds || { x: 8, y: 8, w: 1424, h: 884 }, gap = o.gap ?? 6, want = o.side || 'bottom', al = o.align || 'start';
   const V = want === 'top' || want === 'bottom'; // above or below: the main axis is y
-  const axis = (y) => (y ? [a.y, a.h || 0, s.h, b.y, b.h] : [a.x, a.w || 0, s.w, b.x, b.w]); // anchor start and size, popover size, bounds
-  const [m0, mS, pS, bm, bS] = axis(V), [c0, cS, qS, bc, bQ] = axis(!V); // main axis, cross axis
-  const after = bm + bS - (m0 + mS + gap), before = m0 - gap - bm; // room past the anchor and before it
+  const axis = (y) => (y ? [a.y, a.h || 0, s.h, b.y, b.h] : [a.x, a.w || 0, s.w, b.x, b.w]);
+  const [m0, mS, pS, bm, bS] = axis(V), [c0, cS, qS, bc, bQ] = axis(!V);
+  const after = bm + bS - (m0 + mS + gap), before = m0 - gap - bm;
   let fwd = want === 'bottom' || want === 'right';
-  if ((fwd ? after : before) < pS && (fwd ? before : after) > (fwd ? after : before)) fwd = !fwd; // flip to the roomier side
+  if ((fwd ? after : before) < pS && (fwd ? before : after) > (fwd ? after : before)) fwd = !fwd; // flip
   const fit = (v, lo, size, room) => clamp(Math.round(v), lo, Math.max(lo, Math.floor(lo + room - size)));
   const m = fit(fwd ? m0 + mS + gap : m0 - gap - pS, bm, pS, bS);
   let c = al === 'center' ? c0 + cS / 2 - qS / 2 : al === 'end' ? c0 + cS - qS : c0;
-  if (al === 'start' && c + qS > bc + bQ && c0 + cS - qS >= bc) c = c0 + cS - qS; // no room: line up the far edges
+  if (al === 'start' && c + qS > bc + bQ && c0 + cS - qS >= bc) c = c0 + cS - qS; // no room: far edges
   else if (al === 'end' && c < bc && c0 + qS <= bc + bQ) c = c0;
+  const mid = c0 + cS / 2, pad = Math.min(o.tip ? 25 : 20, qS / 2);
+  if (o.tip) c = clamp(c, mid - qS + pad, mid - pad);
   c = fit(c, bc, qS, bQ);
-  const off = c0 + cS / 2 - c, pad = Math.min(20, qS / 2), edge = fwd ? '0' : '100%', og = r2(clamp(off, 0, qS)) + 'px';
+  const off = mid - c, edge = fwd ? '0' : '100%', og = r2(clamp(off, 0, qS)) + 'px';
   return { x: V ? c : m, y: V ? m : c, side: V ? (fwd ? 'bottom' : 'top') : fwd ? 'right' : 'left', origin: V ? og + ' ' + edge : edge + ' ' + og, arrow: r2(clamp(off, pad, qS - pad)) };
 };
 
@@ -162,7 +165,7 @@ const price = (text, ctx) => {
 const convertQty = (from, to, v, ctx) => {
   if (from === to) return v;
   ctx = ctx || {};
-  const worth = (mode) => (mode === 'usd' ? +ctx.entry : mode === 'risk' ? Math.abs(ctx.entry - ctx.stop) : 1); // one share in that unit
+  const worth = (mode) => (mode === 'usd' ? +ctx.entry : mode === 'risk' ? Math.abs(ctx.entry - ctx.stop) : 1);
   const a = worth(from), b = worth(to);
   if (!(v >= 0) || !(a > 0) || !(b > 0)) return null;
   return to === 'shares' ? Math.floor(v / a + 1e-9) : r2((v / a) * b);
@@ -206,7 +209,7 @@ const ticker = (fn, opts) => {
   const poke = () => { if (iv == null) iv = setInterval(() => fn(++n), every); clearTimeout(to); to = setTimeout(stop, idle); };
   return { poke, stop, running: () => iv != null };
 };
-// undo() → {push({label, undo}) → id, take(id) runs it (no id: the newest), drop(id), list()} for Undo toasts
+// undo() → {push({label, undo}) → id, take(id) runs it (no id: the newest), drop(id), list()}
 const undo = () => {
   const q = [];
   let seq = 0;

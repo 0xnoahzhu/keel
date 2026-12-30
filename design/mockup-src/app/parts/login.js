@@ -2,7 +2,7 @@
    to change it; the other one is reached by signing in to IB Gateway with it (r13/ACCOUNT.md). Only a login that holds several accounts gets a menu, with exactly these accounts.
    No fragment: the toolbar draws KA.parts.login.title(A), part chrome the banner, part settings the line KA.parts.login.line(A). Commands login.<key> and login.refuse stand in Simulate. */
 (() => {
-const ONLY_PAPER = 'Keel works with paper accounts only for now, and has closed the connection. This IB Gateway is signed in to another account.';
+const ONLY_PAPER = 'Keel works with paper accounts only for now, and has closed the connection. Another account is signed in.';
 const typed = A => {const st = A.st; return Object.keys(st.parked || {}).length + (st.draft && st.draft.touched ? 1 : 0);};
 const group = A => KA.logins[A.st.signed];
 const orders = (n, tail) => (n ? (n === 1 ? 'The order' : 'The ' + n + ' orders') + ' you were writing ' + (n === 1 ? 'is ' : 'are ') + tail : '');
@@ -11,25 +11,25 @@ const go = (A, key) => {
   const st = A.st, was = st.acct, from = st.signed, n = typed(A);
   if (!A.do.login(key)) return;
   const now = A.st.acct, more = group(A).length - 1, own = from === key && now === was;
-  A.put('login', {said: own ? null : {title: 'IB Gateway is signed in to ' + KA.acctName(now) + (more ? ' and ' + more + ' more' : '') + ' now.',
+  A.put('login', {said: own ? null : {title: 'Signed in to ' + KA.acctName(now) + (more ? ' and ' + more + ' more' : '') + ' now.',
     text: now === was ? '' : orders(n, 'kept with ' + KA.badge(was).account + '.') || orders(typed(A), 'still here.')}});
 };
 // title(A): the account under the page's name
 const title = A => {
   const st = A.st, b = KA.badge(), g = group(A), many = g.length > 1, up = st.conn.up, kind = b.mode.toLowerCase(), other = kind === 'live' ? 'the paper one' : 'the live one';
-  const tip = !up ? 'The account IB Gateway was signed in to last.'
-    : 'IB Gateway is signed in to this ' + kind + ' account; for ' + other + ', sign in to IB Gateway with it.';
+  const tip = !up ? 'The account that was signed in last.'
+    : 'This ' + kind + ' account is signed in; for ' + other + ', sign in to IBKR with it.';
   const open = e => {const x = KU.box(e.currentTarget, A._r.root, 1440); if (e.preventDefault) e.preventDefault();
     A.do.ctx({x: x.x, y: x.y + x.h + 3}, g.map(id => ({label: KA.accts[id].id, chk: id === st.acct, run: () => A.do.account(id)})), {at: g.indexOf(st.acct)});};
   const vw = !!st.conn.viewOnly || !!st.prefs.viewOnly;
-  return {view: up && vw, viewTip: (st.conn.viewOnly ? 'The Read-Only API is on in IB Gateway' : 'View only in Keel is on') + ': orders cannot be sent, changed or cancelled.', viewOpen: () => A.do.settings('connection'), one: !many, many, num: b.account, hasNum: !!b.account, mode: b.mode, cls: b.cls, tip, manyTip: 'Your ' + g.length + ' ' + kind + ' accounts of this login', say: 'Account: ' + b.mode + (b.account ? ' ' + b.account : ''), open,
+  return {view: up && vw, viewTip: (st.conn.viewOnly ? 'Read-Only API is on' : 'View only in Keel is on') + ': orders cannot be sent, changed or cancelled.', viewOpen: () => A.do.settings('connection'), one: !many, many, num: b.account, hasNum: !!b.account, mode: b.mode, cls: b.cls, tip, manyTip: 'Your ' + g.length + ' ' + kind + ' accounts of this login', say: 'Account: ' + b.mode + (b.account ? ' ' + b.account : ''), open,
     key: e => {if (!A.st.ui.ctx && (e.key === 'ArrowDown' || e.key === ' ' || e.key === 'Enter')) {e.stopPropagation(); open(e);}}, keep: e => {if (e && e.preventDefault) e.preventDefault();}};
 };
 // line(A): what the login is, for Settings \u203A Connection
 const line = A => {
   const c = A.st.conn, g = group(A), b = KA.badge();
-  if (!c.up) return {on: false, off: true, again: () => A.do.reconnect(), text: 'Not connected since ' + c.lostAt + '.', help: c.refused ? ONLY_PAPER : 'Live or paper follows the login of IB Gateway.'};
-  return {on: true, off: false, text: '', mode: b.mode, cls: b.cls, nums: g.map(id => KA.accts[id].id).join(', '), help: 'Live or paper follows the login of IB Gateway.'};
+  if (!c.up) return {on: false, off: true, again: () => A.do.reconnect(), text: 'Not connected since ' + c.lostAt + '.', help: c.refused ? ONLY_PAPER : 'Live or paper follows the login.'};
+  return {on: true, off: false, text: '', mode: b.mode, cls: b.cls, nums: g.map(id => KA.accts[id].id).join(', '), help: 'Live or paper follows the login.'};
 };
 KA.part('login', {
   init: () => ({said: null, used: null}),

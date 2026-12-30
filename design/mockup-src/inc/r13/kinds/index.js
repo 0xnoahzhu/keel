@@ -27,7 +27,7 @@ function QK10(SYM, st, set, ctx) {
     // no gap is neither a gain nor a loss: plain, without a sign (VIX opened at its previous close)
     Math.abs(gap) < Math.pow(10, -dp) / 2 ? F.text('Gap at the open', nn(0), { tip: 'Open against the previous close ' + nn(q.prevClose) })
       : F.signed('Gap at the open', gap, dp, { tip: 'Open against the previous close ' + nn(q.prevClose) }),
-    F.meter(reg.label + ' session', inReg ? hm(left) + ' left' : 'Closed', inReg ? done : 0, { tip: 'An index is calculated ' + fm.hm(reg.start) + ' to ' + fm.hm(reg.end) + ' ET only' }),
+    F.meter(reg.label + ' session', inReg ? hm(left) + ' left' : 'Closed', inReg ? done : 0, { tip: 'An index is calculated ' + fm.hmIn(T.td, reg.start) + ' to ' + fm.hmIn(T.td, reg.end, { tz: true }) + ' only' }),
     F.range('52 weeks', y.week52Low, y.week52High, q.last, { tip: '52-week low and high; the dot is the last' }),
     proxy ? F.text(proxy, fm.n(pq.last, fm.dp(proxy)) + '  ' + QP.arrow(pq.chg) + ' ' + fm.pct(pq.chgPct), { tone: QP.dir(pq.chg), tip: KD.SY[proxy].name + ', the ETF Keel trades for this index' })
       : F.text('Previous close', nn(q.prevClose)),

@@ -5,7 +5,6 @@ const F = KD.fmt, M = '−', D = '–';
 const sg = (v, d = 2) => (v == null ? D : F.sg(v, d)), nn = (v, d = 2) => (v == null ? D : F.n(v, d)), pc = v => (v == null ? '' : v >= 0 ? ' up' : ' down');
 const SES = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', regular: 'Regular', after: 'After-hours', weekend: 'Weekend'};
 const TABS = [['positions', 'Positions'], ['orders', 'Orders'], ['filled', 'Filled'], ['cancelled', 'Cancelled']];
-const KINDS = {positions: 'position', orders: 'order', filled: 'fill', cancelled: 'cancel'};
 const isOpt = p => p.kind === 'OPT';
 const optName = p => p.sym + ' ' + p.expiry.replace(/ \d{4}$/, '') + ' ' + F.n(p.strike, 0) + (p.right === 'P' ? ' Put' : ' Call');
 // The columns (2026-12-24; the owner: "look at Tape's columns too", its names, short ones, the earnings date): Tape's catalog as far as stocks, ETFs and options have such a value and IB Gateway
@@ -44,7 +43,7 @@ const COLS = [
   c('opn', 'Quote', 'Chg. since open', 62, (A, p) => {const q = Q(A, p); return q && q.open ? [q.last - q.open, sg(q.last - q.open)] : NIL;}, 'Last minus today’s open', pnl),
   c('opnp', 'Quote', 'Chg. since open %', 64, (A, p) => {const q = Q(A, p); return q && q.open ? pctOf((q.last / q.open - 1) * 100) : NIL;}, 'Last against today’s open', pnl),
   c('lsz', 'Quote', 'Last size', 60, (A, p) => {const q = Q(A, p); return q ? big(q.lastSize) : NIL;}, 'Size of the last trade', live),
-  c('ltm', 'Quote', 'Last time', 84, (A, p) => {const n = isOpt(p) ? 47 * 60 : 52 * 60 + Math.floor(rnd(p, 3) * 9); return [n, '1:' + String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0') + ' PM'];}, 'Time of the last trade', live),
+  c('ltm', 'Quote', 'Last time', 84, (A, p) => {const n = isOpt(p) ? 47 * 60 : 52 * 60 + Math.floor(rnd(p, 3) * 9); return [n, F.hmIn(0, 780 + Math.floor(n / 60), {sec: n % 60, refDay: 0})];}, 'Time of the last trade', live),
   c('lex', 'Quote', 'Last exch', 66, txt(p => ex(p, 5)), 'Exchange of the last trade', text),
   {id: 'bid', label: 'Bid', g: 'Quote', w: 62, num: true, live: true, f: q2('bid'), tip: 'Best bid'},
   {id: 'ask', label: 'Ask', g: 'Quote', w: 62, num: true, live: true, f: q2('ask'), tip: 'Best ask'},
@@ -64,7 +63,7 @@ const COLS = [
   c('rth', 'Quote', 'Last RTH', 62, onStk((A, p) => num2(A.q(p.sym) && A.q(p.sym).last)), 'Last trade in regular hours', live),
   c('halt', 'Quote', 'Halted', 54, txt(() => 'No'), 'Whether trading is halted', text),
   c('data', 'Quote', 'Data', 60, txt(p => (Y(p).dataType === 'delayed' ? 'Delayed' : 'Live')), 'Live, delayed or frozen, as your subscriptions give it', text),
-  c('earn', 'Dividends & earnings', 'Earnings', 92, onStk((A, p) => {const e = Y(p).earnings; return e ? [e.dte, e.short + ' · ' + e.dte + ' d'] : etf(p) ? null : NIL;}), 'Next earnings date and the days until then: an estimate from IB’s scanner'),
+  c('earn', 'Dividends & earnings', 'Earnings', 96, onStk((A, p) => {const e = Y(p).earnings; return e ? [e.dte, e.short + ' · ' + e.dte + ' d'] : etf(p) ? null : NIL;}), 'Next earnings date and the days until then: an estimate from IB’s scanner'),
   c('ddt', 'Dividends & earnings', 'Next div. date', 86, onStk((A, p) => {const d = Y(p).dividend; return d && d.nextDate ? [Date.parse(d.nextDate), d.nextDate.replace(/ \d{4}$/, '')] : NIL;}), 'Next dividend date'),
   c('dam', 'Dividends & earnings', 'Next div.', 60, onStk((A, p) => {const d = Y(p).dividend; return d ? num2(d.nextAmount) : NIL;}), 'Next dividend, per share'),
   c('dn12', 'Dividends & earnings', 'Div. next 12m', 80, onStk((A, p) => {const d = Y(p).dividend; return d ? num2(d.next12m) : NIL;}), 'Expected dividends of the next 12 months, per share'),
@@ -87,7 +86,7 @@ const COLS = [
   c('v3', 'Statistics', 'Vol 3m', 62, onStk((A, p) => big(optCount(p, 19, .0051))), 'Volume of the last 3 minutes', live), c('v5', 'Statistics', 'Vol 5m', 62, onStk((A, p) => big(optCount(p, 19, .0087))), 'Volume of the last 5 minutes', live), c('v10', 'Statistics', 'Vol 10m', 62, onStk((A, p) => big(optCount(p, 19, .0169))), 'Volume of the last 10 minutes', live),
   c('apx', 'Statistics', 'Auction price', 76, onStk(() => NIL), 'Price the opening or closing auction would give', live), c('avl', 'Statistics', 'Auction volume', 82, onStk(() => NIL), 'Shares paired in the auction', live),
   c('imb', 'Statistics', 'Imbalance', 70, onStk(() => NIL), 'Shares without a match in the auction', live), c('rimb', 'Statistics', 'Reg. imbalance', 82, onStk(() => NIL), 'The exchange’s official imbalance', live),
-  {id: 'beta', label: 'Beta', g: 'Risk', w: 56, num: true, v: p => p.beta, t: p => nn(p.beta), tip: 'Against SPY, counted by Keel from IB’s daily candles; IB Gateway has no beta'},
+  {id: 'beta', label: 'Beta', g: 'Risk', w: 56, num: true, v: p => p.beta, t: p => nn(p.beta), tip: 'Against SPY, counted by Keel from IB’s daily candles; IBKR has no beta'},
   {id: 'bwd', label: 'Beta-weighted delta', g: 'Risk', w: 130, num: true, live: true, v: p => p.betaWeightedDelta, t: p => (p.betaWeightedDelta == null ? D : F.n(p.betaWeightedDelta, 0) + ' SPY'), tip: 'The position’s delta in SPY shares, weighted by beta'},
   {id: 'delta', label: 'Position delta', g: 'Risk', w: 90, num: true, v: p => (isOpt(p) ? p.delta * p.qty * p.mult : p.qty), t: p => F.n(isOpt(p) ? p.delta * p.qty * p.mult : p.qty, 0), tip: 'Delta of the whole position: it moves like so many shares'},
   {id: 'gamma', label: 'Position gamma', g: 'Risk', w: 96, num: true, v: p => (isOpt(p) ? p.gamma * p.qty * p.mult : null), t: p => (isOpt(p) ? F.n(p.gamma * p.qty * p.mult, 2) : ''), tip: 'Gamma of the whole position'},
@@ -105,25 +104,25 @@ const COLS = [
   c('ot', 'Options', 'Theta', 54, onOpt((A, p) => num2(p.theta)), 'Theta of one contract, per share and day', live), c('ov', 'Options', 'Vega', 54, onOpt((A, p) => num2(p.vega)), 'Vega of one contract, per share and point of volatility', live),
   c('upx', 'Options', 'Und. price', 66, onOpt((A, p) => num2(p.underlyingLast)), 'Price of the underlying in IB’s option model', live), c('mod', 'Options', 'Model price', 74, onOpt((A, p) => num2(p.last + 0.02)), 'What IB’s option model says it is worth', live),
   c('pvd', 'Options', 'PV dividends', 80, onOpt(() => num2(0)), 'Present value of the dividends until expiration'), c('oi', 'Options', 'OI', 62, onOpt((A, p) => big(4218)), 'Open interest of the option'),
-  c('mult', 'Options', 'Mult.', 48, onOpt((A, p) => [p.mult, String(p.mult)]), 'Shares behind one contract'), c('ltd', 'Options', 'Last trade', 118, onOpt((A, p) => [p.dte, p.expiry.replace(/ \d{4}$/, '') + ', 4:00 PM']), 'Last trading day and time'),
+  c('mult', 'Options', 'Mult.', 48, onOpt((A, p) => [p.mult, String(p.mult)]), 'Shares behind one contract'), c('ltd', 'Options', 'Last trade', 118, onOpt((A, p) => [p.dte, F.dateTime(p.dte, 960, {style: 'short'})]), 'Last trading day and time'),
   c('nav', 'ETF', 'NAV', 62, onEtf((A, p) => num2(p.last * 0.9998)), 'Net asset value of the fund', live), c('navh', 'ETF', 'NAV high', 66, onEtf((A, p) => num2(A.q(p.sym).high * 0.9998)), 'Today’s highest net asset value', live), c('navl', 'ETF', 'NAV low', 66, onEtf((A, p) => num2(A.q(p.sym).low * 0.9998)), 'Today’s lowest net asset value', live),
   c('exch', 'Contract', 'Exchange', 70, txt(p => (isOpt(p) ? 'SMART' : Y(p).primaryExchange)), 'Where it is listed', text), c('cls', 'Contract', 'Class', 54, txt(p => (isOpt(p) ? p.sym : Y(p).primaryExchange === 'NASDAQ' ? 'NMS' : p.sym)), 'Trading class', text),
   c('loc', 'Contract', 'Local symbol', 150, txt(p => (isOpt(p) ? p.sym + '  261218P00340000' : p.sym)), 'The exchange’s own symbol', text), c('con', 'Contract', 'Con ID', 80, (A, p) => {const v = isOpt(p) ? 748120335 : Y(p).conId; return [v, String(v)];}, 'IBKR’s number of the contract'),
   c('ind', 'Contract', 'Industry', 110, onStk(txt(p => Y(p).industry)), 'Industry, as IBKR sorts it', text), c('cat', 'Contract', 'Category', 120, onStk(txt(p => Y(p).category)), 'Category within the industry', text), c('sub', 'Contract', 'Subcategory', 170, onStk(txt(p => Y(p).subcategory)), 'Subcategory within the industry', text),
   c('sty', 'Contract', 'Stock type', 76, onStk(txt(p => (etf(p) ? 'ETF' : 'Common'))), 'Common stock, ADR, ETF …', text), c('tick', 'Contract', 'Min tick', 58, (A, p) => num2(0.01), 'Smallest step of its price'),
-  c('thr', 'Contract', 'Trading hours', 140, txt(p => (isOpt(p) ? '9:30 AM – 4:00 PM' : '9:00 PM – 8:00 PM')), 'Today’s trading hours, New York time', text), c('rhr', 'Contract', 'Regular hours', 130, txt(() => '9:30 AM – 4:00 PM'), 'Today’s regular hours, New York time', text),
+  c('thr', 'Contract', 'Trading hours', 140, txt(p => (isOpt(p) ? F.span(0, 570, 0, 960, {sep: ' – ', collapse: false}) : F.span(-1, 1260, 0, 1200, {sep: ' – ', collapse: false}))), 'Today’s trading hours', text), c('rhr', 'Contract', 'Regular hours', 130, txt(() => F.span(0, 570, 0, 960, {sep: ' – ', collapse: false})), 'Today’s regular hours', text),
 ];
 const CI = {}; COLS.forEach(x => {CI[x.id] = x;});
 const DEF = ['sym', 'qty', 'avg', 'tc', 'last', 'day', 'unr', 'mv', 'pct', 'earn'];
 const SCEN = [{id: 'sym'}, {id: 'qty'}, {id: 'last'}, {id: 'spx', label: 'Scenario price', w: 100, num: true}, {id: 'spnl', label: 'Scenario P&L', w: 100, num: true, pnl: true}, {id: 'share', label: 'Share of the move', w: 116, num: true}];
 const colList = s => (s.cols || DEF).filter(id => CI[id]);
-const widthOf = (s, id) => Math.max(CI[id].w, Math.min(640, (s.widths && s.widths[id]) || CI[id].w));
+const colW = id => (id === 'ltm' && !F.isNY() ? 124 : Math.round(CI[id].w * (id === 'sym' ? 14 / 13 : 1.16))), widthOf = (s, id) => Math.max(colW(id), Math.min(640, (s.widths && s.widths[id]) || colW(id)));
 // the column model's pure moves (tests use them)
 const model = {
   move: (cols, id, to) => {const a = cols.filter(x => x !== id); to = Math.max(1, Math.min(a.length, to)); if (id === 'sym') return cols.slice(); a.splice(to, 0, id); return a;},
   hide: (cols, id) => (id === 'sym' ? cols.slice() : cols.filter(x => x !== id)),
   show: (cols, id) => (cols.includes(id) || !CI[id] ? cols.slice() : [...cols, id]),
-  width: (id, w) => Math.max(CI[id].w, Math.min(640, Math.round(w))),
+  width: (id, w) => Math.max(colW(id), Math.min(640, Math.round(w))),
 };
 const qcell = (A, p, k) => {
   if (isOpt(p)) return D;
@@ -142,8 +141,8 @@ const posActs = (A, p) => {
   const g = gate(A), why = g.ok ? '' : g.why, opt = isOpt(p), sym = p.sym, long = p.qty > 0;
   const chain = () => A.do.symbol(sym, {page: 'trade', view: 'options'}), oc = opt ? {expiryId: p.expiryId, strike: p.strike, right: p.right} : null; // an option row's Add and Reduce open the option ticket for its contract (r13/ORDER-WINDOW-TYPES.md 2.5)
   return [
-    btn('Add', 'pf-add-' + p.id, opt ? () => A.do.ticket({sym, opt: oc, side: long ? 'BUY' : 'SELL', qty: 1}) : () => A.do.ticket({sym, side: long ? 'BUY' : 'SELL'}), why),
-    btn('Reduce', 'pf-red-' + p.id, opt ? () => A.do.ticket({sym, opt: oc, side: long ? 'SELL' : 'BUY', qty: 1}) : () => A.do.ticket({sym, side: long ? 'SELL' : 'BUY', qty: Math.min(100, Math.abs(p.qty))}), why),
+    btn('Add', 'pf-add-' + p.id, opt ? () => A.do.ticket({sym, opt: oc, side: long ? 'BUY' : 'SELL'}) : () => A.do.ticket({sym, side: long ? 'BUY' : 'SELL'}), why),
+    btn('Reduce', 'pf-red-' + p.id, opt ? () => A.do.ticket({sym, opt: oc, side: long ? 'SELL' : 'BUY'}) : () => A.do.ticket({sym, side: long ? 'SELL' : 'BUY', suggestQty: Math.min(100, Math.abs(p.qty))}), why),
     btn('Close…', 'pf-close-' + p.id, () => A.do.review({kind: 'close', positionId: p.id}), why),
     btn('Options', 'pf-opt-' + p.id, chain, ''),
   ];
@@ -159,8 +158,6 @@ const posMenu = (A, p) => e => {
     {label: 'Show ' + sym + ' on Chart', run: () => A.do.symbol(sym, {page: 'trade', view: 'chart'})}, {label: 'Open ' + sym + ' Option Chain', run: () => a[3].run()},
     os.length ? {label: 'Show Orders for ' + sym, run: () => A.put('portfolio', {tab: 'orders', symFilter: sym})} : {label: 'Show Orders for ' + sym, off: true, why: 'No working orders on ' + sym + '.'}, {sep: true}, {label: 'Make Card\u2026', run: () => A.cmd('makeCard')}]));
 };
-// the order window's types (r13/ORDER-WINDOW-TYPES.md): the price an order is shown and changed by, and its field in a modify ('px' or 'stop'; a trailing order's trail is changed in the window)
-const MAINK = x => (/^(MIT|LIT)$/.test(x.type) ? 'stop' : 'px');
 const NOPX = x => /^(MTL|MIDPRICE|REL|SNAP MID|SNAP MKT|MOC)$/.test(x.type) || (x.type === 'MKT'); // priced by the market: no distance
 const trNow = (A, x) => {const q = A.q(x.sym), a = !x.trail || !q ? 0 : x.trail.amt > 0 ? +x.trail.amt : (q.last * (+x.trail.pct || 0)) / 100; return x.initStop > 0 ? +x.initStop : a ? Math.round((q.last + ((x.type === 'TRAIL MIT' ? x.side !== 'BUY' : x.side === 'BUY') ? a : -a)) * 100) / 100 : null;};
 // the field a working order of each type is changed by in the Modify popover (review M2; the same map as the preview's inline Modify): key, label, value now; null: quantity only
@@ -187,7 +184,7 @@ const legsOf = (p, os) => {
   for (const k in L) L[k].sort((a, b) => Math.abs((a.px || 0) - p.last) - Math.abs((b.px || 0) - p.last));
   return L;
 };
-const EDIT = ['entry', 'stop', 'target'], ECOL = {entry: {id: 'entry', label: 'Entry', w: 148, num: true}, stop: {id: 'stop', label: 'Stop', w: 148, num: true}, target: {id: 'target', label: 'Target', w: 148, num: true}};
+const ECOL = {entry: {id: 'entry', label: 'Entry', w: 148, num: true}, stop: {id: 'stop', label: 'Stop', w: 148, num: true}, target: {id: 'target', label: 'Target', w: 148, num: true}};
 // a typed price: a number, bid, ask, last, or +1% / -2% of the cell's price
 const parsePx = (t, q, base) => {
   t = String(t).trim().toLowerCase().replace(M, '-').replace(/,/g, '');
@@ -196,21 +193,36 @@ const parsePx = (t, q, base) => {
   const v = parseFloat(t); return isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
 };
 const qtyWords = (p, t) => {const n = parseInt(String(t).replace(/,/g, ''), 10); if (!(n >= 0) || n === Math.abs(p.qty)) return {ok: false, text: 'Type the quantity you want to hold.'}; const d = n - Math.abs(p.qty), long = p.qty > 0, buy = long ? d > 0 : d < 0; return {ok: true, n: Math.abs(d), side: buy ? 'BUY' : 'SELL', text: (buy ? 'Buy ' : 'Sell ') + F.n(Math.abs(d), 0) + ' to reach ' + F.n(n, 0) + ' (Return parks a draft)'};};
-const setCols = (A, patch, text) => {const s = A.st.portfolio, prev = {cols: s.cols, widths: s.widths}; A.put('portfolio', patch); A.do.note({where: 'columns', text, undo: {label: 'Undo Column Change', run: () => A.put('portfolio', prev)}});};
+const setCols = (A, patch, text) => {const s = A.st.portfolio, prev = {cols: s.cols, widths: s.widths, pins: s.pins}; A.put('portfolio', patch); A.do.note({where: 'columns', text, undo: {label: 'Undo Column Change', run: () => A.put('portfolio', prev)}});};
 const sortVal = (A, id, p) => {const c = CI[id]; if (!c) return 0; if (c.f) {const x = c.f(A, p); return x ? x[0] : null;} if (c.q) {const q = isOpt(p) ? null : A.q(p.sym); return !q ? -Infinity : id === 'range' ? q.high : id === 'vol' ? q.volume : q[c.q];} if (id === 'tc') {const x = costs(A)[p.id]; return x && x.ok ? x.v : null;} return id === 'sym' ? p.sym : c.v ? c.v(p) : 0;};
 const SUM = {day: 1, unr: 1, mv: 1, pct: 1, cost: 1, bwd: 1, delta: 1, gamma: 1, theta: 1, vega: 1, mm: 1};
 // the rows of Positions; also used by the list fragment
 const positions = (A, o, s) => {
   const P = KA.positions(A), sc = scen(A), st = A.st, frz = !st.conn.up && !st.replay.on, real = realBy(A), tc = costs(A), ed = !!o.edit && !sc, sent = o.wording === 'sentence' && !sc;
-  const fit = colList(s).slice(); if (!s.cols && o.w) ['earn', 'tc'].forEach(x => {if (fit.reduce((a, id) => a + widthOf(s, id), 216) > o.w) fit.splice(fit.indexOf(x), 1);});
+  const avail = o.w ? o.w - 8 : 0, fit = colList(s).slice(); if (!s.cols && avail) ['earn', 'pct', 'mv', 'tc'].forEach(x => {if (fit.reduce((a, id) => a + colW(id), 0) > avail) fit.splice(fit.indexOf(x), 1);});
   const base = sc ? SCEN : fit.map(id => CI[id]), cols = ed ? [base[0], base[1], ECOL.entry, ECOL.stop, ECOL.target].concat(base.slice(2)) : base;
   const OR = ed ? KA.orders(A) : null;
-  return A.memo('pf.pos' + (ed ? 'e' : '') + (sent ? 's' : ''), [P, sc, st.sel, s.cols, s.widths, s.filter, s.sort, s.hold, s.drag, s.cell, s.edit, frz, A.can.trade, real, tc, o.w, OR, ed && st.draft, ed && st.parked], () => {
-    const ws = cols.map(c => (sc || ECOL[c.id] ? c.w || CI[c.id].w : widthOf(s, c.id))), tmpl = ws.map(w => w + 'px').join(' ') + ' minmax(198px,1fr)', minW = ws.reduce((a, b) => a + b, 0) + 216;
+  return A.memo('pf.pos' + (ed ? 'e' : '') + (sent ? 's' : ''), [P, sc, st.sel, s.cols, s.widths, s.pins, s.resizing, s.filter, s.sort, s.hold, s.drag, s.cell, s.edit, frz, A.can.trade, real, tc, o.w, OR, ed && st.draft, ed && st.parked, F.timeKey()], () => {
+    const baseWs = cols.map(c => (sc || ECOL[c.id] ? (c.w ? Math.round(c.w * 1.16) : colW(c.id)) : colW(c.id)));
+    const ws = cols.map((c, i) => (sc || ECOL[c.id] ? baseWs[i] : widthOf(s, c.id)));
+    const user = cols.map(c => !sc && !ECOL[c.id] && s.widths && s.widths[c.id] != null);
+    const pins = !sc && s.pins && s.pins.w && (!avail || Math.abs((s.pins.avail || 0) - avail) <= 2) ? s.pins.w : null;
+    const pinned = cols.map((c, i) => !user[i] && pins && pins[c.id] != null);
+    const pinW = cols.map((c, i) => (pinned[i] ? Math.max(baseWs[i], pins[c.id]) : ws[i]));
+    const hardW = ws.reduce((a, b) => a + b, 0), withPinsW = pinW.reduce((a, b) => a + b, 0);
+    const hasFree = cols.some((c, i) => !user[i] && !pinned[i]);
+    let tmpl, minW;
+    if (avail > 0 && hardW >= avail && !pins) {tmpl = ws.map(w => w + 'px').join(' '); minW = hardW + 8;}
+    else if (pins) {
+      tmpl = hasFree ? cols.map((c, i) => (user[i] || pinned[i] ? pinW[i] + 'px' : 'minmax(' + baseWs[i] + 'px,' + baseWs[i] + 'fr)')).join(' ')
+        : cols.map((c, i) => (i < cols.length - 1 ? pinW[i] + 'px' : 'minmax(' + pinW[i] + 'px,1fr)')).join(' ');
+      minW = Math.max(hardW, withPinsW) + 8;
+    } else if (hasFree) {tmpl = cols.map((c, i) => (user[i] ? ws[i] + 'px' : 'minmax(' + baseWs[i] + 'px,' + baseWs[i] + 'fr)')).join(' '); minW = hardW + 8;}
+    else {tmpl = ws.map(w => 'minmax(' + w + 'px,' + w + 'fr)').join(' '); minW = hardW + 8;}
     const sort = !sc && s.sort && CI[s.sort.key] ? s.sort : null, dr = s.drag;
     const head = cols.map((c, i) => {const d = CI[c.id], id = c.id, movable = !sc && !ECOL[id] && id !== 'sym', srt = sort && sort.key === id;
       return {k: 'pf-th-' + id, col: id, label: c.label || d.label, cls: 'th pf-th' + (c.num || (d && d.num) ? ' num' : '') + (i ? '' : ' pf-pin') + (srt ? ' sort ' + sort.dir : '') + (dr && dr.id === id ? ' pf-src' : ''),
-        tip: (d && d.tip) || (sc || ECOL[id] ? '' : 'Sort by ' + (c.label || d.label)), grip: movable || id === 'sym' && !sc, press: sc || ECOL[id] ? null : e => headPress(A, e, id), gripPress: e => gripPress(A, e, id), gripReset: e => {e.stopPropagation(); if (s.widths[id]) setCols(A, {widths: {...s.widths, [id]: undefined}}, (c.label || d.label) + ' is back to its default width.');}};});
+        tip: (d && d.tip) || (sc || ECOL[id] ? '' : 'Sort by ' + (c.label || d.label)), grip: movable || id === 'sym' && !sc, press: sc || ECOL[id] ? null : e => headPress(A, e, id), gripPress: e => gripPress(A, e, id), gripReset: e => {e.stopPropagation(); if (s.widths[id] != null || (s.pins && s.pins.w && s.pins.w[id] != null)) {const nw = {...s.widths}; delete nw[id]; setCols(A, {widths: nw, pins: null}, (c.label || d.label) + ' is back to its default width.');}}};});
     const sr = {}; if (sc) sc.rows.forEach(r => {sr[r.id] = r;});
     const cell = (c, p, i) => {
       const src = dr && dr.id === c.id ? ' pf-src' : '';
@@ -257,7 +269,6 @@ const positions = (A, o, s) => {
       if (s.hold && CI[sort.key].live) {const ix = g => {const i = s.hold.indexOf(g); return i < 0 ? 1e6 : i;}; groups = groups.slice().sort((a, b) => ix(a) - ix(b));}
     }
     const rows = [];
-    const blank = cols.slice(1).map((c, i) => plain({k: 'c' + i, t: '', cls: ''}));
     const totRow = (k, label, T, cls) => ({k, sub: true, total: cls === 'tot', line: false, l2: false, cls: 'tr pf-' + cls, sym: label, cells: cols.slice(1).map((c, i) => {const id = c.id, v = id === 'day' ? T.dayPnl : id === 'unr' ? T.unrealized : id === 'mv' ? T.marketValue : id === 'pct' ? T.pctNetLiq : id === 'bwd' ? T.betaWeightedDelta : id === 'spnl' ? T.spnl : null;
       return {k: 'c' + i, t: v == null ? '' : id === 'pct' ? F.n(v, 1) + '%' : id === 'bwd' ? F.n(v, 0) + ' SPY' : id === 'mv' ? nn(v) : sg(v), cls: 'num' + (id === 'day' || id === 'unr' || id === 'spnl' ? pc(v) : '') + (frz && v != null && id !== 'spnl' ? ' pf-fz' : '')};})});
     const spnl = L => (sc ? L.reduce((a, p) => a + ((sr[p.id] && sr[p.id].pnl) || 0), 0) : null);
@@ -287,7 +298,7 @@ const positions = (A, o, s) => {
     }
     const shown = groups.reduce((a, g) => a.concat(by[g]), []);
     const T = {...KD.totals(shown), spnl: spnl(shown)};
-    return {tblStyle: '--cols: ' + tmpl + '; min-width: ' + minW + 'px', head, rows, groups, total: totRow('pf-total', 'Total · ' + shown.length + (shown.length === 1 ? ' position' : ' positions'), T, 'tot'), ids: shown.map(p => p.id), empty: !shown.length,
+    return {tblCls: 'tbl hover pf-tbl' + (s.drag || s.resizing ? ' pf-busy' : ''), tblStyle: '--cols: ' + tmpl + '; min-width: ' + minW + 'px', head, rows, groups, total: totRow('pf-total', 'Total · ' + shown.length + (shown.length === 1 ? ' position' : ' positions'), T, 'tot'), ids: shown.map(p => p.id), empty: !shown.length,
       emptyText: P.length ? 'No ' + (s.filter === 'options' ? 'option' : 'stock') + ' positions. Choose All to see the others.' : 'No positions yet. Positions appear here when an order fills.',
       live: !!(sort && CI[sort.key].live), drag: dr ? {on: true, chip: 'left: ' + dr.x + 'px', line: 'left: ' + dr.lineX + 'px', label: (CI[dr.id] || {}).label || ''} : {on: false},
       enter: () => {if (sort && CI[sort.key].live && !A.st.portfolio.hold) A.put('portfolio', {hold: groups});}, leave: () => {if (A.st.portfolio.hold) A.put('portfolio', {hold: null});}};
@@ -343,18 +354,29 @@ const headPress = (A, e, id) => {
       if (sc) {const r = sc.getBoundingClientRect(); if (p.e.clientX > r.right - 32) sc.scrollLeft += 14; else if (p.e.clientX < r.left + 32) sc.scrollLeft -= 14;}
       const hr = head.getBoundingClientRect(), x = (p.e.clientX - hr.left) / k0, G = geo().filter(c => c.id !== id && CI[c.id]);
       let to = G.filter(c => (c.l + c.r) / 2 < x).length; to = Math.max(1, to);
-      const lineX = to < G.length ? G[to].l : G[G.length - 1].r;
-      A.put('portfolio', {drag: {id, x: Math.round(x - 30), to, lineX: Math.round(lineX)}});
+      const lineX = to < G.length ? G[to].l : G[G.length - 1].r, chipX = Math.max(4, Math.min(Math.round(hr.width / k0 - 60), Math.round(x - 30)));
+      A.put('portfolio', {drag: {id, x: chipX, to, lineX: Math.round(lineX)}});
     },
     end: r => {const d = A.st.portfolio.drag; A.put('portfolio', {drag: null}); if (!r.moved) {if (!r.cancelled) sortClick(A, id); return;} if (r.cancelled || !d) return;
-      const s = A.st.portfolio, cols = colList(s), n = model.move(cols, id, d.to); if (n.join() !== cols.join()) setCols(A, {cols: n}, 'Moved ' + CI[id].label + '.');}});
+      const s = A.st.portfolio, cols = colList(s), n = model.move(cols, id, d.to); if (n.join() !== cols.join()) setCols(A, {cols: n, pins: null}, 'Moved ' + CI[id].label + '.');}});
 };
 const gripPress = (A, e, id) => {
   e.stopPropagation();
-  const s = A.st.portfolio, w0 = widthOf(s, id), prev = s.widths;
+  const s = A.st.portfolio, head = e.currentTarget.closest('.pf-head'), prev = s.widths, prevP = s.pins;
+  const hr = head ? head.getBoundingClientRect() : null, k0 = hr && head.offsetWidth ? hr.width / head.offsetWidth : 1;
+  const ths = head ? [...head.children].filter(x => x.getAttribute('data-col')) : [];
+  const curW = {}; ths.forEach(x => {curW[x.getAttribute('data-col')] = Math.round((x.getBoundingClientRect().width / k0) * 10) / 10;});
+  const idx = ths.findIndex(x => x.getAttribute('data-col') === id), w0 = curW[id] || widthOf(s, id), availNow = hr ? Math.round(hr.width / k0 - 8) : 0;
+  const leftPins = {}; for (let j = 0; j < idx; j++) {const cid = ths[j].getAttribute('data-col'); if (s.widths[cid] == null && curW[cid]) leftPins[cid] = curW[cid];}
+  const nextPins = {w: leftPins, avail: availNow};
   A.drag(e, {threshold: 1, cursor: 'col-resize',
-    move: p => A.put('portfolio', {widths: {...A.st.portfolio.widths, [id]: model.width(id, w0 + p.dx)}}),
-    end: r => {if (r.cancelled) A.put('portfolio', {widths: prev}); else if (r.moved) {const now = A.st.portfolio.widths; A.put('portfolio', {widths: prev}); setCols(A, {widths: now}, CI[id].label + ' is ' + widthOf(A.st.portfolio, id) + ' px wide.');}}});
+    start: () => A.put('portfolio', {resizing: true}),
+    move: p => A.put('portfolio', {widths: {...A.st.portfolio.widths, [id]: model.width(id, w0 + p.dx)}, pins: nextPins}),
+    end: r => {
+      if (r.cancelled) A.put('portfolio', {widths: prev, pins: prevP, resizing: false});
+      else if (r.moved) {const now = A.st.portfolio.widths; A.put('portfolio', {widths: prev, pins: prevP, resizing: false}); setCols(A, {widths: now, pins: nextPins}, CI[id].label + ' is ' + widthOf({...A.st.portfolio, widths: now}, id) + ' px wide.');}
+      else A.put('portfolio', {resizing: false});
+    }});
 };
 // the column chooser (popover portfolio.columns)
 const chooser = (A, s) => {
@@ -362,14 +384,14 @@ const chooser = (A, s) => {
   const cols = colList(s), cd = s.cdrag;
   const shown = cols.map((id, i) => ({k: 'pf-cc-' + id, label: CI[id].label, pin: id === 'sym', free: id !== 'sym', cls: 'pf-cc' + (cd && cd.id === id ? ' pf-cc-drag' : ''), style: cd && cd.id === id ? 'transform: translateY(' + cd.dy + 'px)' : '',
     hide: () => setCols(A, {cols: model.hide(colList(A.st.portfolio), id)}, CI[id].label + ' is hidden.'),
-    grip: e => A.drag(e, {threshold: 3, move: q => A.put('portfolio', {cdrag: {id, dy: q.dy}}), end: r => {A.put('portfolio', {cdrag: null}); if (!r.moved || r.cancelled) return; const c = colList(A.st.portfolio), to = Math.max(1, Math.min(c.length - 1, i + Math.round(r.dy / 28))); if (to !== i) setCols(A, {cols: model.move(c, id, to)}, 'Moved ' + CI[id].label + '.');}}),
+    grip: e => A.drag(e, {threshold: 3, move: q => A.put('portfolio', {cdrag: {id, dy: q.dy}}), end: r => {A.put('portfolio', {cdrag: null}); if (!r.moved || r.cancelled) return; const c = colList(A.st.portfolio), to = Math.max(1, Math.min(c.length - 1, i + Math.round(r.dy / 30))); if (to !== i) setCols(A, {cols: model.move(c, id, to)}, 'Moved ' + CI[id].label + '.');}}),
     up: () => i > 1 && setCols(A, {cols: model.move(colList(A.st.portfolio), id, i - 1)}, 'Moved ' + CI[id].label + '.'), down: () => i < cols.length - 1 && setCols(A, {cols: model.move(colList(A.st.portfolio), id, i + 1)}, 'Moved ' + CI[id].label + '.')}));
   const find = String(s.cq || '').trim().toLowerCase(), hit = x => !find || x.label.toLowerCase().includes(find) || String(x.tip || '').toLowerCase().includes(find), add = id => setCols(A, {cols: model.show(colList(A.st.portfolio), id)}, CI[id].label + ' is shown.');
   const groups = GROUPS.map(g => ({k: 'pf-cg-' + g.replace(/\W/g, ''), label: g, items: COLS.filter(x => x.g === g && !cols.includes(x.id) && hit(x)).map(x => ({k: 'pf-ca-' + x.id, label: x.label, tip: x.tip || '', add: () => add(x.id)}))})).filter(g => g.items.length);
   const there = find && !groups.length ? COLS.filter(x => cols.includes(x.id) && hit(x)) : [], first = groups.length ? groups[0].items[0] : null;
   return {on: true, ...KA.place(A, {w: 600, h: 560}, {side: 'bottom', align: 'end'}), shown, groups, none: !groups.length, noneText: there.length ? there[0].label + ' is shown already.' : find ? 'No column with this name.' : 'Every column is shown.',
     find: s.cq || '', typeFind: e => A.put('portfolio', {cq: e.target.value}), keyFind: e => {if (e.key === 'Enter' && find && first) {e.preventDefault(); e.stopPropagation(); first.add();}},
-    reset: () => setCols(A, {cols: null, widths: {}}, 'Columns are back to the default order and widths.'), isDefault: !s.cols && !Object.keys(s.widths).some(k => s.widths[k]), done: () => A.do.close('pop'), note: KA.note(A, 'columns')};
+    reset: () => setCols(A, {cols: null, widths: {}, pins: null}, 'Columns are back to the default order and widths.'), isDefault: !s.cols && !Object.keys(s.widths).some(k => s.widths[k]), done: () => A.do.close('pop'), note: KA.note(A, 'columns')};
 };
 // ---- Orders
 // IB marks the mock data never produces (shown with the demo's "IB marks" switch; listed in the guide as mock-only)
@@ -397,7 +419,7 @@ const modify = (A, o, e) => {
 // Done today: today's fills and cancellations and the rejected orders, newest first (shared by Orders and the working fragment)
 const doneToday = A => {
   const st = A.st, O = KA.orders(A), FL = KA.fills(A), C = KA.cancelled(A);
-  return A.memo('pf.done', [O, FL, C, st.sel], () => {
+  return A.memo('pf.done', [O, FL, C, st.sel, F.timeKey()], () => {
     const today = FL.find(d => d.day === 0), ct = C.find(d => d.day === 0), done = [];
     (today ? today.rows : []).forEach(r => done.push({id: r.id, min: r.day * 1440 + r.minute, kind: 'fill', title: r.side === 'BOT' ? 'Bought' : 'Sold', qty: F.n(r.qty, 0), sym: r.opt && r.opt.label ? r.opt.label : r.und || r.sym, px: nn(r.px), state: 'Filled', note: 'Filled · ' + (r.venue || ''), day: r.day, minute: r.minute}));
     (ct ? ct.rows : []).forEach(r => done.push({id: r.id, min: r.day * 1440 + r.minute, kind: 'cancel', title: r.title || (r.side === 'BUY' ? 'Buy ' : 'Sell ') + (r.type === 'LMT' ? 'limit ' : r.type === 'STP' ? 'stop ' : '') + nn(r.px), qty: F.n(r.qty, 0), sym: r.sym, px: nn(r.px), state: 'Cancelled', note: r.reason || '', day: r.day, minute: r.minute}));
@@ -406,7 +428,7 @@ const doneToday = A => {
     return done.map(d => {const on = selIs(A, d.kind, d.id), replay = () => A.do.replay(d.day, d.minute);
       return {k: 'pf-d-' + d.id, id: d.id, kind: d.kind, cls: 'tr pf-tr pf-done' + (on ? ' on' : ''), wcls: 'pf-wr pf-done' + (on ? ' on' : ''), title: d.title, sym: d.sym, px: d.px, state: d.state, qty: d.qty, stateText: d.note || d.state, stateTip: d.state + (d.note ? ': ' + d.note : ''), stateCls: 'pf-state' + (d.rej ? ' pf-err' : ''),
         line: d.title + ' ' + d.qty + ' ' + d.sym + (d.px && d.px !== D ? ' at ' + d.px : ''),
-        time: d.minute == null ? '' : F.hm(d.minute), hasTime: d.minute != null, replay: e => {if (e && e.stopPropagation) e.stopPropagation(); replay();},
+        time: d.minute == null ? '' : F.hmIn(d.day, d.minute, {refDay: 0}), hasTime: d.minute != null, hasActs: d.minute != null || !!d.rej, replay: e => {if (e && e.stopPropagation) e.stopPropagation(); replay();},
         rej: !!d.rej, clear: e => {e.stopPropagation(); A.do.clearOrder(d.id);},
         pick: () => A.do.select(d.kind, d.id), dbl: () => A.do.symbol(d.sym, {page: 'trade'}),
         menu: e => {A.do.select(d.kind, d.id); A.do.ctx(e, [d.minute == null ? {label: 'Replay This Moment', off: true, why: 'IBKR rejected it before it worked.'} : {label: 'Replay This Moment', run: replay}, {label: 'Show on Chart', run: () => A.do.symbol(d.sym, {page: 'trade', view: 'chart'})}].concat(d.rej ? [{sep: true}, {label: 'Clear Rejected Order', run: () => A.do.clearOrder(d.id)}] : []));}};
@@ -416,7 +438,8 @@ const doneToday = A => {
 const orders = (A, o, s) => {
   const st = A.st, O = KA.orders(A), FL = KA.fills(A), C = KA.cancelled(A), g = gate(A), f = s.symFilter;
   const sent = o.wording === 'sentence', mk = !!s.marks;
-  return A.memo('pf.ord' + (sent ? 's' : ''), [O, FL, C, st.sel, f, g, s.armAll, mk], () => {
+  return A.memo('pf.ord' + (sent ? 's' : ''), [O, FL, C, st.sel, f, g, s.armAll, mk, o.w, F.timeKey()], () => {
+    const avail = o.w ? o.w - 8 : 0, on2 = F.isNY() ? 506 : 528, tblCls = 'tbl hover pf-tbl pf-otbl' + (!avail || avail >= 788 ? '' : avail >= on2 ? ' pf-on2' : avail >= 448 ? ' pf-on3' : ' pf-on4');
     const live = O.filter(x => x.status !== 'Inactive' && (!f || x.sym === f)), rej = O.filter(x => x.status === 'Inactive' && (!f || x.sym === f));
     const work = live.map(x => {
       const on = selIs(A, 'order', x.id), part = x.filled > 0, m = mk ? MOCK[x.id] : null, other = x.source === 'other' || !!(m && m.other), mw = other ? OUTSIDE : x.can.modify ? '' : x.why, cw = other && !x.can.cancel ? OUTSIDE : x.can.cancel ? '' : x.why;
@@ -425,14 +448,14 @@ const orders = (A, o, s) => {
         qty: part ? F.n(x.filled, 0) + ' / ' + F.n(x.qty, 0) : F.n(x.qty, 0), part, bar: part ? 'width: ' + ((x.filled / x.qty) * 100).toFixed(0) + '%' : '', qtyTip: part ? 'Partial: ' + F.n(x.filled, 0) + ' of ' + F.n(x.qty, 0) + ' filled' : '',
         px: x.kind === 'opt' && x.px != null && !NOPX(x) ? nn(x.px) : pxCell(x, A), dist: x.kind === 'opt' || NOPX(x) ? D : /^TRAIL/.test(x.type) ? (x.trail ? 'trails ' + (x.trail.pct != null && !(x.trail.amt > 0) ? +x.trail.pct + ' %' : nn(x.trail.amt)) : D) : lvlDist(x, A), distTip: x.distanceText || '', tif: x.tif, hours: x.hoursMark || '', hasHours: !!x.hoursMark, hoursTip: x.hoursText || '',
         state: x.state, stateText: note, stateTip: note, noPending: !x.pendingText, stateCls: 'pf-state' + (x.cancelling || (m && m.note) ? ' pf-warn' : ''),
-        placed: x.placed || '', hasPending: !!x.pendingText, pending: x.pendingText, reviewPending: e => {e.stopPropagation(); A.do.review({kind: 'modify', orderId: x.id});}, dropPending: e => {e.stopPropagation(); A.do.pending(x.id, null);},
+        placed: (x.placed || '').replace(/^Today /, '').replace(new RegExp('^' + F.wd(0) + ' (?=\\d)'), ''), hasPending: !!x.pendingText, pending: x.pendingText, reviewPending: e => {e.stopPropagation(); A.do.review({kind: 'modify', orderId: x.id});}, dropPending: e => {e.stopPropagation(); A.do.pending(x.id, null);},
         acts: [btn('Modify…', 'pf-mod-' + x.id, e => modify(A, x, e), mw), btn('Cancel…', 'pf-can-' + x.id, () => A.do.askCancel(x.id), cw)],
         chart: e => {e.stopPropagation(); A.do.symbol(x.sym, {page: 'trade', view: 'chart'});},
         pick: () => A.do.select('order', x.id), dbl: e => (x.can.modify ? modify(A, x, e) : null), menu: ordMenu(A, x)};
     });
     const drows = doneToday(A).filter(d => !f || d.sym === f);
     const n = live.filter(x => x.can.cancel).length;
-    return {work, done: drows, hasDone: drows.length > 0, hasWork: work.length > 0, noWork: !work.length, ids: work.map(x => x.k).concat(drows.map(x => x.k)), sel: live.map(x => ['order', x.id]).concat(drows.map(d => [d.kind, d.id])),
+    return {tblCls, work, done: drows, hasDone: drows.length > 0, hasWork: work.length > 0, noWork: !work.length, ids: work.map(x => x.k).concat(drows.map(x => x.k)), sel: live.map(x => ['order', x.id]).concat(drows.map(d => [d.kind, d.id])),
       emptyText: f ? 'No working orders on ' + f + '.' : 'No working orders. Orders you place appear here until they fill or are cancelled.',
       filter: f || '', hasFilter: !!f, clearFilter: () => A.put('portfolio', {symFilter: null}),
       armed: !!s.armAll, notArmed: !s.armAll, cancelAllCls: 'btn sm' + (n && g.ok ? '' : ' off'), cancelAllWhy: !g.ok ? g.why : n ? '' : 'No order can be cancelled.',
@@ -443,24 +466,25 @@ const orders = (A, o, s) => {
 
 // ---- Filled
 // IB gives the fills of the current day only, from midnight ET on; there is no other range (the owner, 2026-12-22)
-const SRC = 'Today (from IBKR)', SRCTIP = 'IB Gateway gives the fills of the current day only, from midnight ET on.';
+const SRC = 'Today (from IBKR)', srcTip = () => (F.isNY() ? 'IBKR gives the fills of the current day only, from midnight ET on.' : 'IBKR gives the fills of the current day only, from ' + F.hmIn(0, 0, {tz: true}) + ' on.');
 const filled = (A, o, s) => {
   const FL = KA.fills(A), st = A.st;
-  return A.memo('pf.fill', [FL, st.sel, s.marks], () => {
-    const days = FL, rows = [];
+  return A.memo('pf.fill', [FL, st.sel, s.marks, o.w, F.timeKey()], () => {
+    const avail = o.w ? o.w - 8 : 0, tf = F.isNY() ? 90 : F.tzName().length > 4 ? 126 : 110, tblCls = 'tbl hover pf-tbl pf-ftbl' + (!avail || avail >= 742 ? '' : avail >= 406 + tf ? ' pf-fn2' : ' pf-fn3');
+    const days = FL, rows = [], stp = srcTip();
     days.forEach(d => {
       const com = d.rows.reduce((a, r) => a + (r.commission || 0), 0), rl = d.rows.reduce((a, r) => a + (r.realized || 0), 0);
-      rows.push({k: 'pf-fd' + d.day, head: true, row: false, label: d.label, count: d.rows.length + (d.rows.length === 1 ? ' fill' : ' fills'), com: 'Commission ' + nn(com), real: 'Realized ' + sg(rl), realCls: 'num' + pc(rl), src: SRC, srcTip: SRCTIP});
+      rows.push({k: 'pf-fd' + d.day, head: true, row: false, label: d.label, count: d.rows.length + (d.rows.length === 1 ? ' fill' : ' fills'), com: 'Commission ' + nn(com), real: 'Realized ' + sg(rl), realCls: 'num' + pc(rl), src: SRC, srcTip: stp});
       d.rows.forEach((r, ri) => {const on = selIs(A, 'fill', r.id), wait = r.commission == null || (s.marks && ri === 0);
         const fm = r.mark ? FILLMARK[r.mark] || '' : '';
-        rows.push({k: 'pf-f-' + r.id, head: false, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.hm(r.minute), timeTip: 'Replay this moment',
+        rows.push({k: 'pf-f-' + r.id, head: false, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.hmIn(r.day, r.minute, {refDay: d.day}), timeTip: 'Replay this moment',
           sym: r.sym, side: r.side === 'BOT' ? 'Bought' : 'Sold', sideCls: r.side === 'BOT' ? 'up' : 'down', qty: F.n(r.qty, 0), px: nn(r.px), venue: (SES[r.session] || r.session) + ' · ' + r.venue,
           com: wait ? 'waiting for IBKR' : nn(r.commission), comCls: wait ? 'muted t-callout' : 'num', mark: fm, hasMark: !!fm, markTip: fm === FILLMARK.liq ? 'IB closed this position itself (IB-initiated liquidation)' : fm ? 'IBKR flagged this price as pending a revision; a corrected fill may follow' : '', real: r.realized == null ? '' : sg(r.realized), realCls: 'num' + pc(r.realized),
           replay: e => {e.stopPropagation(); A.do.replay(r.day, r.minute);}, pick: () => A.do.select('fill', r.id), dbl: () => A.do.symbol(r.und || r.sym, {page: 'trade'}),
           menu: e => {A.do.select('fill', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute)}, {label: 'Show on Chart', run: () => A.do.symbol(r.und || r.sym, {page: 'trade', view: 'chart'})}, {sep: true}, r.realized ? {label: 'Make Card\u2026', run: () => A.cmd('makeCard')} : {label: 'Make Card\u2026', off: true, why: 'This trade closed nothing, so it has no result yet.'}]);}});
       });
     });
-    return {rows, ids: rows.filter(r => r.row).map(r => r.k.slice(5)), empty: !days.length};
+    return {tblCls, rows, ids: rows.filter(r => r.row).map(r => r.k.slice(5)), empty: !days.length};
   });
 };
 // ---- History: the trades of the imported IBKR activity statements. Filled is today only; this is the record of the days before (the owner, 2026-12-22).
@@ -471,6 +495,8 @@ const HIST = [[-242,696,"TSLA",1,50,378.22,0.35,null],[-240,613,"NVDA",1,200,210
 const OLDER = [[-700,692,"PLTR",1,200,37.84,0.7,null],[-696,882,"PLTR",-1,200,39.01,0.95,232.35],[-686,595,"COIN",1,50,139.94,0.35,null],[-675,684,"GOOGL",1,40,111.97,0.35,null],[-673,635,"GOOGL",-1,40,110.02,0.48,-78.83],[-662,690,"NFLX",1,20,657.15,0.35,null],[-662,810,"NFLX",-1,20,662.43,0.72,104.53],[-662,927,"COIN",-1,50,142.25,0.56,114.59],[-645,712,"INTC",1,200,16.3,0.7,null],[-641,740,"INTC",-1,200,16.2,0.82,-21.52],[-634,622,"MU",1,50,77.58,0.35,null],[-627,599,"MU",-1,50,80.1,0.47,125.18],[-626,597,"UBER",1,80,57.06,0.35,null],[-626,786,"UBER",-1,80,56.42,0.49,-52.04],[-612,654,"DIS",1,40,100.17,0.35,null],[-606,677,"DIS",-1,40,99.44,0.47,-30.02],[-602,598,"JPM",1,40,173.29,0.35,null],[-584,583,"COST",1,20,831.81,0.35,null],[-584,835,"JPM",-1,40,184.16,0.56,433.89],[-581,862,"COST",-1,20,854.3,0.83,448.62],[-574,675,"SOFI",1,800,12.05,2.8,null],[-571,773,"SOFI",-1,800,11.7,3.19,-285.99],[-563,702,"ARM",1,30,158.21,0.35,null],[-561,632,"ARM",-1,30,151.85,0.48,-191.63],[-550,609,"QCOM",1,80,181.14,0.35,null],[-550,665,"QCOM",-1,80,181.68,0.77,42.08],[-535,688,"CRM",1,30,215.03,0.35,null],[-522,579,"ORCL",1,50,128.38,0.35,null],[-515,858,"CRM",-1,30,219.07,0.54,120.31],[-513,585,"TSM",1,30,148.03,0.35,null],[-513,615,"ORCL",-1,50,136.18,0.55,389.1],[-501,600,"SMCI",1,150,31.66,0.53,null],[-501,725,"SMCI",-1,150,31.18,0.68,-73.21],[-501,785,"TSM",-1,30,149.22,0.48,34.87],[-486,638,"MRVL",1,40,78.64,0.35,null],[-476,676,"XOM",1,200,94.56,0.7,null],[-473,721,"MRVL",-1,40,79.55,0.45,35.6],[-473,891,"XOM",-1,200,93.32,1.25,-249.95],[-463,587,"BAC",1,200,28.98,0.7,null],[-449,626,"PLTR",1,100,48.99,0.35,null],[-444,597,"COIN",1,100,177.18,0.35,null],[-444,660,"BAC",-1,200,30.66,0.9,334.4],[-435,636,"PLTR",-1,100,50.98,0.51,198.14],[-430,789,"COIN",-1,100,187.72,0.89,1052.76],[-427,636,"GOOGL",1,40,142.87,0.35,null],[-424,819,"GOOGL",-1,40,147.22,0.52,173.13],[-417,610,"NFLX",1,20,836.35,0.35,null],[-406,617,"INTC",1,500,18.43,1.75,null],[-399,877,"INTC",-1,500,18.08,2.08,-178.83],[-396,928,"NFLX",-1,20,847.8,0.82,227.83],[-389,626,"MU",1,200,92.52,0.7,null],[-385,826,"MU",-1,200,91.88,1.24,-129.94],[-380,693,"UBER",1,50,61.84,0.35,null],[-378,871,"UBER",-1,50,63.57,0.45,85.7],[-364,626,"DIS",1,100,116.12,0.35,null],[-361,920,"DIS",-1,100,114.09,0.68,-204.03],[-358,717,"JPM",1,20,209.71,0.35,null],[-354,615,"JPM",-1,20,212.37,0.47,52.38],[-340,642,"COST",1,10,1040.57,0.35,null],[-336,671,"COST",-1,10,1031.95,0.64,-87.19],[-332,576,"SOFI",1,500,14.88,1.75,null],[-318,695,"ARM",1,50,229.79,0.35,null],[-311,758,"SOFI",-1,500,13.89,2.03,-498.78],[-305,601,"QCOM",1,80,210.25,0.35,null],[-304,800,"ARM",-1,50,224.38,0.67,-271.52],[-295,684,"CRM",1,30,209.2,0.35,null],[-284,606,"ORCL",1,40,152.4,0.35,null],[-284,739,"QCOM",-1,80,198.88,0.81,-910.76],[-284,902,"CRM",-1,30,220.69,0.54,343.81],[-270,686,"TSM",1,20,192.67,0.35,null],[-255,638,"ORCL",-1,40,140.13,0.51,-491.66],[-252,586,"TSM",-1,20,175.58,0.45,-342.6]];
 // the trades of the live account, as its own statement holds them (2026 up to November)
 const LIVEH = [[-318,612,"NVDA",1,60,227.85,0.35,null],[-295,655,"AMZN",1,50,168.34,0.35,null],[-288,930,"MSFT",1,20,431,0.35,null],[-262,844,"NVDA",-1,60,194.13,0.61,-2024.16],[-249,701,"GOOGL",1,40,171.19,0.35,null],[-231,790,"AMZN",-1,50,186.43,0.56,903.59],[-219,602,"MSFT",-1,20,425.48,0.55,-111.3],[-196,588,"NVDA",1,50,229.1,0.35,null],[-164,725,"NVDA",-1,50,282.27,0.66,2657.49],[-150,640,"AMD",1,80,97.17,0.35,null],[-150,729,"MSFT",1,25,431.76,0.35,null],[-137,633,"GOOGL",-1,40,177.62,0.52,256.33],[-101,599,"SPY",1,20,538.57,0.35,null],[-101,911,"AAPL",1,60,214.3,0.35,null],[-91,811,"AMD",-1,80,96.22,0.53,-76.88],[-59,672,"AMZN",1,45,174.51,0.35,null],[-52,915,"SPY",-1,20,553.67,0.6,301.05],[-24,760,"AMZN",-1,45,193.46,0.55,851.85],[-17,827,"QQQ",1,40,498.39,0.35,null]];
+// dividends of the statements, after withholding tax: day, stock, amount (invented)
+const DIVS = {paper: [[-205,"AAPL",34.43],[-178,"NVDA",85],[-176,"MSFT",92.82],[-165,"QQQ",67.15],[-87,"NVDA",42.5],[-85,"MSFT",131.5],[-22,"AAPL",80.33]], live: []};
 const TRADES = OLDER.map((t, i) => [t, 'o' + i, 'paper']).concat(HIST.map((t, i) => [t, 'h' + i, 'paper']), LIVEH.map((t, i) => [t, 'l' + i, 'live']));
 const yearOf = d => new Date(Date.UTC(2026, 11, 4) + d * 864e5).getUTCFullYear(), dayYear = d => F.dayShort(d) + ', ' + yearOf(d);
 const STM = {old: {file: 'DU0000000_20250102_20260331.csv', from: -701, to: -248}, nov: {file: 'DU0000000_20260401_20261130.csv', from: -247, to: -4}, dec: {file: 'DU0000000_20260401_20261203.csv', from: -247, to: -1}, live: {file: 'U0000000_20260101_20261130.csv', acct: 'live', from: -337, to: -4}};
@@ -494,7 +520,7 @@ const history = (A, acct) => {
     rows.reverse();
     rows.forEach(r => (byDay[r.tradeDay] = byDay[r.tradeDay] || []).push(r));
     const days = Object.keys(byDay).map(Number).sort((a, b) => b - a).map(d => ({day: d, label: F.dayLabel(d), source: 'statement', sourceLabel: 'IB statement', sourceNote: 'From an imported IBKR activity statement.', rows: byDay[d]}));
-    return {rows, days, byDay, from: ids.length ? Math.min(...ids.map(id => STM[id].from)) : null, to: ids.length ? Math.max(...ids.map(id => STM[id].to)) : null};
+    return {rows, days, byDay, divs: (DIVS[who] || []).filter(t => ids.some(id => inStm(t, id))), from: ids.length ? Math.min(...ids.map(id => STM[id].from)) : null, to: ids.length ? Math.max(...ids.map(id => STM[id].to)) : null};
   });
 };
 // ---- Diluted cost: what a stock really cost, over every trade Keel knows of it: the imported statements and today's fills (the owner, 2026-12-23; r13/DILUTED-COST.md).
@@ -514,6 +540,13 @@ const costRounds = list => {
 };
 const missing = H => {const miss = []; if (H.to != null) for (let d = H.to + 1; d < 0; d++) if (KD.dayInfo(d).trading) miss.push(d);
   return miss.length ? spanOf(miss[0], miss[miss.length - 1]).replace(', 2026', '') + (miss.length === 1 ? ' is' : ' are') + ' not imported yet.' : '';};
+// Options of the stock that are settled (closed, expired, assigned, exercised): the money they brought in, commissions included. What is still open does not count. The shares of an
+// assigned option stand among the trades of the stock at the strike, so its premium is counted here and nowhere else (the owner, 2026-12-30: a line of its own, Diluted cost stays as it is).
+const optSettled = (sym, H, today) => {
+  const by = {}; H.rows.slice().reverse().concat(today.slice().sort((a, b) => a.minute - b.minute)).forEach(r => {if (r.sym !== sym && r.sym.split(' ')[0] === sym) (by[r.sym] = by[r.sym] || []).push({...r, px: r.px * 100});});
+  let net = 0, n = 0, open = 0; Object.values(by).forEach(l => costRounds(l).rounds.forEach(r => {if (r.closed) {net += r.net; n++;} else open++;}));
+  return {net, n, open};
+};
 const costOf = (p, H, today) => {
   const {rounds, qty} = costRounds(H.rows.filter(r => r.sym === p.sym).reverse().concat(today.filter(f => f.sym === p.sym).sort((a, b) => a.minute - b.minute)));
   const n = v => (v < 0 ? M : '') + F.n(Math.abs(v), v % 1 ? 4 : 0).replace(/(\.\d*?)0+$/, '$1'), gap = missing(H), held = Math.abs(p.qty), unit = held === 1 ? ' share' : ' shares';
@@ -523,12 +556,14 @@ const costOf = (p, H, today) => {
   const done = rounds.filter(r => r.closed), cur = rounds.find(r => !r.closed), won = done.reduce((a, r) => a + r.net, 0), v = -(cur.net + won) / p.qty, long = p.qty > 0;
   const old = done.length > 5 ? done.slice(0, done.length - 4) : [], shown = done.slice(old.length), sum = rs => rs.reduce((a, r) => a + r.net, 0);
   const line = (k, when, text, val, tone, cls) => ({k: 'tc-' + k, when, text, val, valCls: 'qp-tc-v num' + (tone || ''), cls: 'qp-tc-l' + (cls || '')});
+  const opt = optSettled(p.sym, H, today), dv = H.divs.filter(d => d[1] === p.sym).reduce((a, d) => a + d[2], 0), more = [opt.n ? 'options ' + sg(opt.net) : '', dv ? 'dividends ' + sg(dv) : ''].filter(Boolean).join(', ');
   const lines = (old.length ? [line('old', span({from: old[0].from, to: old[old.length - 1].to}), old.length + ' earlier rounds', sg(sum(old)), pc(sum(old)))] : [])
     .concat(shown.map((r, i) => line('r' + i, span(r), words(r), sg(r.net), pc(r.net))))
     .concat([line('cur', cur.from === 0 ? 'Today' : 'Since ' + F.dayShort(cur.from), words(cur), nn(Math.abs(cur.net)) + ((cur.net < 0) === long ? (long ? ' paid' : ' received') : (long ? ' received' : ' paid'))),
-      line('sum', 'Diluted cost', (done.length ? '(' + (cur.net < 0 === long ? '' : M) + nn(Math.abs(cur.net)) + ' ' + ((won > 0) === long ? M : '+') + ' ' + nn(Math.abs(won)) + ')' : (cur.net < 0 === long ? '' : M) + nn(Math.abs(cur.net))) + ' ÷ ' + n(held) + unit, nn(v), '', ' sum')]);
+      line('sum', 'Diluted cost', (done.length ? '(' + (cur.net < 0 === long ? '' : M) + nn(Math.abs(cur.net)) + ' ' + ((won > 0) === long ? M : '+') + ' ' + nn(Math.abs(won)) + ')' : (cur.net < 0 === long ? '' : M) + nn(Math.abs(cur.net))) + ' ÷ ' + n(held) + unit, nn(v), '', ' sum')])
+    .concat(more ? [line('opt', opt.n && dv ? 'With options and dividends' : opt.n ? 'With options' : 'With dividends', more[0].toUpperCase() + more.slice(1), nn(v - (opt.net + dv) / p.qty), '', ' sum more')] : []);
   return {ok: true, v, text: nn(v), why: '', lines, since: 'Since ' + (H.from != null ? dayYear(H.from) : 'today') + ', commissions included',
-    say: (v < 0 ? 'Below zero: ' + p.sym + (long ? ' earned more than these shares cost. ' : ' lost more than these shares brought in. ') : '') + 'Options and dividends are not counted.' + (gap ? ' ' + gap : H.from == null ? ' Earlier trades are not imported.' : '')};
+    say: (v < 0 ? 'Below zero: ' + p.sym + (long ? ' earned more than these shares cost. ' : ' lost more than these shares brought in. ') : '') + [opt.open ? 'Open options are not counted.' : '', gap || (H.from == null ? 'Earlier trades are not imported.' : '')].filter(Boolean).join(' ')};
 };
 const costs = A => {const P = KA.positions(A).filter(p => !isOpt(p)), H = history(A), T = KA.fills(A);
   return A.memo('pf.tc', [T, H, P.map(p => p.id + p.qty).join()], () => {const o = {}, t = T.find(d => d.day === 0); P.forEach(p => {o[p.id] = costOf(p, H, t ? t.rows : []);}); return o;});};
@@ -536,14 +571,14 @@ const histQ = s => String(s.histQ || '').trim().toUpperCase();
 const spanOf = (a, b) => (a === b ? dayYear(a) : (yearOf(a) === yearOf(b) ? F.dayShort(a) : dayYear(a)) + ' – ' + dayYear(b));
 const hist = (A, o, s) => {
   const H = history(A, histAcct(A)), st = A.st, q = histQ(s);
-  return {...A.memo('pf.histv', [H, st.sel, q], () => {
+  return {...A.memo('pf.histv', [H, st.sel, q, F.timeKey()], () => {
     const rows = [], list = q ? H.rows.filter(r => r.und.startsWith(q)) : H.rows, mon = d => F.dayShort(d).split(' ')[0];
     const sum = rs => {const re = rs.reduce((a, r) => a + (r.realized || 0), 0); return {count: rs.length + (rs.length === 1 ? ' trade' : ' trades'), com: 'Commission ' + nn(rs.reduce((a, r) => a + (r.commission || 0), 0)), real: 'Realized ' + sg(re), realCls: 'num' + pc(re)};};
     let cur = null;
     list.forEach(r => {
       const m = mon(r.day), on = selIs(A, 'fill', r.id), go = () => A.do.replay(r.day, r.minute), end = ENDS[r.end];
       if (m !== cur) {cur = m; rows.push({k: 'pf-hm-' + m, head: true, row: false, label: MONTH[m] + ' 2026', ...sum(list.filter(x => mon(x.day) === m))});}
-      rows.push({k: 'pf-h-' + r.id, head: false, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.dayShort(r.day) + ', ' + F.hm(r.minute), sym: r.sym, side: end || (r.side === 'BOT' ? 'Bought' : 'Sold'), sideCls: end ? 'muted' : r.side === 'BOT' ? 'up' : 'down',
+      rows.push({k: 'pf-h-' + r.id, head: false, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.dateTime(r.day, r.minute, {style: 'short'}), sym: r.sym, side: end || (r.side === 'BOT' ? 'Bought' : 'Sold'), sideCls: end ? 'muted' : r.side === 'BOT' ? 'up' : 'down',
         qty: r.qty % 1 ? String(r.qty) : F.n(r.qty, 0), px: end ? D : nn(r.px), amt: end ? D : nn(r.px * r.qty * r.mult), com: end ? D : nn(r.commission), real: r.realized == null ? '' : sg(r.realized), realCls: 'num' + pc(r.realized),
         replay: e => {e.stopPropagation(); go();}, pick: () => A.do.select('fill', r.id), dbl: () => A.do.symbol(r.und, {page: 'trade'}),
         menu: e => {A.do.select('fill', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: go}, {label: 'Show on Chart', run: () => A.do.symbol(r.und, {page: 'trade', view: 'chart'})}, {sep: true}, {label: 'Show Only ' + r.und, run: () => A.put('portfolio', {histQ: r.und})}]);}});
@@ -585,16 +620,17 @@ const stmVals = (A, s) => {
 // ---- Cancelled
 const cancelled = (A, o, s) => {
   const C = KA.cancelled(A), st = A.st;
-  return A.memo('pf.can', [C, st.sel], () => {
+  return A.memo('pf.can', [C, st.sel, o.w, F.timeKey()], () => {
+    const avail = o.w ? o.w - 8 : 0, tc = F.isNY() ? 102 : F.tzName().length > 4 ? 126 : 112, tblCls = 'tbl hover pf-tbl pf-ctbl' + (!avail || avail >= 661 ? '' : avail >= 380 + tc ? ' pf-cn2' : ' pf-cn3');
     const rows = [];
     C.forEach(d => {
       d.rows.forEach(r => {const on = selIs(A, 'cancel', r.id);
-        rows.push({k: 'pf-c-' + r.id, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.hm(r.minute), sym: r.sym, order: r.title || (r.side === 'BUY' ? 'Buy ' : 'Sell ') + (r.type === 'LMT' ? 'limit ' : r.type === 'STP' ? 'stop ' : r.type + ' ') + nn(r.px), qty: F.n(r.qty, 0), tif: r.tif, reason: r.reason || '',
+        rows.push({k: 'pf-c-' + r.id, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.hmIn(r.day, r.minute, {refDay: d.day}), sym: r.sym, order: r.title || (r.side === 'BUY' ? 'Buy ' : 'Sell ') + (r.type === 'LMT' ? 'limit ' : r.type === 'STP' ? 'stop ' : r.type + ' ') + nn(r.px), qty: F.n(r.qty, 0), tif: r.tif, reason: r.reason || '',
           replay: e => {e.stopPropagation(); A.do.replay(r.day, r.minute);}, pick: () => A.do.select('cancel', r.id), dbl: () => A.do.symbol(r.sym, {page: 'trade'}),
           menu: e => {A.do.select('cancel', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute)}, {label: 'Show on Chart', run: () => A.do.symbol(r.sym, {page: 'trade', view: 'chart'})}]);}});
       });
     });
-    return {rows, none: !rows.length, line: 'Cancelled orders come from IBKR and cover today only.'};
+    return {tblCls, rows, none: !rows.length, line: 'Cancelled orders come from IBKR and cover today only.'};
   });
 };
 // the modify popover
@@ -668,6 +704,40 @@ const working = (A, o, s) => {
     return {sections: out};
   });
 };
+// measure bar text in UI font so tools wrap onto a second line only when they do not fit beside the tabs
+let PTX = null; const PTW = new Map();
+const ptw = (s, sz, wt) => {
+  const t = String(s || ''); if (!t) return 0;
+  const k = wt + '.' + sz + '|' + t; let w = PTW.get(k);
+  if (w == null) {
+    if (!PTX && typeof document !== 'undefined') PTX = document.createElement('canvas').getContext('2d');
+    if (PTX) {PTX.font = wt + ' ' + sz + 'px -apple-system,"SF Pro Text","PingFang SC",sans-serif'; w = PTX.measureText(t).width;}
+    else w = t.length * sz * 0.56;
+    if (PTW.size > 200) PTW.clear(); PTW.set(k, w);
+  }
+  return Math.ceil(w);
+};
+const barClsOf = (out, o) => {
+  if (!o.w || !out.bar) return 'pf-bar';
+  const bw = o.w - 20, g = 8;
+  const tsz = 13, tpad = 28;
+  const tabWs = out.hasTabs ? out.tabs.map(t => ptw(t.label, tsz, 600) + (t.n ? 6 + ptw(t.n, 11, 400) : 0) + tpad) : [];
+  const tabsW = !tabWs.length ? 0 : Math.max(...tabWs) * tabWs.length + 14;
+  const fltW = out.isPos ? 186 + g : out.isOrd && out.ord && out.ord.hasFilter ? ptw(out.ord.filter + ' only', 12, 400) + 38 + g : 0;
+  const hintW = out.hasHint ? Math.min(200, ptw(out.hint, 12, 400)) + g : 0;
+  let rW = 0;
+  if (out.replay) rW += ptw(out.replayText, 12, 500) + 26 + g;
+  if (out.frozen) rW += ptw(out.frozenText, 12, 400) + 8 + g;
+  if (out.isPos) rW += ptw('Columns…', 13, 400) + 28 + g;
+  if (out.isOrd && out.ord) {
+    if (out.ord.armed) rW += ptw('Keep', 13, 400) + 26 + g + ptw(out.ord.armLabel, 13, 400) + 26 + g;
+    else if (out.ord.notArmed) rW += ptw('Cancel All…', 13, 400) + 28 + g;
+  }
+  rW += o.toolsW || 0;
+  if (tabsW + fltW + hintW + rW + g * 3 <= bw) return 'pf-bar';
+  if (tabsW + fltW + hintW + 4 <= bw) return 'pf-bar pf-bar2';
+  return 'pf-bar pf-bar3';
+};
 const tabCounts = (A, s) => {
   const P = KA.positions(A), O = KA.orders(A).filter(x => x.status !== 'Inactive'), FL = KA.fills(A).find(d => d.day === 0), C = KA.cancelled(A).find(d => d.day === 0);
   return {history: history(A).rows.length, positions: P.length, orders: O.length, filled: FL ? FL.rows.length : 0, cancelled: C ? C.rows.length : 0};
@@ -676,13 +746,14 @@ const main = (A, o, s) => {
   const st = A.st, tab = o.only || s.tab, rp = st.replay.on, frz = !st.conn.up && !rp, known = KA.known(A), past = !known && tab !== 'history';
   const counts = A.memo('pf.counts', [KA.positions(A), KA.orders(A), KA.fills(A), KA.cancelled(A), history(A)], () => tabCounts(A, s));
   // a replayed earlier day: IB keeps no positions, orders or fills of it, so the four tabs say so; History is a record and stays
-  const out = {tab, past, isPos: tab === 'positions' && !past, isOrd: tab === 'orders' && !past, isFill: tab === 'filled' && !past, isCan: tab === 'cancelled' && !past, isHist: tab === 'history',
-    tabs: o.tabs === false || o.only ? [] : TABS.map(([id, label]) => ({k: 'pf-tab-' + id, label, n: (known || id === 'history') && (id !== 'history' || counts[id]) ? String(counts[id]) : '', cls: 'tab' + (tab === id ? ' on' : ''), pick: () => A.put('portfolio', {tab: id, armAll: false})})),
+  const out = {tab, past, isPos: tab === 'positions' && !past, isOrd: tab === 'orders' && !past, isFill: tab === 'filled' && !past, isCan: tab === 'cancelled' && !past, isHist: tab === 'history', tz: F.tzName(),
+    pastText: F.isNY() ? 'Positions, orders and fills are known for today only, from midnight ET on.' : 'Positions, orders and fills are known for today only, from ' + F.hmIn(0, 0, {tz: true}) + ' on.',
+    tabs: o.tabs === false || o.only ? [] : TABS.map(([id, label]) => ({k: 'pf-tab-' + id, label, n: (known || id === 'history') && (id !== 'history' || counts[id]) ? String(counts[id]) : '', cls: 'tab' + (tab === id ? ' on' : ''), pick: () => {if (tab !== id) A.do.leave(); A.put('portfolio', {tab: id, armAll: false});}})),
     hasTabs: o.tabs !== false && !o.only, bar: o.bar !== false,
     frozen: frz, frozenText: frz ? A.T.frozenSince(st.conn.lostAt) : '', // the banner above says that orders cannot be sent
-    replay: rp && known && tab !== 'history', replayText: rp ? 'Positions as of ' + F.dayLabel(st.replay.day) + ', ' + F.hm(st.replay.minute) + ' ET' : '',
+    replay: rp && known && tab !== 'history', replayText: rp ? 'Positions as of ' + F.dateTime(st.replay.minute < 0 ? st.replay.day - 1 : st.replay.day, st.replay.minute < 0 ? st.replay.minute + 1440 : st.replay.minute, {tz: true}) : '',
     filters: [['all', 'All'], ['stocks', 'Stocks'], ['options', 'Options']].map(([id, label]) => ({k: 'pf-flt-' + id, label, cls: 'seg-i' + (s.filter === id ? ' on' : ''), pick: () => A.put('portfolio', {filter: id})})),
-    whatIf: !!scen(A), note: KA.note(A, 'orders'), cn: {note: KA.note(A, 'columns')},
+    whatIf: !!scen(A), note: KA.note(A, 'orders'), cn: {note: KA.note(A, 'columns')}, stop: e => {if (e && e.stopPropagation) e.stopPropagation();},
     columns: e => {A.put('portfolio', {cq: ''}); A.do.pop('portfolio.columns', e);}, colsOff: !!scen(A), colsCls: 'btn sm' + (scen(A) ? ' off' : ''), colsWhy: scen(A) ? 'What If uses its own columns. End What If to choose columns.' : ''};
   out.pos = out.isPos ? positions(A, o, s) : KA.NONE;
   out.hint = out.isPos && s.hold && out.pos.live ? 'Order held while you point here. Numbers keep updating.' : '';
@@ -692,6 +763,7 @@ const main = (A, o, s) => {
   out.fill = out.isFill ? filled(A, o, s) : KA.NONE;
   out.can = out.isCan ? cancelled(A, o, s) : KA.NONE;
   out.hist = out.isHist ? hist(A, o, s) : KA.NONE;
+  out.barCls = barClsOf(out, o);
   return out;
 };
 // keys: Up / Down move the selection inside the table that has it; Return runs its default action
@@ -703,22 +775,52 @@ const listOf = (A, s) => {
   if (tab === 'history') return (v.hist.ids || []).map(id => ['fill', id]);
   return v.can.rows.filter(r => r.row).map(r => ['cancel', r.k.slice(5)]);
 };
+// the buttons of a row stand inside it at its right end, only while the pointer is on it (owner, 12-29). Set here: the visible right edge (--pf-rx) and what of that row they cover
+const bars = (() => {
+  const D = typeof document !== 'undefined' ? document : null;
+  let root = null, was = null;
+  // the figures of the row that the buttons touch (4 px of air counts): each goes as a whole; the symbol stays, its cell ends where the buttons begin
+  const cover = (sc, k) => {
+    const row = sc.querySelector('.pf-tr:hover'), acts = row && row.querySelector(':scope>.pf-acts'), hit = new Set();
+    let cut = null;
+    if (acts && acts.firstElementChild) {
+      const left = acts.getBoundingClientRect().left - 4 * k, cells = [...row.children].filter(c => c !== acts), g = D.createRange();
+      if (cells[0].getBoundingClientRect().right > left) {cut = cells[0]; const v = Math.round((cut.getBoundingClientRect().right - left) / k) + 'px'; if (cut.style.getPropertyValue('--pf-cut') !== v) cut.style.setProperty('--pf-cut', v); if (!cut.hasAttribute('data-pf-cut')) cut.setAttribute('data-pf-cut', '');}
+      for (const c of cells.slice(1)) {g.selectNodeContents(c); const b = g.getBoundingClientRect(); if (b.width && b.right > left) hit.add(c);}
+    }
+    for (const c of sc.querySelectorAll('[data-pf-cut]')) if (c !== cut) c.removeAttribute('data-pf-cut');
+    for (const c of sc.querySelectorAll('[data-pf-cov]')) if (!hit.has(c)) c.removeAttribute('data-pf-cov');
+    for (const c of hit) if (!c.hasAttribute('data-pf-cov')) c.setAttribute('data-pf-cov', '');
+  };
+  const place = sc => {
+    if (!sc || !sc.isConnected) return;
+    const rv = Math.max(0, sc.scrollWidth - sc.clientWidth - sc.scrollLeft) + 'px';
+    if (sc.style.getPropertyValue('--pf-rx') !== rv) sc.style.setProperty('--pf-rx', rv);
+    const w = sc.getBoundingClientRect().width; if (w) cover(sc, w / (sc.offsetWidth || 1) || 1);
+  };
+  const sync = rt => {if (rt) root = rt; if (!root || !root.isConnected) return; for (const sc of root.querySelectorAll('.pf-scroll')) place(sc);};
+  const onScroll = e => {const sc = e.target; if (sc && sc.classList && sc.classList.contains('pf-scroll')) place(sc);};
+  const onOver = e => {const row = e.target && e.target.closest ? e.target.closest('.pf-tr') : null; if (row === was) return; const a = was && was.closest('.pf-scroll'), b = row && row.closest('.pf-scroll'); was = row; if (a && a !== b) place(a); if (b) place(b);};
+  const mount = rt => {if (!D || !rt) return; root = rt; root.addEventListener('scroll', onScroll, true); root.addEventListener('mouseover', onOver, true); sync(rt);};
+  const unmount = () => {if (!D) return; if (root) {root.removeEventListener('scroll', onScroll, true); root.removeEventListener('mouseover', onOver, true);} root = was = null;};
+  return {mount, sync, unmount};
+})();
 KA.part('portfolio', {
-  init: () => ({tab: 'positions', filter: 'all', symFilter: null, stm: ['old', 'nov'], histQ: '', impNote: '', impErr: '', impWeb: false, cols: null, widths: {}, sort: null, hold: null, drag: null, cdrag: null, cell: null, edit: null, closed: {}, wclosed: {}, armAll: false, marks: false, modPx: '', modQty: ''}),
-  model, COLS, DEF, parsePx, qtyWords, shortSentence, history, costs, newIn, stmOf, histAccts, histAcct, allTrades: A => Object.keys(KA.accts).reduce((n, a) => n + history(A, a).rows.length, 0),
+  init: () => ({tab: 'positions', filter: 'all', symFilter: null, stm: ['old', 'nov'], histQ: '', impNote: '', impErr: '', impWeb: false, cols: null, widths: {}, pins: null, resizing: false, sort: null, hold: null, drag: null, cdrag: null, cell: null, edit: null, closed: {}, wclosed: {}, armAll: false, marks: false, modPx: '', modQty: ''}),
+  bars, model, TABS, COLS, DEF, parsePx, qtyWords, shortSentence, history, costs, newIn, stmOf, histAccts, histAcct, allTrades: A => Object.keys(KA.accts).reduce((n, a) => n + history(A, a).rows.length, 0),
   vals: (A, o) => {
     o = o || {};
     const s = A.st.portfolio;
     return {...main(A, o, s), imp: importVals(A, s), stm: stmVals(A, s), pop: modPop(A, s), cols: chooser(A, s), list: o.list === false ? KA.NONE : list(A, o, s), working: working(A, o, s)};
   },
   cmd: (A, id, arg) => {
-    if (id === 'portfolio.tab' && TABS.some(t => t[0] === arg)) return A.put('portfolio', {tab: arg, armAll: false}), true;
+    if (id === 'portfolio.tab' && TABS.some(t => t[0] === arg)) {if (A.st.portfolio.tab !== arg) A.do.leave(); return A.put('portfolio', {tab: arg, armAll: false}), true;}
     if (id === 'portfolio.filter') return A.put('portfolio', {symFilter: arg || null}), true;
     if (id === 'cancelAll') {A.put('portfolio', {tab: 'orders', armAll: true}); return true;}
     if (id === 'portfolio.import') return importOpen(A), true;
     if (id === 'portfolio.noHistory') {const all = Object.keys(KA.accts), had = all.some(a => stmOf(A, a).length); all.forEach(a => {if (stmOf(A, a).length) setStm(A, a, []);}); if (!had) setStm(A, 'paper', ['nov']); A.put('hs', {acct: ''}); return A.put('portfolio', {impNote: '', histQ: ''}), true;}
     if (id === 'portfolio.columns') return A.put('portfolio', {cq: ''}), A.do.pop('portfolio.columns', arg || {x: 900, y: 200, w: 10, h: 10}), true;
-    if (id === 'portfolio.resetColumns') return setCols(A, {cols: null, widths: {}}, 'Columns are back to the default order and widths.'), true;
+    if (id === 'portfolio.resetColumns') return setCols(A, {cols: null, widths: {}, pins: null}, 'Columns are back to the default order and widths.'), true;
     if (id === 'portfolio.marks') return A.put('portfolio', {marks: !A.st.portfolio.marks}), true;
     return false;
   },

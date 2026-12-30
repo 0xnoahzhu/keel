@@ -42,6 +42,7 @@ const preview = (A, rv, o) => {
 const CHECKED = 'The IB preview. This type is not in IB\'s API documentation.';
 const typeRows = (A, o) => {
 const rv = A.st.review, tk = rv && rv.tick != null ? rv.tick : A.st.tick, oc = o.kind === 'opt' && o.opt ? o.opt : null; // the rows are priced at the tick the sentence was written at (review S4)
+const ps = KA.twPrice(A.st, o.sym, oc), noLive = !ps.showQuote;
 const E = KD.entryOf && (KD.ORDER_MENU || []).find(e => e.id === KD.entryOf(o.type, o.tif)), q = E && (oc ? KD.optionQuote(o.sym, oc, tk) : A.st.conn.up && !A.st.replay.on ? KD.quote(o.sym, tk) : A.q(o.sym));
 if (!E || !q || /^(LMT|MKT)$/.test(E.id)) return [];
 const buy = o.side !== 'SELL', pg = /^(MIDPRICE|REL)$/.test(o.type), L = KD.orderLevels({sym: o.sym, opt: oc, side: o.side, type: o.type, tif: o.tif, entry: pg ? null : o.px, trigger: o.stop, trail: o.trail, initStop: o.initStop, lmtOffset: o.lmtOffset, offset: o.offset, offsetMode: o.offsetMode, cap: o.cap || (pg ? o.px : null)}, tk);
@@ -50,20 +51,20 @@ const away = v => {const dd = v - q.last, pc = Math.abs(dd / q.last) * 100; retu
 const TRIG = oc ? 'Double bid/ask (IBKR default for options)' : 'Last (IBKR default for stocks)', cap = L.cap != null ? n2(L.cap) : 'None', au = KD.auctionAt ? KD.auctionAt(E.id) : null;
 const trw = o.trail ? (o.trail.pct != null && !(o.trail.amt > 0) ? +o.trail.pct + ' %' : n2(o.trail.amt)) : '';
 switch (E.id) {
-case 'MTL': r('Now', 'about ' + n2(near) + ' (' + sd + ')'); r('Then', 'what does not fill at once waits as a limit at its first price'); break;
-case 'MIDPRICE': r('Now', 'midpoint ' + F.n(L.mid, 3)); r('Price cap', cap); break;
-case 'STP': r('Stop', n2(L.stop) + ', ' + away(L.stop)); r('Then', 'a market order'); r('Triggers on', TRIG); break;
-case 'STP LMT': r('Stop', n2(L.stop) + ', ' + away(L.stop)); r('Then', 'a limit order at ' + n2(L.limit)); r('Triggers on', TRIG); break;
-case 'TRAIL': case 'TRAIL LIMIT': r('Stop now', n2(L.start) + ', ' + trw + ' behind'); r('Moves', buy ? 'down with the price, never up' : 'up with the price, never down');
-  r('Then', E.id === 'TRAIL' ? 'a market order' : 'a limit order ' + n2(+o.lmtOffset || 0) + ' past the stop (' + n2(L.limit) + ' now)'); break;
-case 'TRAIL MIT': r('Trigger now', n2(L.start) + ', ' + trw + (L.start > q.last ? ' above' : ' below')); r('Moves', buy ? 'up with the price, never down' : 'down with the price, never up'); r('Then', 'a market order'); break;
-case 'MIT': r('Trigger', n2(L.trigger) + ', ' + away(L.trigger)); r('Then', 'a market order'); break;
+case 'MTL': if (!noLive) r('Now', 'about ' + n2(near) + ' (' + sd + ')'); r('Then', 'what does not fill at once waits as a limit at its first price'); break;
+case 'MIDPRICE': if (!noLive) r('Now', 'midpoint ' + F.n(L.mid, 3)); r('Price cap', cap); break;
+case 'STP': r('Stop', n2(L.stop) + (noLive ? '' : ', ' + away(L.stop))); r('Then', 'a market order'); r('Triggers on', TRIG); break;
+case 'STP LMT': r('Stop', n2(L.stop) + (noLive ? '' : ', ' + away(L.stop))); r('Then', 'a limit order at ' + n2(L.limit)); r('Triggers on', TRIG); break;
+case 'TRAIL': case 'TRAIL LIMIT': if (!noLive || o.initStop > 0) r('Stop now', n2(noLive ? o.initStop : L.start) + ', ' + trw + ' behind'); else r('Trail', trw + ' behind'); r('Moves', buy ? 'down with the price, never up' : 'up with the price, never down');
+  r('Then', E.id === 'TRAIL' ? 'a market order' : 'a limit order ' + n2(+o.lmtOffset || 0) + ' past the stop' + (!noLive || o.initStop > 0 ? ' (' + n2(noLive ? o.initStop + (buy ? +o.lmtOffset || 0 : -(+o.lmtOffset || 0)) : L.limit) + ' now)' : '')); break;
+case 'TRAIL MIT': if (!noLive) r('Trigger now', n2(L.start) + ', ' + trw + (L.start > q.last ? ' above' : ' below')); else if (o.initStop > 0) r('Trigger now', n2(o.initStop)); else r('Trail', trw); r('Moves', buy ? 'up with the price, never down' : 'down with the price, never up'); r('Then', 'a market order'); break;
+case 'MIT': r('Trigger', n2(L.trigger) + (noLive ? '' : ', ' + away(L.trigger))); r('Then', 'a market order'); break;
 case 'LIT': r('Trigger', n2(L.trigger)); r('Then', 'a limit order at ' + n2(L.limit)); break;
-case 'MKT+OPG': case 'LMT+OPG': if (au) r('Auction', 'opening, ' + au.time + ' ET, ' + au.day.replace(',', '')); if (E.id === 'LMT+OPG') r('Limit', n2(o.px)); break;
-case 'MOC': case 'LOC': if (au) r('Auction', 'closing, ' + au.time + ' ET ' + (au.today ? 'today' : au.day.replace(',', ''))); if (E.id === 'LOC') r('Limit', n2(o.px)); break;
-case 'REL': {const ofw = o.offsetMode === 'pct' ? F.n(+o.offset || 0, 2) + ' %' : n2(+o.offset || 0), dq = Math.abs(Math.abs(L.peg - L.base) - (o.offsetMode === 'pct' ? 0 : +o.offset || 0)) > 1e-9;
+case 'MKT+OPG': case 'LMT+OPG': if (au) r('Auction', 'opening, ' + au.time + ' ' + F.tzName() + ', ' + au.day.replace(',', '')); if (E.id === 'LMT+OPG') r('Limit', n2(o.px)); break;
+case 'MOC': case 'LOC': if (au) r('Auction', 'closing, ' + au.time + ' ' + F.tzName() + ' ' + (au.today ? 'today' : au.day.replace(',', ''))); if (E.id === 'LOC') r('Limit', n2(o.px)); break;
+case 'REL': if (!noLive) {const ofw = o.offsetMode === 'pct' ? F.n(+o.offset || 0, 2) + ' %' : n2(+o.offset || 0), dq = Math.abs(Math.abs(L.peg - L.base) - (o.offsetMode === 'pct' ? 0 : +o.offset || 0)) > 1e-9;
   r('Now', n2(L.peg) + ' (' + (buy ? 'bid ' : 'ask ') + n2(L.base) + (buy ? ' + ' : ' − ') + ofw + (dq && o.offsetMode !== 'pct' ? ', on the ' + n2(q.tick || 0.01) + ' price step' : '') + ')');} r('Moves', 'with the ' + (buy ? 'bid' : 'ask')); r('Price cap', cap); break;
-case 'SNAP MID': case 'SNAP MKT': r('Set at', 'about ' + n2(L.peg) + ' when IB receives it, then it does not move'); break;
+case 'SNAP MID': case 'SNAP MKT': if (!noLive) r('Set at', 'about ' + n2(L.peg) + ' when IB receives it, then it does not move'); break;
 default: break;
 }
 if (oc && /^(TRAIL|TRAIL LIMIT|MIT|LIT)$/.test(E.id)) r('Triggers on', TRIG); // an option's trailing and touched orders trigger on the bid and ask too (4.2)
@@ -95,6 +96,10 @@ const build = (A, opts) => {
   v.brkNums = v.brkOn && be ? [bk.stop ? 'At the stop: ' + (bs * (bk.stop - be) < 0 ? MINUS : '+') + '$' + n2(Math.abs((bk.stop - be) * bq)) : '', bk.target ? 'At the target: ' + (bs * (bk.target - be) < 0 ? MINUS : '+') + '$' + n2(Math.abs((bk.target - be) * bq)) : ''].filter(Boolean).join(' · ') + ' (Keel estimate from the limit price)' : '';
   v.brkNumsOn = !!v.brkNums;
   v.ty = (stock || (o.kind === 'opt' && !!o.opt)) && (kind === 'new' || kind === 'modify') ? typeRows(A, o) : [];
+  const ga = o.goodAfter && o.goodAfter.minute != null ? o.goodAfter : null, nyOf = (d, m) => F.hmIn(d, m, {zone: 'ny', tz: true}) + ', ' + F.dayLabel(d);
+  if (ga) {v.ty = v.ty.concat([{label: 'Good after', value: F.hmIn(ga.day, ga.minute, {tz: true, refDay: KD.tradeDate(A.moment.day, A.moment.minute)}), k: 'rv-ty-ga'}]); if (!F.isNY()) v.ty.push({label: 'New York time', value: nyOf(ga.day, ga.minute), k: 'rv-ty-gany'});}
+  const tc = (o.conditions || []).find(c => c && c.kind === 'time' && c.minute != null);
+  if (tc && !F.isNY()) v.ty = v.ty.concat([{label: 'Condition (NY time)', value: (tc.op || 'after') + ' ' + nyOf(tc.day || 0, tc.minute), k: 'rv-ty-tcny'}]);
   v.tyOn = v.ty.length > 0;
   v.isCombo = kind === 'combo';
   if (v.isCombo) {
@@ -106,10 +111,10 @@ const build = (A, opts) => {
   }
   v.isExercise = kind === 'exercise';
   if (v.isExercise) {
-    const pos = KA.positions(A).find(p => p.id === rv.positionId) || {}, lapse = o.action === 'lapse', call = pos.right === 'C', sh100 = o.qty * (pos.mult || 100);
+    const pos = KA.positions(A).find(p => p.id === rv.positionId) || o, lapse = o.action === 'lapse', call = (pos.right || o.right) !== 'P', sh100 = o.qty * (pos.mult || o.mult || 100), strike = pos.strike != null ? pos.strike : o.strike || 0;
     v.exAction = lapse ? 'Do not exercise (lapse)' : 'Exercise';
     v.exLine = 'Sent to IB as an instruction.';
-    v.exWhat = lapse ? 'The option expires worthless: nothing changes in shares or cash.' : (call ? 'You buy ' : 'You sell ') + n0(sh100) + ' ' + o.sym + ' at ' + n2(pos.strike) + ': cash ' + (call ? 'falls' : 'rises') + ' by $' + n2(sh100 * (pos.strike || 0)) + '.';
+    v.exWhat = lapse ? 'The option expires worthless: nothing changes in shares or cash.' : (call ? 'You buy ' : 'You sell ') + n0(sh100) + ' ' + o.sym + ' at ' + n2(strike) + ': cash ' + (call ? 'falls' : 'rises') + ' by $' + n2(sh100 * strike) + '.';
   }
   // the coverage bar: stock and ETF orders; a single option shows the sentence for the hours of its own contract
   const isOpt = o.kind === 'opt' && !!o.opt && (kind === 'new' || kind === 'modify');
@@ -124,8 +129,8 @@ const build = (A, opts) => {
   v.fixesOn = v.fixes.length > 0;
   v.noSend = !!ref && !v.fixes.length;
   // IBKR's suggested size (mock: sent when the order is large; units are shares)
-  const big = (rv.warnings || []).some(w => w.id === 'size') && v.pv.ok && kind === 'new';
-  const q = big && A.q(o.sym), sug = big && q ? Math.max(1, Math.floor((KA.account(A).netLiq * 0.25) / (o.px || q.last))) : 0;
+  const big = (rv.warnings || []).some(w => w.id === 'size') && v.pv.ok && kind === 'new', ps = KA.twPrice(st, o.sym, o.opt);
+  const q = big && A.q(o.sym), refPx = o.px || (ps.showQuote && q ? q.last : 0), sug = big && refPx > 0 ? Math.max(1, Math.floor((KA.account(A).netLiq * 0.25) / refPx)) : 0;
   v.sugOn = sug > 0 && sug < o.qty;
   v.sug = v.sugOn ? 'IBKR suggests at most ' + n0(sug) + ' shares' : '';
   v.useSug = () => {if (!v.sugOn) return; A.do.cancelReview(); A.do.draft({qtyMode: 'shares', qty: sug}); A.do.review();};
@@ -136,7 +141,7 @@ const build = (A, opts) => {
   // the buttons
   const sending = rv.state === 'sending';
   v.armed = !!rv.armed;
-  v.arming = !rv.waited && !sending;
+  v.arming = !rv.waited && !sending && !(rv.ex && rv.ex.unsteady);
   v.why = rv.armed ? '' : rv.why || '';
   v.whyOn = !!v.why && !sending && !rv.refusal;
   v.confirm = () => A.do.confirm();

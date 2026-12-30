@@ -24,10 +24,10 @@
 <!-- @@/FRAG -->
 <!-- @@FRAG:tape -->
 <sc-if value="{{detail.tape.on}}" hint-placeholder-val="{{ true }}"><div class="{{detail.tape.cls}}" data-k="{{detail.tape.k}}" onMouseEnter="{{detail.tape.enter}}" onMouseLeave="{{detail.tape.leave}}">
-<div class="dt-h"><span class="t-head">Time &amp; sales</span><sc-if value="{{detail.tape.delayed}}" hint-placeholder-val="{{ false }}"><span class="tag warn">Delayed</span></sc-if><sc-if value="{{detail.tape.halted}}" hint-placeholder-val="{{ false }}"><span class="tag err">Halted (IB flag)</span></sc-if><span class="grow"></span><span class="{{detail.tape.capCls}}" data-k="dt-tape-cap" data-tip="Time &amp; sales · 5 streams max (shared with TWS)">{{detail.tape.caption}}</span></div>
+<div class="dt-h"><span class="t-head">Time &amp; sales</span><sc-if value="{{detail.tape.delayed}}" hint-placeholder-val="{{ false }}"><span class="tag warn">Delayed</span></sc-if><sc-if value="{{detail.tape.halted}}" hint-placeholder-val="{{ false }}"><span class="tag err">Halted (IB flag)</span></sc-if><span class="grow"></span><span class="{{detail.tape.capCls}}" data-k="dt-tape-cap" data-tip="Time &amp; sales · 5 streams max">{{detail.tape.caption}}</span></div>
 <sc-for list="{{detail.tape.notes}}" as="x" hint-placeholder-count="0"><div class="dt-line dt-warnline" data-k="{{x.k}}">{{x.t}}</div></sc-for>
 <sc-if value="{{detail.tape.none}}" hint-placeholder-val="{{ false }}"><div class="dt-none" data-k="dt-tape-none">{{detail.tape.noneText}}</div></sc-if>
-<sc-if value="{{detail.tape.list}}" hint-placeholder-val="{{ true }}"><div class="dt-ch dt-cht"><span>Time ET</span><span class="num">Price</span><span class="num">Size</span><span>Venue</span></div>
+<sc-if value="{{detail.tape.list}}" hint-placeholder-val="{{ true }}"><div class="dt-ch dt-cht"><span>Time {{detail.tape.tz}}</span><span class="num">Price</span><span class="num">Size</span><span>Venue</span></div>
 <div class="dt-prs"><sc-for list="{{detail.tape.rows}}" as="p" hint-placeholder-count="8"><div class="dt-pr" data-k="{{p.k}}" data-tip="{{p.tip}}"><span class="num dt-tm">{{p.time}}</span><span class="{{p.pxCls}}">{{p.px}}</span><span class="num">{{p.size}}</span><span class="dt-v">{{p.venue}}</span></div></sc-for></div>
 <div class="dt-line muted dt-legend"><span class="up">▲ at ask</span><span class="down">▼ at bid</span><span>• between</span></div></sc-if>
 </div></sc-if>

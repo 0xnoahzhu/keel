@@ -1,13 +1,16 @@
-<!-- palette: the search field of the toolbar (Cmd-K), for symbols only. Fragment field; fragment overlay: the panel, it stands on the field, its first line is the field, the results open downward out of it -->
+<!-- palette: the search field of the toolbar (Cmd-K), for symbols, pages and settings (docs/SEARCH.md). Fragment field; fragment overlay: the panel stands on the field, its first line is the field, results open downward out of it -->
 <!-- @@FRAG:field -->
-<div class="{{palette.fcls}}" data-k="pal-field" role="button" aria-label="{{palette.ftext}}" data-tip="{{palette.ftip}}" onClick="{{palette.open}}"><svg class="ic"><use href="#k-search"/></svg><span class="grow ell pal-ph">{{palette.ftext}}</span><span class="kbd pal-k">⌘K</span></div>
+<div class="{{palette.fcls}}" data-k="pal-field" role="button" aria-label="{{palette.ftext}}" data-tip="{{palette.ftip}}" onClick="{{palette.open}}"><svg class="ic"><use href="#k-search"/></svg><span class="grow pal-ph"><span class="pal-ph-l">{{palette.ftext}}</span><span class="pal-ph-s">{{palette.fshort}}</span></span><span class="kbd pal-k">⌘K</span></div>
 <!-- @@/FRAG -->
 <!-- @@FRAG:overlay -->
-<sc-if value="{{palette.pan.on}}" hint-placeholder-val="{{ false }}"><div class="pop pal" data-ov="pop" data-k="pal" style="{{palette.pan.style}}">
-<label class="pal-in"><svg class="ic"><use href="#k-search"/></svg><input aria-label="{{palette.ftext}}" placeholder="{{palette.ftext}}" spellcheck="false" autocomplete="off" data-k="pal-in" autofocus value="{{palette.pan.q}}" onChange="{{palette.pan.onQ}}"><span class="kbd">esc</span></label>
+<sc-if value="{{palette.pan.on}}" hint-placeholder-val="{{ false }}"><div class="pop pal" data-ov="pop" data-k="pal" style="{{palette.pan.style}}" onMouseDown="{{palette.pan.keep}}">
+<label class="pal-in"><svg class="ic"><use href="#k-search"/></svg><input aria-label="{{palette.ftext}}" placeholder="{{palette.ftext}}" spellcheck="false" autocomplete="off" data-k="pal-in" autofocus value="{{palette.pan.q}}" onChange="{{palette.pan.onQ}}"><svg class="clr" data-k="pal-in-x" role="button" aria-label="Clear"><use href="#k-clear"/></svg><span class="kbd">esc</span></label>
 <sc-if value="{{palette.pan.some}}" hint-placeholder-val="{{ true }}"><div class="scroll-y pal-res" tabIndex="-1" data-k="pal-res">
-<sc-if value="{{palette.pan.hasCap}}" hint-placeholder-val="{{ false }}"><div class="pal-cap">{{palette.pan.cap}}</div></sc-if>
-<sc-for list="{{palette.pan.rows}}" as="r" hint-placeholder-count="4"><div class="{{r.cls}}" data-k="{{r.k}}" onMouseMove="{{r.hover}}" onClick="{{r.run}}"><b class="pal-sym">{{r.sym}}</b><span class="ell pal-name">{{r.name}}</span><sc-if value="{{r.hasKind}}" hint-placeholder-val="{{ false }}"><span class="tag">{{r.kind}}</span></sc-if><sc-if value="{{r.held}}" hint-placeholder-val="{{ false }}"><span class="tag" data-tip="You hold this">Held</span></sc-if><span class="grow"></span><span class="num pal-last">{{r.last}}</span><span class="{{r.pctCls}}">{{r.pct}}</span></div></sc-for>
+<sc-for list="{{palette.pan.items}}" as="r" hint-placeholder-count="6">
+<sc-if value="{{r.isCap}}" hint-placeholder-val="{{ false }}"><div class="{{r.cls}}" data-k="{{r.k}}">{{r.cap}}</div></sc-if>
+<sc-if value="{{r.isSym}}" hint-placeholder-val="{{ false }}"><div class="{{r.cls}}" data-k="{{r.k}}" onMouseMove="{{r.hover}}" onClick="{{r.run}}"><b class="pal-sym">{{r.sym}}</b><span class="ell pal-name">{{r.name}}</span><sc-if value="{{r.hasKind}}" hint-placeholder-val="{{ false }}"><span class="tag">{{r.kind}}</span></sc-if><sc-if value="{{r.held}}" hint-placeholder-val="{{ false }}"><span class="tag" data-tip="You hold this">Held</span></sc-if><span class="grow"></span><span class="num pal-last">{{r.last}}</span><span class="{{r.pctCls}}">{{r.pct}}</span></div></sc-if>
+<sc-if value="{{r.isGo}}" hint-placeholder-val="{{ false }}"><div class="{{r.cls}}" data-k="{{r.k}}" onMouseMove="{{r.hover}}" onClick="{{r.run}}"><svg class="ic pal-ic"><use href="#{{r.icon}}"/></svg><span class="ell pal-lbl">{{r.label}}</span><sc-if value="{{r.hasSub}}" hint-placeholder-val="{{ false }}"><span class="pal-sub">{{r.sub}}</span></sc-if><sc-if value="{{r.hasKey}}" hint-placeholder-val="{{ false }}"><span class="kbd pal-k">{{r.key}}</span></sc-if></div></sc-if>
+</sc-for>
 <sc-if value="{{palette.pan.none}}" hint-placeholder-val="{{ false }}"><div class="pal-none" data-k="pal-none">{{palette.pan.noneText}}</div></sc-if>
 </div></sc-if>
 </div></sc-if>

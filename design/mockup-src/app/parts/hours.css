@@ -2,9 +2,9 @@
 .keel .hr { display: flex; flex-direction: column; min-width: 200px; cursor: default; }
 .keel .hr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
 .keel .hr-label { font-size: 11px; line-height: 14px; color: var(--muted); }
-.keel .hr-date { font-size: 10px; line-height: 13px; color: var(--faint); white-space: nowrap; }
+.keel .hr-date { font-size: 11px; line-height: 14px; color: var(--faint); white-space: nowrap; }
 .keel .hr-rows { display: flex; flex-direction: column; margin: 0 -6px; }
-.keel .hr-row { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 6px; border-radius: 6px; }
+.keel .hr-row { display: flex; align-items: center; gap: 8px; min-height:26px; padding: 0 6px; border-radius: 6px; }
 .keel .hr-row:hover { background: var(--hov); }
 .keel .hr-row.off:hover, .keel .hr-row.ro:hover { background: none; }
 .keel .hr-row .radio { flex: none; pointer-events: none; }
@@ -21,52 +21,51 @@
 .keel .hr-sg:last-of-type::before { right: 0; }
 .keel .hr-sg.on::before { background: var(--accent); box-shadow: none; }
 .keel .hr-sg.shut::before { background: repeating-linear-gradient(135deg, rgba(var(--text-rgb), .20) 0, rgba(var(--text-rgb), .20) 1.5px, transparent 1.5px, transparent 4px); box-shadow: none; }
-/* the weekend is 49 hours drawn as seven: the large bar shows the cut, behind the name */
-.keel .hr-bar .hr-sg.wk::before { -webkit-mask: linear-gradient(112deg, #000 calc(100% - 10px - 3.5px), transparent calc(100% - 10px - 3.5px), transparent calc(100% - 10px - 1.5px), #000 calc(100% - 10px - 1.5px), #000 calc(100% - 10px + 1.5px), transparent calc(100% - 10px + 1.5px), transparent calc(100% - 10px + 3.5px), #000 calc(100% - 10px + 3.5px)); mask: linear-gradient(112deg, #000 calc(100% - 10px - 3.5px), transparent calc(100% - 10px - 3.5px), transparent calc(100% - 10px - 1.5px), #000 calc(100% - 10px - 1.5px), #000 calc(100% - 10px + 1.5px), transparent calc(100% - 10px + 1.5px), transparent calc(100% - 10px + 3.5px), #000 calc(100% - 10px + 3.5px)); }
-.keel .hr-bar .hr-sg.wk .hr-sgname { text-align: left; padding-left: 6px; box-sizing: border-box; }
+/* the weekend is 49 hours drawn as seven: the large bar shows the cut at its right end, clear of the word */
+.keel .hr-bar .hr-sg.wk::before { -webkit-mask: linear-gradient(105deg, #000 calc(100% - 7.5px), transparent calc(100% - 7.5px), transparent calc(100% - 6.3px), #000 calc(100% - 6.3px), #000 calc(100% - 4.7px), transparent calc(100% - 4.7px), transparent calc(100% - 3.5px), #000 calc(100% - 3.5px)); mask: linear-gradient(105deg, #000 calc(100% - 7.5px), transparent calc(100% - 7.5px), transparent calc(100% - 6.3px), #000 calc(100% - 6.3px), #000 calc(100% - 4.7px), transparent calc(100% - 4.7px), transparent calc(100% - 3.5px), #000 calc(100% - 3.5px)); }
+.keel .hr-bar .hr-sg.wk .hr-sgname { justify-content: flex-start; padding: 0 12px 0 3px; }
 .keel .hr-row.off .hr-sg.on::before, .keel .hr-mrow.off .hr-sg.on::before { background: rgba(var(--text-rgb), .34); }
 .keel .hr-row.off .hr-mini, .keel .hr-mrow.off .hr-mini { opacity: .6; }
 .keel .hr-now { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); box-shadow: 0 0 0 1px rgba(var(--bg-rgb), .85); }
-.keel .hr-big { position: relative; margin-top: 7px; }
-.keel .hr-nowrow { position: relative; height: 13px; }
-.keel .hr-nowlab { position: absolute; bottom: 2px; transform: translateX(-50%); font-size: 9.5px; line-height: 11px; font-weight: 600; letter-spacing: .01em; color: var(--text); white-space: nowrap; }
+/* the large bar: three lines of text at one rhythm. The letters of "Now" end as far above the bar as the letters of the times begin below it, and a name stands in the middle of its piece, whatever
+   the size of the text. The mark of now is a pin in the upper edge: it never runs through a name (the owner, 2026-12-25) */
+.keel .hr-big { position: relative; margin-top: 11px; }
+.keel .hr-nowrow { position: relative; height: 1lh; margin-bottom: 4px; font-size: 11px; line-height: 12.5px; }
+.keel .hr-nowlab { position: absolute; bottom: 0; transform: translateX(-50%); font-weight: 600; letter-spacing: .01em; color: var(--text); white-space: nowrap; }
 .keel .hr-nowlab.l { transform: none; }
 .keel .hr-nowlab.r { transform: translateX(-100%); }
-.keel .hr-early { font-size: 10px; line-height: 13px; font-weight: 600; color: var(--warn-ink); white-space: nowrap; }
-.keel .hr-bar { position: relative; height: 16px; }
-.keel .hr-bar .hr-sg::before { border-radius: 3px; }
-.keel .hr-bar .hr-now { top: -3px; bottom: -3px; }
-.keel .hr-sgname { position: absolute; left: 0; right: 1px; top: 0; bottom: 0; text-align: center; font-size: 9.5px; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; }
-.keel .hr-sgname.s { text-align: left; padding-left: 4px; }
-.keel .hr-sgname.e { text-align: right; padding-right: 4px; }
+.keel .hr-early { font-size: 11px; line-height: 14px; font-weight: 600; color: var(--warn-ink); white-space: nowrap; }
+.keel .hr-bar { position: relative; height: 22px; }
+.keel .hr-bar .hr-sg::before { border-radius: 5px; }
+.keel .hr-bar .hr-now { top: -3px; bottom: auto; height: 7px; }
+.keel .hr-sgname { position: absolute; left: 0; right: 1px; top: 0; bottom: 0; display: flex; align-items: center; justify-content: safe center; box-sizing: border-box; font-size: 11px; line-height: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .keel .hr-sg.on .hr-sgname { color: var(--on-accent); }
-.keel .hr-bar .hr-sg.shut::before { background: none; box-shadow: inset 0 0 0 1px rgba(var(--text-rgb), .16); }
-.keel .hr-ticks { position: relative; height: 13px; margin-top: 3px; }
-.keel .hr-tk { position: absolute; top: 0; transform: translateX(-50%); font-size: 9.5px; line-height: 12px; color: var(--faint); white-space: nowrap; }
+.keel .hr-bar .hr-sg.shut::before { border-radius: 0; background: linear-gradient(rgba(var(--text-rgb), .3), rgba(var(--text-rgb), .3)) 0 50% / 100% 1px no-repeat; box-shadow: none; }
+.keel .hr-ticks { position: relative; height: 1lh; margin-top: 3.5px; font-size: 11px; line-height: 13.5px; }
+.keel .hr-tk { position: absolute; top: 0; transform: translateX(-50%); color: var(--faint); white-space: nowrap; }
 .keel .hr-tk.first { transform: none; }
 .keel .hr-tk.last { transform: translateX(-100%); }
 .keel .hr-tk.near { transform: translateX(-74%); }
 .keel .hr-tk.tight { display: none; }
-.keel .hr-status { margin-top: 5px; font-size: 12px; line-height: 15px; color: var(--text); }
+.keel .hr-status { margin-top: 9px; font-size: 12px; line-height: 15px; color: var(--text); }
 .keel .hr-line { margin-top: 4px; font-size: 11px; line-height: 14px; color: var(--muted); }
 .keel .hr-line.warn { color: var(--warn); }
 .keel .hr-line.err { color: var(--down); }
-.keel .hr-opt { display: flex; align-items: center; min-height: 24px; }
+.keel .hr-opt { display: flex; align-items: center; min-height:26px; }
 .keel .hr-opt .hr-name { font-weight: 600; }
 /* wide: session names inside the bar, every tick labelled */
 .keel .hr.wide .hr-rows { max-width: 380px; }
-.keel .hr.wide .hr-bar { height: 24px; }
-.keel .hr.wide .hr-bar .hr-sg::before { border-radius: 5px; right: 2px; }
+.keel .hr.wide .hr-bar { height: 26px; }
+.keel .hr.wide .hr-bar .hr-sg::before { border-radius: 6px; right: 2px; }
 .keel .hr.wide .hr-bar .hr-sg:last-of-type::before { right: 0; }
-.keel .hr.wide .hr-sgname { display: block; position: absolute; left: 0; right: 2px; top: 0; bottom: 0; text-align: center; font-size: 11px; line-height: 24px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.keel .hr.wide .hr-sgname { right: 2px; font-size: 11px; line-height: 14px; }
 .keel .hr.wide .hr-sg.on .hr-sgname { color: var(--on-accent); font-weight: 600; }
-.keel .hr.wide .hr-bar .hr-now { top: -4px; bottom: -4px; }
-.keel .hr.wide .hr-nowrow { height: 16px; }
-.keel .hr.wide .hr-nowlab { font-size: 11px; line-height: 13px; bottom: 5px; }
-.keel .hr.wide .hr-ticks { height: 15px; margin-top: 5px; }
-.keel .hr.wide .hr-tk { font-size: 11px; line-height: 14px; color: var(--muted); }
+.keel .hr.wide .hr-bar .hr-now { top: -4px; height: 9px; }
+.keel .hr.wide .hr-nowrow { margin-bottom: 5px; font-size: 11px; line-height: 13px; }
+.keel .hr.wide .hr-ticks { margin-top: 4.5px; font-size: 11px; line-height: 14px; }
+.keel .hr.wide .hr-tk { color: var(--muted); }
 .keel .hr.wide .hr-tk.tight { display: block; transform: none; }
-.keel .hr.wide .hr-status { font-size: 13px; line-height: 16px; margin-top: 8px; }
+.keel .hr.wide .hr-status { font-size: 13px; line-height: 16px; margin-top: 10px; }
 /* the pop-up form */
 .keel .hr-popup { display: flex; align-items: center; gap: 8px; width: 100%; }
 .keel .hr-popup .hr-name { font-weight: 400; }

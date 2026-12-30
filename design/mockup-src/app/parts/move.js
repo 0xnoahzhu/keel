@@ -13,7 +13,7 @@ const expVals = A => {
     share: () => say('The system opens its Share menu here. AirDrop is the quickest way to your other Mac.'), save: () => say(FILE + ' is in Downloads. Open it on your other Mac.')};
 };
 // what the invented file of the other Mac holds: one symbol more in a list, one alert, a newer statement; an alert that was changed on both Macs is newer on this one
-const INC = {mac: 'MacBook Air', at: 'Thu, Dec 3, 9:42 PM', list: 'mine', sym: 'AVGO', alert: {sym: 'AMD', px: 150, text: 'AMD rises above 150.00.'}, stm: 'dec'};
+const INC = {mac: 'MacBook Air', day: -1, minute: 1302, list: 'mine', sym: 'AVGO', alert: {sym: 'AMD', px: 150, text: 'AMD rises above 150.00.'}, stm: 'dec'};
 const diff = A => {
   const st = A.st, l = st.lists.items.find(x => x.id === INC.list), news = KA.parts.portfolio.newIn(KA.parts.portfolio.stmOf(A, 'paper'), INC.stm);
   return {sym: !!l && !l.syms.includes(INC.sym), alert: !st.alerts.some(a => a.sym === INC.alert.sym && a.px === INC.alert.px), trades: news.add, had: news.old, list: l ? l.name : ''};
@@ -21,7 +21,7 @@ const diff = A => {
 const impVals = A => {
   const sh = A.st.ui.sheet; if (!sh || sh.id !== 'move.import') return {on: false};
   const d = diff(A), any = d.sym || d.alert || d.trades > 0, R = (k, title, right, text) => ({k: 'mv-r-' + k, title, right, text, has: !!text, cls: 'mv-r' + (right === 'Same as here' ? ' dim' : '')});
-  return {on: true, title: 'Import from ' + INC.mac, sub: 'Saved ' + INC.at, any, none: !any,
+  return {on: true, title: 'Import from ' + INC.mac, sub: 'Saved ' + F.dateTime(INC.day, INC.minute), any, none: !any,
     rows: [R('lists', 'Lists', d.sym ? '1 change' : 'Same as here', d.sym ? INC.sym + ' was added to ' + d.list + '.' : ''),
       R('alerts', 'Alerts', d.alert ? '1 new' : 'Same as here', d.alert ? INC.alert.text + ' TSLA below 340.00 was changed on both Macs: the one here is newer and stays.' : ''),
       R('trades', 'Trade history', d.trades ? d.trades + ' new' : 'Same as here', d.trades ? 'For ' + KA.acctName('paper') + '. ' + d.had + ' trades are here already and are not added twice.' : ''),

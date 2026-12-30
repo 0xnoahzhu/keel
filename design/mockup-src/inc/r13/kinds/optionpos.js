@@ -27,7 +27,7 @@ function QK2(id, st, set, ctx) {
     days.push({ cls: 'qx-d' + (di.trading ? '' : ' off') + (d === 0 ? ' now' : '') + (d === expDay ? ' end' : '') }); }
   const time = { label: 'Time left', days, value: expDay + ' days', note: 'to ' + expLabel,
     aria: tdays.length + ' trading days from today to ' + expLabel,
-    tip: tdays.length + ' trading days, today included · the last ends ' + fm.hm(expInfo.closeMinute) + ' ET on ' + expLabel };
+    tip: tdays.length + ' trading days, today included · the last ends ' + fm.hmIn(expDay, expInfo.closeMinute, { tz: true, refDay: expDay }) + ' on ' + expLabel };
   const facts = QP.place([
     F.signed('Time decay', posTheta, 2, { note: 'a day', tip: 'Theta ' + fm.n(pos.theta, 2) + ' a contract, × ' + fm.n(pos.qty, 0) + ' × ' + pos.mult + ', from IB' }),
     F.signed('Day P&L', pos.dayPnl, 2),
@@ -45,7 +45,7 @@ function QK2(id, st, set, ctx) {
       F.text('Vega', fm.sg(posVega, 2), { note: 'a point of IV' }), F.text('Gamma', fm.sg(pos.gamma * pos.qty * pos.mult, 1), { note: 'shares a 1.00 move' })]),
     QP.group('Expiry and assignment', [F.text('Expires', expLabel, { note: expDay + ' days' }), F.text('Trading days left', String(tdays.length), { note: 'today included' }),
       F.text('Strike', n2(pos.strike)), F.text('Breakeven at expiry', n2(be)),
-      F.text(isPut ? 'Above the strike' : 'Below the strike', n2(otm), { note: (otm / q.last * 100).toFixed(1) + '%' }), F.text('Last day ends', fm.hm(expInfo.closeMinute) + ' ET'),
+      F.text(isPut ? 'Above the strike' : 'Below the strike', n2(otm), { note: (otm / q.last * 100).toFixed(1) + '%' }), F.text('Last day ends', fm.hmIn(expDay, expInfo.closeMinute, { tz: true, refDay: expDay })),
       F.sentence(short ? 'If ' + und + ' closes ' + (isPut ? 'below ' : 'above ') + n2(pos.strike) + ' on ' + expLabel + ', you would be assigned and ' + (isPut ? 'buy ' : 'sell ') + fm.n(shares, 0) + ' ' + und + ' for ' + n2(pos.strike * shares) + '.'
         : 'If ' + und + ' closes ' + (isPut ? 'below ' : 'above ') + n2(pos.strike) + ' on ' + expLabel + ', the contracts would be exercised: you would ' + (isPut ? 'sell ' : 'buy ') + fm.n(shares, 0) + ' ' + und + ' for ' + n2(pos.strike * shares) + '.'),
       F.text('Margin after ' + KD.ACCOUNT.postExpiration.label, n2(KD.ACCOUNT.postExpiration.margin), { wide: true, note: 'IB\u2019s outlook for the account', tip: 'IB\u2019s PostExpiration margin for the whole account' })]),

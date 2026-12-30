@@ -4,7 +4,7 @@
 <div class="sheet-title">Export for Another Mac</div>
 <div class="sheet-body">
   <div class="mv-file"><div class="mv-doc"></div><div class="grow"><div class="em">{{move.exp.file}}</div><div class="muted t-callout">{{move.exp.what}}</div></div></div>
-  <div class="mv-note muted">Open this file on your other Mac: Keel adds what is new and keeps the rest. Your PIN, the address of IB Gateway and notifications are not in it.</div>
+  <div class="mv-note muted">Open this file on your other Mac: Keel adds what is new and keeps the rest. Your PIN, the address of the connection and notifications are not in it.</div>
   <div class="mv-note muted">It holds your account numbers and trades. Give it to nobody else.</div>
 </div>
 <div class="sheet-foot"><span class="grow"></span><div class="btn" data-k="mv-exp-cancel" onClick="{{move.exp.cancel}}">Cancel</div><div class="btn" data-k="mv-exp-share" onClick="{{move.exp.share}}">Share…</div><div class="btn pri" data-k="mv-exp-save" onClick="{{move.exp.save}}">Save…</div></div>
@@ -13,7 +13,7 @@
 <div class="sheet-title">{{move.imp.title}}</div>
 <div class="sheet-body">
   <div class="muted t-callout mv-sub">{{move.imp.sub}}</div>
-  <div class="gbox"><sc-for list="{{move.imp.rows}}" as="r" hint-placeholder-count="4"><div class="{{r.cls}}" data-k="{{r.k}}"><div class="mv-l1"><b class="grow">{{r.title}}</b><span class="num">{{r.right}}</span></div><sc-if value="{{r.has}}" hint-placeholder-val="{{ false }}"><div class="muted t-callout">{{r.text}}</div></sc-if></div></sc-for></div>
+  <div class="gbox"><sc-for list="{{move.imp.rows}}" as="r" hint-placeholder-count="4"><div class="{{r.cls}}" data-k="{{r.k}}"><div class="mv-l1"><b class="grow">{{r.title}}</b><span>{{r.right}}</span></div><sc-if value="{{r.has}}" hint-placeholder-val="{{ false }}"><div class="muted t-callout">{{r.text}}</div></sc-if></div></sc-for></div>
   <sc-if value="{{move.imp.none}}" hint-placeholder-val="{{ false }}"><div class="mv-note" data-k="mv-imp-none">Everything in this file is here already.</div></sc-if>
 </div>
 <div class="sheet-foot"><span class="grow muted t-callout"><sc-if value="{{move.imp.any}}" hint-placeholder-val="{{ true }}">Nothing on this Mac gets lost.</sc-if></span><div class="btn" data-k="mv-imp-cancel" onClick="{{move.imp.cancel}}">{{move.imp.cancelText}}</div><sc-if value="{{move.imp.any}}" hint-placeholder-val="{{ true }}"><div class="btn pri" data-k="mv-imp-ok" onClick="{{move.imp.ok}}">Import</div></sc-if></div>

@@ -28,7 +28,7 @@ const di = KD.dayInfo(td);
 if (!di || !di.trading) return {rows: [], half: false, di};
 const rows = di.sessions.filter(s => !ind || s.key === 'regular').map(s => {
 const a = s.startDay * 1440 + s.start, b = s.endDay * 1440 + s.end, t = day * 1440 + minute, now = t >= a && t < b;
-return {label: s.label, value: s.text + ' ET', now, cls: 'dt-fr' + (now ? ' dt-now' : ''), tag: now ? 'Now' : ''};
+return {label: s.label, value: s.text + ' ' + F.tzName(), now, cls: 'dt-fr' + (now ? ' dt-now' : ''), tag: now ? 'Now' : ''};
 });
 return {rows, half: !!di.half, di};
 };
@@ -61,7 +61,7 @@ if (!ind) {
 const d = y.dividend, e = y.earnings;
 add('Events', [d ? row('Next dividend (IB estimate)', d.nextDate + ' · ' + F.n(d.nextAmount, 2), 'IB’s estimate of the next dividend.') : row('Dividend', 'None expected (IB estimate)'),
 d && last ? row('Yield (next 12 months)', F.n((d.next12m / last) * 100, 2) + '%', 'IB’s estimate of the next 12 months, over the last price.') : null,
-etf ? null : e ? row('Next earnings', e.short + ', ' + e.when + ' (est.)', 'IB Gateway gives no confirmed earnings date: this is estimated from IB’s earnings scan.') : null]);
+etf ? null : e ? row('Next earnings', e.short + ', ' + e.when + ' (est.)', 'IBKR gives no confirmed earnings date: this is estimated from its earnings scan.') : null]);
 const sh = y.shortable, word = sh == null ? 'Unknown' : sh > 2.5 ? 'Shortable' : sh > 1.5 ? 'Hard to borrow: IB must locate shares' : 'Not shortable';
 add('Short selling', [row('Shortable', word + (y.shortableShares ? ' · ' + F.vol(y.shortableShares) + ' shares' : ''), 'From IBKR (shortable shares tick).'),
 y.feeRate != null ? row('Borrow fee', F.n(y.feeRate, 2) + '% a year (from IBKR)', 'Indicative fee rate from IBKR.') : null]);
@@ -74,7 +74,7 @@ let a = null;
 if (reg && moment.day === reg.startDay) {
 const near = (m) => t >= m - 10 && t < m, vol = y.avgVolume ? y.avgVolume * 0.012 : 0;
 if (near(reg.start) || near(reg.end)) a = row((near(reg.end) ? 'Closing' : 'Opening') + ' auction (indicative)', F.vol(vol) + ' at ' + F.n(last, dp) + ' · imbalance ' + F.vol(vol * 0.15), 'IB’s indicative auction figures.');
-else a = row('Indicative figures', 'Appear from ' + F.hm(reg.start - 10) + ' and ' + F.hm(reg.end - 10) + ' ET', 'IB sends them shortly before the open and the close.');
+else a = row('Indicative figures', 'Appear from ' + F.hmIn(reg.startDay, reg.start - 10, {refDay: reg.startDay}) + ' and ' + F.hmIn(reg.endDay, reg.end - 10, {tz: true, refDay: reg.startDay}), 'IB sends them shortly before the open and the close.');
 }
 add('Auction', [a]);
 }
@@ -88,7 +88,7 @@ const activity = (sym, src) => {
 const o = opt(sym), base = und(sym), mine = s => (o ? s === sym || s === o.label : s === base);
 const rows = [];
 const push = (kind, id, day, minute, word, text, source, tip) => rows.push({kind, id, day, minute, word, text, source, tip: tip || '', td: minute == null ? day : KD.tradeDate(day, minute)});
-(src.orders || []).filter(x => mine(x.sym)).forEach(x => push('order', x.id, x.day, x.minute, x.status === 'Inactive' ? 'Rejected' : 'Order', x.title + ' · ' + x.detail + ' · ' + x.state, 'IB Gateway', 'Working order, from IB Gateway.'));
+(src.orders || []).filter(x => mine(x.sym)).forEach(x => push('order', x.id, x.day, x.minute, x.status === 'Inactive' ? 'Rejected' : 'Order', x.title + ' · ' + x.detail + ' · ' + x.state, 'IBKR', 'Working order, from IBKR.'));
 (src.fills || []).forEach(g => g.rows.filter(x => mine(x.sym) || (!o && x.und === base && x.sym === base)).forEach(x => push('fill', x.id, x.day, x.minute, 'Fill', (x.side === 'BOT' ? 'Bought ' : 'Sold ') + x.qty + ' @ ' + F.n(x.px, 2) + ' · ' + vname(x.venue), g.sourceLabel, g.sourceNote)));
 (src.cancelled || []).forEach(g => g.rows.filter(x => mine(x.sym)).forEach(x => push('cancelled', x.id, x.day, x.minute, 'Cancelled', (x.side === 'BUY' ? 'Buy ' : 'Sell ') + x.qty + ' ' + x.type + (x.px != null ? ' ' + F.n(x.px, 2) : '') + ' · ' + x.reason, g.sourceLabel, g.sourceNote)));
 (src.alerts || []).filter(x => mine(x.sym)).forEach(x => push('alert', x.id, x.day, null, 'Alert', 'Alert ' + x.op + ' ' + F.n(x.px, 2) + (x.on ? ' · ' + x.distanceText : ' · off'), 'Keel', 'Keel watches this alert while it is open.'));
@@ -112,11 +112,11 @@ opts = opts || {};
 const st = A.st, s = st.detail, d = A.do, id = opts.id || 'main', me = s.inst[id] || {}, F = KD.fmt;
 const sym = KDT.known(opts.sym) ? opts.sym : st.nav.sym, o = KDT.opt(sym), base = KDT.und(sym), y = KD.SY[base];
 const frag = opts.frag || 'main', box = opts.box || {w: 900, h: 460}, tab = me.tab || opts.tab || 'book';
-const c = st.conn, rp = st.replay, can = A.can.trade, q = A.q(base);
+const c = st.conn, rp = st.replay, can = A.can.trade, q = A.q(base), ps = opts.priceState || null, noLive = !!ps && !ps.showQuote, psDelayed = !!ps && ps.state === 'delayed';
 const set = p => dtSet(A, id, p);
-const frozen = !c.up && !rp.on, frozenText = frozen ? KG.TEXT.frozenSince(c.lostAt) : '';
-const delayed = q && q.dataType === 'delayed';
-const asOf = rp.on ? 'As of ' + KD.dayInfo(KD.tradeDate(A.moment.day, A.moment.minute)).label + ', ' + F.hm(A.moment.minute) + ' ET' : '';
+const frozen = ps ? ps.state === 'frozen' : (!c.up && !rp.on), frozenText = frozen ? KG.TEXT.frozenSince(c.lostAt) : '';
+const delayed = ps ? psDelayed : (q && q.dataType === 'delayed');
+const asOf = rp.on ? 'As of ' + F.dateTime(A.moment.minute < 0 ? A.moment.day - 1 : A.moment.day, A.moment.minute < 0 ? A.moment.minute + 1440 : A.moment.minute, {tz: true}) : '';
 const notes = frozen ? [{t: frozenText, k: 'dt-frozen'}] : rp.on ? [{t: 'Keel does not record the book. This is today’s.', k: 'dt-notkept'}] : [];
 const sel = st.sel, isSel = (k, i) => !!sel && sel.kind === k && sel.id === i;
 const focus = list => () => {if (!s.focus || s.focus.id !== id || s.focus.list !== list || s.focus.sym !== sym) A.put('detail', {focus: {id, list, sym}});};
@@ -125,19 +125,20 @@ const tkLive = c.up ? st.tick : c.lostTick;
 const W = box.w, H = box.h;
 let bookBox = null, tapeBox = null, oneBox = null;
 if (frag === 'main') {
-const h = H - 40;
+const h = H - 42;
 if (W >= 600) {const bw = Math.min(420, Math.round(W * 0.52)); bookBox = {w: bw, h}; tapeBox = {w: W - bw - 1, h};}
 else {const bh = Math.round(h * 0.6); bookBox = {w: W, h: bh}; tapeBox = {w: W, h: h - bh - 1};}
 oneBox = {w: W, h};
 } else if (frag === 'book') bookBox = box; else if (frag === 'tape') tapeBox = box; else oneBox = box;
 const show = k => (frag === 'main' ? (k === 'book' || k === 'tape' ? tab === 'book' : tab === k) : frag === k);
-const book = !show('book') ? {on: false} : A.memo('dt.book.' + id, [sym, tkLive, rp.on, c.up, s.flash, bookBox.w, bookBox.h, can, st.draft && st.draft.sym], () => {
+const book = !show('book') ? {on: false} : A.memo('dt.book.' + id, [sym, tkLive, rp.on, c.up, s.flash, bookBox.w, bookBox.h, can, st.draft && st.draft.sym, F.timeKey(), ps ? ps.state : ''], () => {
 const wide = bookBox.w >= 380, head = {on: true, lad: false, cls: 'dt-book' + (wide ? ' dt-wide' : ''), k: 'dt-book', notes, delayed, asOf};
 if (o) return {...head, none: true, noneText: 'IBKR sends no order book for options.', lines: []};
+if (noLive) return {...head, none: true, noneText: '\u2013', delayed: false, lines: []};
 const dep = KD.depth(base, tkLive, 10);
 if (!dep.bids.length && !dep.asks.length) return {...head, none: true, noneText: dep.note || 'No order book.', lines: []};
-const extra = notes.length * 18, avail = bookBox.h - 30 - 22 - 26 - (wide ? 3 : 5) * 18 - extra;
-const n = Math.max(1, Math.min(10, wide ? Math.floor(avail / 22) : Math.floor((avail - 4) / 44)));
+const LN = 19, extra = notes.length * LN, avail = bookBox.h - 84 - (wide ? 3 : 5) * LN - extra;
+const n = Math.max(1, Math.min(10, wide ? Math.floor(avail / 24) : Math.floor((avail - 4) / 48)));
 const L = KDT.ladder(dep, n), dp = F.dp(base);
 const lv = (r, sd) => {
 const fk = sd + r.px, buy = sd === 'a', cls = 'dt-lv dt-' + sd + (s.flash === fk ? ' dt-flash' : '') + (can.ok ? '' : ' dt-inert');
@@ -158,45 +159,45 @@ return {...head, lad: true, ladCls: 'dt-lad' + (wide ? ' dt-two' : ''), askHead:
 spread: L.spread == null ? '' : 'Spread ' + F.n(L.spread, dp) + ' · ' + F.n(L.spreadPct, 3) + '%',
 lines: [{t: venues, k: 'dt-venues', tip: 'Venues at the best bid and ask (IB ticks 32 and 33) and of the last trade (84).'},
 {t: srcLine, k: 'dt-subs', tip: dep.subscribed ? 'IB market depth (SMART).' : 'Depth needs an exchange subscription at IBKR.'},
-{t: 'Depth lines 2 of ' + KD.BUDGET.depth + ' (shared with TWS)', k: 'dt-budget', tip: 'IB allows ' + KD.BUDGET.depth + ' depth books at a time, counted together with TWS.'}]};
+{t: 'Depth lines 2 of ' + KD.BUDGET.depth, k: 'dt-budget', tip: 'IB allows ' + KD.BUDGET.depth + ' depth books at a time.'}]};
 });
-const tape = !show('tape') ? {on: false} : A.memo('dt.tape.' + id, [sym, tkLive, rp.on, c.up, s.pause, tapeBox.w, tapeBox.h], () => {
-const paused = !!s.pause && s.pause.id === id, head = {on: true, k: 'dt-tape', cls: 'dt-tape' + (tapeBox.w >= 420 ? ' dt-wide2' : ''), notes, delayed, paused,
-caption: paused ? 'Paused while you point here' : '5 streams max (shared with TWS)', capCls: paused ? 'tag info' : 'muted ell t-callout',
+const tape = !show('tape') ? {on: false} : A.memo('dt.tape.' + id, [sym, tkLive, rp.on, c.up, s.pause, tapeBox.w, tapeBox.h, F.timeKey()], () => {
+const paused = !!s.pause && s.pause.id === id, head = {on: true, k: 'dt-tape', cls: 'dt-tape' + (tapeBox.w >= 420 ? ' dt-wide2' : ''), notes, delayed, paused, tz: F.tzName(),
+caption: paused ? 'Paused while you point here' : '5 streams max', capCls: paused ? 'tag info' : 'muted ell t-callout',
 enter: () => A.put('detail', {pause: {id, tick: tkLive}}), leave: () => A.put('detail', {pause: null}), halted: !!(q && q.halted), list: false};
 if (o) return {...head, none: true, noneText: 'IBKR sends no time and sales for options.', rows: []};
 if (y.type === 'IND') return {...head, none: true, noneText: 'An index has no trades: IB sends its value only.', rows: []};
-const tk = paused ? s.pause.tick : tkLive, avail = tapeBox.h - 52 - notes.length * 18 - 20;
-const n = Math.max(1, Math.min(30, Math.floor(avail / 22))), qq = KD.quote(base, tk), dp = F.dp(base);
+const tk = paused ? s.pause.tick : tkLive, avail = tapeBox.h - 56 - (notes.length + 1) * 19 - 2;
+const n = Math.max(1, Math.min(30, Math.floor(avail / 24))), qq = KD.quote(base, tk), dp = F.dp(base);
 const rows = KD.prints(base, tk, n).map((p, i) => {
 const sd = KDT.side(p, qq.bid, qq.ask);
-return {k: 'dt-pr-' + i, time: F.hm(p.minute).replace(' ', ':' + String(p.sec).padStart(2, '0') + ' '),
+return {k: 'dt-pr-' + i, time: F.hmIn(0, p.minute, {sec: p.sec, refDay: 0}),
 px: sd.glyph + ' ' + F.n(p.px, dp), pxCls: 'num dt-px ' + sd.cls, size: F.n(p.size, 0), venue: KDT.vname(p.venue), tip: sd.word + (p.session !== 'regular' ? ' · ' + p.session : '')};
 });
 const shut = KD.sessionAt(A.moment.minute, A.moment.day) === 'closed', p0 = KD.prints(base, tk, 1)[0];
-return {...head, list: true, none: false, noneText: '', rows, notes: shut && p0 ? notes.concat({t: 'Last trade ' + F.hm(p0.minute) + ' ET', k: 'dt-last'}) : notes};
+return {...head, list: true, none: false, noneText: '', rows, notes: shut && p0 ? notes.concat({t: 'Last trade ' + F.hmIn(0, p0.minute, {tz: true, refDay: 0}), k: 'dt-last'}) : notes};
 });
-const news = !show('news') ? {on: false} : A.memo('dt.news.' + id, [base, s.read, sel, me.art, oneBox.h, rp.on], () => {
+const news = !show('news') ? {on: false} : A.memo('dt.news.' + id, [base, s.read, sel, me.art, oneBox.h, rp.on, F.timeKey()], () => {
 const list = KD.news(base, 12), art = me.art ? KD.article(me.art) : null;
 const rows = list.map(n => {
-const read = !!s.read[n.id], on = isSel('news', n.id), when = (n.day === 0 ? '' : F.dayShort(n.day) + ', ') + n.time;
-return {k: 'dt-n-' + n.id, head: n.headline, meta: when + ' ET · ' + n.providerName, cls: 'row dt-nrow' + (on ? ' on' : '') + (read ? '' : ' dt-unread'),
+const read = !!s.read[n.id], on = isSel('news', n.id), when = n.day === 0 ? F.hmIn(n.day, n.minute, {tz: true, refDay: 0}) : F.dateTime(n.day, n.minute, {style: 'short', tz: true});
+return {k: 'dt-n-' + n.id, head: n.headline, meta: when + ' · ' + n.providerName, cls: 'row dt-nrow' + (on ? ' on' : '') + (read ? '' : ' dt-unread'),
 pick: () => {focus('news')(); dtOpen(A, id, n.id);},
 menu: e => d.ctx(e, [{label: 'Open Headline', run: () => dtOpen(A, id, n.id)},
 {label: read ? 'Mark as Unread' : 'Mark as Read', run: () => dtRead(A, n.id, !read)},
 {sep: true}, {label: 'Replay This Moment', run: replayAt(n.day, n.minute)}])};
 });
-const reader = art ? {on: true, head: art.headline, meta: art.providerName + ' · ' + (art.day === 0 ? '' : F.dayShort(art.day) + ', ') + art.time + ' ET', syms: art.syms.join(' · '),
+const reader = art ? {on: true, head: art.headline, meta: art.providerName + ' · ' + (art.day === 0 ? F.hmIn(art.day, art.minute, {tz: true, refDay: 0}) : F.dateTime(art.day, art.minute, {style: 'short', tz: true})), syms: art.syms.join(' · '),
 paras: art.paragraphs.map((t, i) => ({t, k: 'dt-p' + i})), back: () => set({art: null}), unread: () => {dtRead(A, art.id, false); set({art: null});}, replay: replayAt(art.day, art.minute)} : {on: false};
 return {on: true, k: 'dt-news', list: !art, rows, reader, empty: !rows.length, emptyText: 'No headlines for ' + base + ' yet. They arrive from Briefing.com and Dow Jones while Keel is connected.',
 caption: 'Headlines: Briefing.com, Dow Jones (free with IB)'};
 });
-const facts = !show('facts') ? {on: false} : A.memo('dt.facts.' + id, [sym, q, A.moment.day, A.moment.minute, frozen], () => {
+const facts = !show('facts') ? {on: false} : A.memo('dt.facts.' + id, [sym, q, A.moment.day, A.moment.minute, frozen, F.timeKey()], () => {
 const secs = KDT.facts(sym, q, A.moment).map((g, gi) => ({head: g.head, k: 'dt-fg' + gi, rows: g.rows.map((r, i) => ({...r, k: 'dt-f' + gi + '-' + i, plain: !r.range && !r.link,
 go: r.link ? () => d.symbol(o ? base : y.proxy || base, {page: A.st.nav.page}) : null}))}));
 return {on: true, k: 'dt-facts', secs, notes: frozen ? notes : []};
 });
-const activity = !show('activity') ? {on: false} : A.memo('dt.act.' + id, [oneBox.w, sym, KA.orders(A), KA.fills(A), KA.cancelled(A), KA.alerts(A), KA.notifs(A), sel, can], () => {
+const activity = !show('activity') ? {on: false} : A.memo('dt.act.' + id, [oneBox.w, sym, KA.orders(A), KA.fills(A), KA.cancelled(A), KA.alerts(A), KA.notifs(A), sel, can, F.timeKey()], () => {
 const groups = KDT.activity(sym, dtSrc(A));
 const run = r => () => dtRun(A, r, base);
 return {on: true, k: 'dt-act', cls: 'dt-act' + (oneBox.w < 420 ? ' dt-narrow' : ''), empty: !groups.length, emptyText: 'Nothing has happened in ' + base + ' yet. Its orders, fills and alerts show here.', emptyAct: y && y.tradable ? 'New Order…' : 'Show ' + (y ? y.proxy : base), emptyGo: () => (y && y.tradable ? d.ticket({sym: base}) : d.symbol(y.proxy)), emptyCls: 'btn sm' + (y && y.tradable && !can.ok ? ' off' : ''), emptyWhy: y && y.tradable ? can.why : '',
@@ -206,7 +207,7 @@ const on = isSel(r.kind, r.id), past = r.minute != null && r.kind !== 'order' &&
 const items = [{label: r.kind === 'notif' ? 'Open Notification' : r.kind === 'order' ? 'Show ' + base + ' on Trade' : 'Select', run: r.kind === 'fill' || r.kind === 'cancelled' ? () => d.select(r.kind, r.id) : run(r)}];
 if (r.kind === 'order') items.push({label: 'Cancel Order…', off: !can.ok, why: can.why, run: () => d.askCancel(r.id)});
 if (past) items.push({sep: true}, {label: 'Replay This Moment', run: replayAt(r.day, r.minute)});
-return {k: 'dt-a-' + r.id, cls: 'row dt-arow' + (on ? ' on' : ''), time: r.minute == null ? F.dayShort(r.day) : F.hm(r.minute), timeTip: past ? 'Replay This Moment' : '', word: r.word, text: r.text, source: r.source, tip: r.tip,
+return {k: 'dt-a-' + r.id, cls: 'row dt-arow' + (on ? ' on' : ''), time: r.minute == null ? F.dayShort(r.day) : F.hmIn(r.day, r.minute, {refDay: g.td}), timeTip: past ? 'Replay This Moment' : '', word: r.word, text: r.text, source: r.source, tip: r.tip,
 past, sel: on && past, replay: replayAt(r.day, r.minute), timeGo: e => {if (past) {e.stopPropagation(); d.replay(r.day, r.minute);}},
 pick: () => {focus('activity')(); d.select(r.kind, r.id);}, open: run(r), menu: e => {focus('activity')(); d.select(r.kind, r.id); d.ctx(e, items);}};
 })};
@@ -224,7 +225,7 @@ book, tape, news, facts, activity,
 // Up / Down walk the list that has the selection; Return runs the row's default action
 key: (A, e) => {
 const s = A.st.detail, f = s.focus, sel = A.st.sel;
-if (!f || !sel || KU.typing(e) || !/^(ArrowUp|ArrowDown|Enter)$/.test(e.key)) return false;
+if (!f || !sel || A.st.ui.pop || KU.typing(e) || !/^(ArrowUp|ArrowDown|Enter)$/.test(e.key)) return false;
 let ids = [];
 if (f.list === 'news') ids = KD.news(KDT.und(f.sym), 12).map(n => ({kind: 'news', id: n.id}));
 else ids = [].concat(...KDT.activity(f.sym, dtSrc(A)).map(g => g.rows)).map(r => ({kind: r.kind, id: r.id, r}));

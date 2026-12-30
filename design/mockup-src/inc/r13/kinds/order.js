@@ -28,7 +28,7 @@ function QK4(id, st, set, ctx) {
   const daysBefore = t0 < tdStart ? KD.bars(sym, '1D', { count: Math.min(252, 2 - (o.day || 0)) }).filter((b) => b.day >= (o.day || 0) && b.day * 1440 + b.minute < tdStart).map((b) => Object.assign({ daily: true }, b)) : [];
   const since0 = daysBefore.concat(b5.filter((b) => b.day * 1440 + b.minute + 5 > t0)), since = since0.length ? since0 : b5.slice(-1);
   const near = since.reduce((a, b) => (dn ? (b.l < a.l ? b : a) : (b.h > a.h ? b : a)), since[0]), nearPx = dn ? near.l : near.h, gap = px == null ? 0 : Math.abs(nearPx - px);
-  const nearAt = near.daily ? 'on ' + fm.dayLabel(near.day).split(', ')[1] : 'at ' + fm.hm(near.minute);
+  const nearAt = near.daily ? 'on ' + fm.dayLabel(near.day).split(', ')[1] : 'at ' + fm.hmIn(near.day, near.minute, { refDay: T.td });
 
   // when can it fill: the order's covered sessions on this trade date (KD.coverage) and the time left in them today
   const cov = KD.coverage(o.hours || 'regular', undefined, undefined, undefined, o.tif), nowIn = cov.find((g) => cov.nowAt != null && cov.nowAt >= g.from && cov.nowAt < g.to);
@@ -52,10 +52,10 @@ function QK4(id, st, set, ctx) {
   // a moment is marked only where the range shows it (an order placed on Nov 18 has no Placed mark on 1D)
   const shows = (d, m) => !s0 || d * 1440 + m >= s0.day * 1440 + (series.interval === '1D' || range === '1M' || range === '1Y' ? 0 : s0.minute);
   const markers = shows(od, om) ? [
-    { day: od, minute: om, price: KD.px(sym, od, om), tone: 'plain', label: 'Placed ' + fm.hm(om), dayLabel: 'Placed ' + (od === 0 ? 'today' : fm.dayLabel(od).split(', ')[1]) },
+    { day: od, minute: om, price: KD.px(sym, od, om), tone: 'plain', label: 'Placed ' + fm.hmIn(od, om, { refDay: T.td }), dayLabel: 'Placed ' + (od === 0 ? 'today' : fm.dayLabel(od).split(', ')[1]) },
   ] : [];
   // the tag sits on the time axis, so it names the moment; the price and the gap are on the rail (l3) and on Details
-  if (range === '1D' && px != null && !near.daily) markers.push({ day: near.day, minute: near.minute, price: nearPx, tone: 'accent', label: 'Closest ' + fm.hm(near.minute) });
+  if (range === '1D' && px != null && !near.daily) markers.push({ day: near.day, minute: near.minute, price: nearPx, tone: 'accent', label: 'Closest ' + fm.hmIn(near.day, near.minute, { refDay: T.td }) });
   const stage = QP.stage(Object.assign(series, { levels, markers }));
 
   // a buy limit fills against the ask, a sell limit against the bid: that side's distance to the limit (the pill already says Working). A stop is triggered by the last price.
@@ -66,9 +66,9 @@ function QK4(id, st, set, ctx) {
       { tip: mktWord + ' ' + n2(mkt) + ' at ' + T.hm + '; it can ' + (stop ? 'trigger' : 'fill') + ' once the ' + mktWord.toLowerCase() + ' reaches ' + n2(px) })
       : F.text(opt ? 'Price' : 'Price now', opt ? (o.px != null ? n2(o.px) : 'Market') : n2(mkt), { tip: opt ? 'The order’s price for the option' : 'A market order fills at the price there is' }),
     F.text('Placed', o.placed || 'Today', { tip: o.ibId ? 'IB order id ' + o.ibId : 'Sent from Keel in this session' }),
-    F.text('Trading hours', d.hoursText, { mark: d.hoursMark, tip: ox ? (oxt ? 'Regular hours, also 7:30 to 9:25 AM and until 4:15 PM ET' : ox.regular) : th.hint }),
+    F.text('Trading hours', d.hoursText, { mark: d.hoursMark, tip: ox ? (oxt ? 'Regular hours, also ' + fm.span(0, 450, 0, 565, { sep: ' to ' }) + ' and until ' + fm.hmIn(0, 975, { tz: true }) : ox.regular) : th.hint }),
     F.meter('Can still fill today', leftMin ? QK4dur(leftMin) : 'Not now', workMin ? leftMin / workMin * 100 : 0,
-      { tip: leftMin ? 'Its hours end at ' + fm.hm(until) + ' ET on this trade date' : 'Outside its trading hours now' }),
+      { tip: leftMin ? 'Its hours end at ' + fm.hmIn(T.td, until, { tz: true, refDay: T.td }) + ' on this trade date' : 'Outside its trading hours now' }),
     F.text(buy ? (o.px != null ? 'Cost at the ' + pw : 'Cost at the last') : (o.px != null ? 'Proceeds at the ' + pw : 'Proceeds at the last'), n2(cost)),
     opt ? F.text('Filled', fm.n(o.filled || 0, 0) + ' of ' + fm.n(o.qty, 0))
       : F.text('After a fill', fm.n(after, 0) + ' @ ' + n2(avgAfter), { tip: 'The position and its average cost if all ' + fm.n(left, 0) + ' fill at ' + n2(fpx) }),

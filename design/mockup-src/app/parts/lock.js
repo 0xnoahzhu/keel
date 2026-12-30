@@ -3,8 +3,27 @@
    Touch ID: idle → bio (760 ms) → ok → out. A design needs none of this: it only reads the values of vals() in its group fragment. */
 const KLK = (() => {
   const DESIGN = 'chart';                                          // this copy's design key (round 5, Chart: r13/LOCK5.md)
-  // the mock clock (the same moment as KD.NOW: Fri Dec 4 2026, 1:52 PM ET); hours always two digits
-  const CLOCK = { hh: '01', mm: '52', per: 'PM', date: 'Friday, December 4' };
+  const kdf = () => (typeof KD !== 'undefined' && KD.fmt && KD.fmt.toZone ? KD.fmt : null);
+  const clockNow = () => {
+    const F = kdf(); if (!F) return { hh: '01', mm: '52', per: 'PM', hasPer: true, date: 'Friday, December 4', timeLabel: '01:52 PM' };
+    const N = KD.NOW, z = F.toZone(N.day, N.minute), f24 = KD.getTime().format === '24', h = Math.floor(z.minute / 60);
+    const hh = String(f24 ? h : h % 12 || 12).padStart(2, '0'), mm = String(z.minute % 60).padStart(2, '0'), per = f24 ? '' : h >= 12 ? 'PM' : 'AM';
+    return { hh, mm, per, hasPer: !!per, date: F.dateTime(N.day, N.minute, { style: 'longDate' }), timeLabel: hh + ':' + mm + (per ? ' ' + per : '') };
+  };
+  const axisNow = () => {
+    const F = kdf(), ny = !F || F.isNY(), xs = [], xt = []; let prev = null, wd = false;
+    for (let m = -180; m <= 1065; m += 15) {
+      const d = m < 0 ? -1 : 0, mm = m < 0 ? m + 1440 : m, loc = F ? F.toZone(d, mm) : { day: d, minute: mm };
+      if (loc.minute % 120) continue;
+      const x = Math.round((202.5 + m * 64 / 60) * 2) / 2; if (x < 20 || x > XR - 20) continue;
+      xs.push(x); if (!ny && prev != null && loc.day > prev) wd = true; prev = loc.day;
+      if (x < 36 || x > XR - 32 || Math.abs(x - XN) < 56) continue;
+      const t = (wd ? F.wd(loc.day) + ' ' : '') + (F ? F.hmIn(d, mm, { axis: true }) : ((loc.minute / 60) % 12 || 12) + (loc.minute < 720 ? ' AM' : ' PM'));
+      wd = false; const w = t.length <= 5 ? 60 : Math.ceil(t.length * 7.2 + 12);
+      xt.push({ t, style: (w > 60 ? 'width:' + w + 'px;' : '') + 'left:' + (x - w / 2) + 'px;top:591px' });
+    }
+    return { gridD: xs.map(x => 'M' + x + ' 0V580').join('') + 'M0 579.5H1348M1348.5 0V580', xt };
+  };
   // lockset: BIG is the built-in list (owner, 2026-12-21 07:46; the seven big US stocks since 2026-12-24): fixed, shipped with the app, by symbol, never removable. The user's own symbols follow it in the menu
   // (h.mine, the part locklist's st.locklist.mine); they are added and removed in Settings > Privacy and Security only (owner, 09:12). No market-value rule.
   const BIG = [['AAPL', 'Apple Inc'], ['AMZN', 'Amazon.com Inc'], ['GOOGL', 'Alphabet Inc Class A'], ['META', 'Meta Platforms Inc'], ['MSFT', 'Microsoft Corp'], ['NVDA', 'NVIDIA Corp'], ['TSLA', 'Tesla Inc']];
@@ -113,8 +132,9 @@ const KLK = (() => {
       line: 'M0 ' + yl + 'H' + XR, tag: c.toFixed(2), tagTop: Math.floor(yl - 10),
       labs: s.lab.filter((l) => Math.abs(l[1] - yl) >= 15).map((l) => ({ top: Math.floor(l[1] - 7), t: l[0].toFixed(2) })),
     };
+    const clk = clockNow(), ax = axisNow();
     return {
-      on: true, design: DESIGN, phase: st.phase, chCls: 'ch lk-ch s-' + cid(sym) + (h.filled ? ' lk-filled' : ''), lc,   /* lockset: cid */
+      on: true, design: DESIGN, phase: st.phase, chCls: 'ch lk-ch s-' + cid(sym) + (h.filled ? ' lk-filled' : ''), lc, gridD: ax.gridD, xt: ax.xt,   /* lockset: cid */
       sym, symName, pickCls: 'btn lgc lk-pick' + (st.menu ? ' open' : '') + (foc === 'pick' ? ' foc' : ''), pickLabel: 'Chart on the lock screen: ' + sym + ', ' + symName + '. Choose a stock',
       pick: () => { if (st.foc && st.foc !== 'pick') h.put({ foc: null }); pick(h); }, menuExp: st.menu ? 'true' : 'false',
       menuOn: !!st.menu, menuClose: () => h.put({ menu: false }),
@@ -122,7 +142,7 @@ const KLK = (() => {
         enter: () => { if (st.hi !== i) h.put({ hi: i }); }, run: () => choose(h, i) })),
       forgotCls: 'link lk-forgot' + (foc === 'forgot' ? ' foc' : ''),
       cls: 'lk d-' + DESIGN + (st.phase === 'out' ? ' out' : '') + (waiting ? ' wait' : '') + (okay ? ' okay' : '') + (st.reset ? ' resetting' : ''),
-      hh: CLOCK.hh, mm: CLOCK.mm, per: CLOCK.per, date: CLOCK.date, timeLabel: CLOCK.hh + ':' + CLOCK.mm + ' ' + CLOCK.per,
+      hh: clk.hh, mm: clk.mm, per: clk.per, hasPer: clk.hasPer, date: clk.date, timeLabel: clk.timeLabel,
       cells, cellsCls: 'lk-cells' + (st.bad ? ' bad' : '') + (waiting ? ' off' : ''),
       msg, msgCls: 'lk-msg' + (bad ? ' bad' : warn ? ' warn' : st.note ? ' note' : ''),
       showTouch: h.touchId !== false, touchLabel: st.phase === 'bio' ? 'Touch ID…' : 'Unlock with Touch ID',
@@ -133,7 +153,7 @@ const KLK = (() => {
       reset: { open: !!st.reset, val: st.resetVal, onChange: (e) => h.put({ resetVal: e.target.value }), cancel: () => h.put({ reset: false, resetVal: '' }), go: () => { if (st.resetVal === 'RESET') h.put({ reset: false, resetVal: '', note: 'In the app, Keel would now restart as a fresh install.' }); }, goCls: 'btn lgc danger' + (st.resetVal === 'RESET' ? '' : ' off') },
     };
   }
-  return { VERSION: 4, DESIGN, CLOCK, OUT_MS, init, lockout, key, vals };
+  return { VERSION: 4, DESIGN, get CLOCK() { return clockNow(); }, OUT_MS, init, lockout, key, vals };
 })();
 // With the app kit: the part "lock". Core owns st.lock.on, A.do.lock() and A.do.unlock(); the root classes is-locked / is-opening follow st.lock (core.js, out.app).
 if (typeof KA !== 'undefined' && KA && typeof KA.part === 'function') {

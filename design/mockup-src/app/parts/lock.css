@@ -3,7 +3,7 @@
    DESIGN Chart (key chart, round 5): .lk-page and its children: an opaque page made of the app's toolbar row, its Trade chart at rest and a strip with the way in. */
 
 /* the layer: the window's area (under the menu bar, which stays above at z 109); takes every pointer event so nothing of the app is reached */
-.keel .lk{position:absolute;left:0;top:var(--mbar,24px);width:1440px;height:876px;z-index:100;border-radius:var(--r-win);overflow:hidden;user-select:none;-webkit-user-select:none;cursor:default}
+.keel .lk{position:absolute;left:0;top:var(--mbar,24px);width:100%;height:calc(100% - var(--mbar,24px));z-index:100;border-radius:var(--r-win);overflow:hidden;user-select:none;-webkit-user-select:none;cursor:default}
 .keel .lk-scrim{position:absolute;inset:0;background:rgba(0,0,0,.08);animation:lk-fade .25s cubic-bezier(.4,0,.2,1);transition:opacity .3s cubic-bezier(.4,0,.2,1)}
 .keel.light .lk-scrim{background:rgba(0,0,0,.07)}
 .keel .lk.out .lk-scrim{opacity:0}
@@ -32,12 +32,12 @@
 .keel .lk-hh{justify-self:end}
 .keel .lk-colon{position:relative;top:-.11em;padding:0 .02em}
 .keel .lk-mm{position:relative;justify-self:start}
-.keel .lk-per{margin-left:8px;font-size:17px;line-height:22px;font-weight:600;letter-spacing:0;color:var(--muted)}
+.keel .lk-per{margin-left:8px;font-size:18px;line-height:23px;font-weight:600;letter-spacing:0;color:var(--muted)}
 /* the strip under the chart (where the Trade page has its lower panels): a hairline above, the way in centred on x = 720 */
 .keel .lk-strip{position:absolute;left:0;right:0;top:696px;bottom:0;display:flex;flex-direction:column;align-items:center;padding-top:44px;box-sizing:border-box}
 .keel .lk-strip::before{content:"";position:absolute;left:14px;right:14px;top:0;height:1px;background:var(--line)}
-.keel .lk-strip .lk-cell{width:32px;height:36px;border-radius:var(--r-ctl);background:var(--ctl-f);box-shadow:var(--bord-c)}
-.keel .lk-strip .lk-cell.cur{box-shadow:var(--bord-c);outline:3px solid var(--focus);outline-offset:1px}
+.keel .lk-strip .lk-cell{width:32px;height:36px}
+.keel .lk-strip .lk-cell.cur{outline:3px solid var(--focus);outline-offset:1px}
 .keel .lk-strip .lk-cell i{width:8px;height:8px}
 .keel .lk-strip .lk-msg{margin-top:8px}
 .keel .lk-strip .lk-touch{margin-top:12px;gap:6px}
@@ -47,7 +47,6 @@
 /* ---------- shared behaviour classes (a variant keeps them and may resize them) ---------- */
 .keel .lk-cells{display:flex;gap:8px}
 .keel .lk-cell{position:relative;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:var(--text);transition:box-shadow .14s}
-.keel .lk-cell.cur{box-shadow:inset 0 0 0 1px var(--faint),var(--bord-c)}
 .keel .lk-cell i{display:block;border-radius:50%;background:currentColor;opacity:0;transform:scale(.4);transition:opacity .12s,transform .16s cubic-bezier(.3,1.5,.5,1)}
 .keel .lk-cell.on i{opacity:1;transform:none}
 .keel .lk-cells.bad{animation:lk-shake .38s cubic-bezier(.36,.07,.19,.97)}
@@ -60,14 +59,9 @@
 .keel .lk-msg.note{color:var(--text)}
 .keel .lk-touch.busy .lk-tid{animation:lk-pulse .7s ease-in-out infinite alternate}
 @keyframes lk-pulse{from{opacity:.35}to{opacity:1}}
-/* the Reset alert (Forgot PIN?) */
+/* the Reset alert (Forgot PIN?) uses the shared .alert layout from keel-glass.css */
 .keel .lk-rscrim{position:absolute;inset:0;background:var(--scrim)}
-.keel .lk-alert{position:absolute;left:50%;top:50%;width:300px;box-sizing:border-box;padding:20px 18px 16px;transform:translate(-50%,-50%);text-align:center;font-size:12px;line-height:16px;user-select:text;-webkit-user-select:text}
-.keel .lk-alert h3{margin:0 0 8px;font-size:13px;line-height:16px;font-weight:600}
-.keel .lk-alert p{margin:0 0 8px}
-.keel .lk-alert .field{width:100%;box-sizing:border-box;margin:4px 0 12px}
-.keel .lk-abtns{display:flex;gap:8px}
-.keel .lk-abtns .btn{flex:1}
+.keel .lk-alert{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);user-select:text;-webkit-user-select:text}
 /* Reduce Motion: nothing moves */
 @media (prefers-reduced-motion:reduce){.keel .lk,.keel .lk *{animation:none!important;transition:none!important}}
 .keel.motion-off .lk,.keel.motion-off .lk *{animation:none!important;transition:none!important}
@@ -90,7 +84,7 @@
 .keel .lk-mk-g{fill:currentColor}
 .keel .lk-mk-a{fill:var(--accent)}
 /* the only time on the screen: the chart's own time tag on the time axis, under the line of now (owner, 2026-12-21: the centre clock goes, the axis time is enough) */
-.keel .lk-now{position:absolute;left:1104px;top:651px;transform:translateX(-50%);display:flex;align-items:baseline;height:30px;padding:0 10px;border-radius:7px;background:var(--text);color:var(--bg);font-size:17px;line-height:30px;font-weight:600;letter-spacing:0;white-space:nowrap;pointer-events:none}
+.keel .lk-now{position:absolute;left:1104px;top:651px;transform:translateX(-50%);display:flex;align-items:baseline;height:30px;padding:0 10px;border-radius:7px;background:var(--text);color:var(--bg);font-size:18px;line-height:30px;font-weight:600;letter-spacing:0;white-space:nowrap;pointer-events:none}
 .keel .lk-now .lk-hh,.keel .lk-now .lk-mm{justify-self:auto}
 .keel .lk-now .lk-colon{top:-.09em;padding:0 .03em}
 .keel .lk-now .lk-per{margin-left:4px;font-size:11px;line-height:14px;font-weight:600;color:inherit;opacity:.66}

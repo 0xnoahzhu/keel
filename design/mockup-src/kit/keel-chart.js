@@ -75,22 +75,24 @@ const spread = (marks, minGap, lo, hi) => {
 };
 
 // ---------------------------------------------------------------- time
-const IV = { m: 1, h: 60, d: 1440, D: 1440, w: 10080, W: 10080, M: 43200 };
-const ivMin = (iv) => { const m = /^(\d+)\s*([mhdDwWM])$/.exec(iv || ''); return m ? m[1] * IV[m[2]] : 0; }; // '5m' -> 5, '1D' -> 1440
+const IV = { m: 1, h: 60, d: 1440, D: 1440, w: 10080, W: 10080, M: 43200, Q: 129600, Y: 525600 };
+const ivMin = (iv) => { const m = /^(\d+)\s*([mhdDwWMQY])$/.exec(iv || ''); return m ? m[1] * IV[m[2]] : 0; }; // '5m' -> 5, '1D' -> 1440
 const mod = (m) => ((num(m, 0) % 1440) + 1440) % 1440; // any minute as a minute of the day
 const tday = (m) => mod(num(m, 0) + 240); // minutes since 8:00 PM the evening before (where the 24-hour trading day begins)
 const two = (v) => (v < 10 ? '0' : '') + v;
-// intraday bars restart where a session begins or ends (4:00 and 9:30 AM, 4:00, 8:00 and 9:00 PM, midnight); the last one can be short
+// intraday bars restart where a session begins or ends (4:00 and 9:30 AM, 4:00, 8:00 and 9:00 PM, midnight); except 1h with extended hours runs whole hour to whole hour
 const CUTS = [240, 570, 960, 1200, 1260, 1440];
 const toCut = (m) => { m = mod(m); return CUTS.find((c) => c > m) - m; }; // minutes until the next of them
 const DGAP = 90; // a day (or week) narrower than this gets no line of its own
-// the minute at which the candle that begins at minute m ends: its length, cut short where the session ends
-const barEnd = (m, len) => mod(m + Math.min(len - ((m - openOf(m)) % len), toCut(m)));
+const isRth = (ext) => ext === false || (!!ext && ext.ext === false);
+const wholeH = (bars, a, b, len) => { if (len !== 60 || a > b) return false; for (let i = a; i <= b; i++) if (bars[i].minute % 60) return false; return true; };
+// the minute at which the candle that begins at minute m ends: its length, cut short where the session ends (1h with extended hours runs on whole hours)
+const barEnd = (m, len, ext) => { m = mod(m); return mod(m + (len === 60 && !isRth(ext) ? 60 - (m % 60) : Math.min(len - ((m - openOf(m)) % len), toCut(m)))); };
 const openOf = (m) => { let o = 0; for (const c of CUTS) if (c <= m) o = c; return o; }; // the last of them: when the session of minute m opened
 // a short clock label for a minute of the day: '9:35', and on the hour '10 AM'
 const clock = (m) => { m = mod(Math.round(num(m, 0))); const h = Math.floor(m / 60), h12 = h % 12 || 12; return m % 60 ? h12 + ':' + two(m % 60) : h12 + (h < 12 ? ' AM' : ' PM'); };
 // what a list of bars is: intraday or not, the bar length in minutes (the gap between neighbours of one session), the smallest
-// gap in days, and whether the minutes wrap inside a day (lists that count the evening before to the day)
+// gap in days, whether the minutes wrap inside a day, and whether 1h runs on whole hours
 const shape = (bars, a, b) => {
   let len = Infinity, any = Infinity, days = Infinity, wrap = false;
   for (let i = a + 1; i <= b; i++) {
@@ -101,17 +103,18 @@ const shape = (bars, a, b) => {
     if (g < len && q.session === p.session && toCut(p.minute) > g) len = g; // a bar cut short by a session boundary (or midnight) does not set the length
     if (q.minute < p.minute) wrap = true;
   }
-  return { intra: any < Infinity, len: len < Infinity ? len : any, days: days < Infinity ? days : 1, wrap };
+  const l = len < Infinity ? len : any;
+  return { intra: any < Infinity, len: l, days: days < Infinity ? days : 1, wrap, wh: wholeH(bars, a, b, l) };
 };
-// the part of a date label that changes at a major tick: the month of 'Dec 4', the year of 'Dec 2026'
+// the part of a date label that changes at a major tick: the month of 'Dec 4', the year of 'Dec 2026' or 'Q4 2026'
 const group = (label) => { const p = String(label == null ? '' : label).split(' '), z = p[p.length - 1]; return p.length < 2 ? '' : /^\d{4}$/.test(z) ? z : p[0]; };
-// barEnd(minute, len) -> the minute at which the candle of len minutes that begins at `minute` ends; a session boundary cuts it short
-// countdown(interval, minute) -> time left in the current bar: '2:14' (minute may carry seconds as a fraction; a 1h bar runs 9:30 to 10:30); for '1D' and longer the time to the 4:00 PM close: '2h 08m'
-const countdown = (interval, minute) => {
+// barEnd(minute, len, ext) -> the minute at which the candle of len minutes that begins at `minute` ends; 1h with extended hours runs on whole hours
+// countdown(interval, minute, ext) -> time left in the current bar: '2:14' (1h with extended hours runs on whole hours; pass ext=false for regular-hours 9:30..10:30); for '1D' and longer the time to the 4:00 PM close: '2h 08m'
+const countdown = (interval, minute, ext) => {
   const len = ivMin(interval) || 1, m = num(minute, 0);
   if (len >= 1440) { const left = Math.ceil(960 - m - 1e-9); return left <= 0 ? '' : left < 60 ? left + 'm' : Math.floor(left / 60) + 'h ' + two(left % 60) + 'm'; }
-  const t = mod(m); // the bars of a session count from its open
-  const s = Math.round(Math.min(len - ((t - openOf(t)) % len), toCut(t)) * 60), h = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60);
+  const t = mod(m), left = len === 60 && !isRth(ext) ? 60 - (t % 60) : Math.min(len - ((t - openOf(t)) % len), toCut(t));
+  const s = Math.round(left * 60), h = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60);
   return (h ? h + ':' + two(mm) : mm) + ':' + two(s % 60);
 };
 // timeAt(bars, i) -> {day, minute} of bar i (clamped to the list)
@@ -125,8 +128,8 @@ const indexAtTime = (bars, day, minute) => {
   let lo = 0, hi = n - 1, at = -1;
   while (lo <= hi) { const mid = (lo + hi) >> 1; if (key(bars[mid]) <= k) { at = mid; lo = mid + 1; } else hi = mid - 1; }
   if (at < 0) return -1;
-  // a daily or longer bar lasts until the next one starts; an intraday bar one bar length, or less when its session ends first
-  return (!s.intra && at < n - 1) || k - key(bars[at]) < (s.intra ? Math.min(s.len, toCut(bars[at].minute)) : s.days) ? at : -1;
+  // a daily or longer bar lasts until the next one starts; an intraday bar one bar length, or less when its session ends first (1h whole-hour bars run 60m across 9:30)
+  return (!s.intra && at < n - 1) || k - key(bars[at]) < (s.intra ? (s.wh ? 60 : Math.min(s.len, toCut(bars[at].minute))) : s.days) ? at : -1;
 };
 
 // ---------------------------------------------------------------- price chart
@@ -218,43 +221,38 @@ const build = (bars, box, o, light) => {
     for (const p of t.ticks) yTicks.push({ y: r1(y(p)), price: p, label: fmt(p, d) });
   }
   if (!light && n > 0) {
-    const ivm = ivMin(o.interval), sh = ivm ? null : shape(bars, 0, N - 1), intra = ivm ? ivm < 1440 : sh.intra, len = ivm || (intra ? sh.len : 1440);
+    const ivm = ivMin(o.interval), sh = ivm ? null : shape(bars, 0, N - 1), intra = ivm ? ivm < 1440 : sh.intra, len = ivm || (intra ? sh.len : 1440), wh = intra && wholeH(bars, 0, N - 1, len);
     // a day is the bar's trade date when it carries one (KD: from 8:00 PM the evening before), else its calendar day
     const dayOf = (q) => (q.tradeDay != null ? q.tradeDay : q.day), dayText = (q) => { const d = dayOf(q); return typeof o.dayLabel === 'function' ? String(o.dayLabel(d)) : d === 0 ? 'Today' : d === -1 ? 'Yesterday' : d < 0 ? -d + 'd ago' : '+' + d + 'd'; };
     // time ticks. Intraday: the first bar of a day is a major tick with the day's label; minor ticks sit on round clock times,
-    // or count from the session's open when its bars are off the clock grid (1h bars from 9:30: 9:30, 11:30, 1:30).
+    // or count from the session's open when its bars are off the clock grid (regular-hours 1h from 9:30: 9:30, 11:30, 1:30).
     // Daily and longer: the bars' own labels, major where the month (or year) changes.
-    let every = 0, anchor = 0, band = -1;
-    const stride = Math.max(1, Math.ceil(XGAP / step)), cand = [];
-    const bandOf = (a, z) => { const xa = r1(x(a) - step / 2); return { x: xa, w: r1(r1(x(z) + step / 2) - xa), session: bars[a].session }; };
+    let every = 0, anchor = 0, band = -1, ltd = null, sld = null;
+    const stride = Math.max(1, Math.ceil(XGAP / step)), cand = [], T = o.time, tdLd = new Map(), loc = (q) => (T ? T.toZ(q.day, q.minute) : [q.day, q.minute]);
+    const bandOf = (a, z) => { const xa = r1(x(a) - step / 2), split = wh && bars[z].session === 'pre' && bars[z].minute === 540; return { x: xa, w: r1(r1(x(z) + (split ? 0 : step / 2)) - xa), session: bars[a].session }; };
     if (intra) for (const s of [1, 2, 5, 10, 15, 30, 60, 120, 240, 360, 720]) if (s >= len && (s * step) / len >= XGAP) { every = s; break; }
-    const slot = (m) => { const open = openOf(m), base = open % len ? open : 0; return base + Math.floor((m - base) / every) * every; };
+    const slot = (q, l) => { const a = l[0] * 1440 + l[1], op = openOf(q.minute), b = !wh && op % len ? a - (q.minute - op) : 0; return b + Math.floor((a - b) / every) * every; };
+    if (intra && T && !T.ny) { let j = from; while (j > 0 && dayOf(bars[j - 1]) === dayOf(bars[from])) j--; tdLd.set(dayOf(bars[from]), loc(bars[j])[0]); }
     for (let i = from; i <= to; i++) {
       const q = bars[i], p = i > 0 ? bars[i - 1] : null, xi = x(i), xr = r1(xi), turn = !!p && (intra ? dayOf(q) !== dayOf(p) : group(q.label) !== '' && group(q.label) !== group(p.label));
+      const l = intra ? loc(q) : null, td = intra ? dayOf(q) : 0;
+      if (intra && T && !T.ny && !tdLd.has(td)) tdLd.set(td, l[0]);
       let label = '';
       if (!intra) { if (turn) anchor = i; if ((i - anchor) % stride === 0) label = String(q.label == null ? '' : q.label); }
       else if (turn) label = dayText(q);
-      else if (every && (p ? slot(q.minute) !== slot(p.minute) : slot(q.minute) === q.minute)) label = clock(q.minute);
-      // a time of the day is a moment and a candle lies between two of them: the label stands under the left edge of the candle that begins then
-      const xt = intra ? r1(xi - step / 2) : xr, edge = Math.max(EDGE, label.length * 3.3), sep = intra && turn && i > from ? { x: xt, label: '', day: dayOf(q) } : null;
+      else if (every && (p ? slot(q, l) !== slot(p, loc(p)) : slot(q, l) === l[0] * 1440 + l[1])) label = T ? T.tick(q.day, q.minute) : clock(q.minute);
+      const xt = intra ? r1(xi - step / 2) : xr, edge = Math.max(EDGE, label.length * 3.63), sep = intra && turn && i > from ? { x: xt, label: '', day: td } : null;
       if (sep) seps.push(sep);
-      if (label && xt >= plot.x + edge && xt <= plot.x + W - edge) cand.push({ x: xt, label, turn, sep }); // a label must fit inside the plot
-      // session shading: one band per run of bars outside the regular session
+      if (label && xt >= plot.x + edge && xt <= plot.x + W - edge) cand.push({ x: xt, label, turn, sep, td, ld: l ? l[0] : 0 });
       const ext = q.session && q.session !== 'regular' ? q.session : '';
       if (band >= 0 && ext !== bars[band].session) { bands.push(bandOf(band, i - 1)); band = -1; }
       if (ext && band < 0) band = i;
     }
     if (band >= 0) bands.push(bandOf(band, to));
-    // labels stay 64 px apart; both passes run from the newest tick back, so the latest day and session keep their labels.
-    // a new day (month, year) is a major tick where its label has room, and its day separator then carries the same label
     for (let k = cand.length - 1, next = Infinity; k >= 0; k--) { const c = cand[k]; c.major = c.turn && next - c.x >= XGAP; if (c.major) { next = c.x; if (c.sep) c.sep.label = c.label; } }
-    // a minor tick stays only when it keeps its distance from the tick after it and from the major tick before it
-    const majors = cand.filter((c) => c.major);
-    for (let k = cand.length - 1, next = Infinity, m = majors.length - 1; k >= 0; k--) {
-      const c = cand[k];
-      if (c.major) m--; else if (next - c.x < XGAP || (m >= 0 && c.x - majors[m].x < XGAP)) continue;
-      xTicks.unshift({ x: c.x, label: c.label, major: c.major }); next = c.x;
-    }
+    const majors = cand.filter((c) => c.major), kept = [];
+    for (let k = cand.length - 1, next = Infinity, m = majors.length - 1; k >= 0; k--) { const c = cand[k]; if (c.major) m--; else if (next - c.x < XGAP || (m >= 0 && c.x - majors[m].x < XGAP)) continue; kept.unshift(c); next = c.x; }
+    for (const c of kept) { let lb = c.label; if (intra && T && !T.ny) { if (c.major || c.td !== ltd) { ltd = c.td; sld = tdLd.get(c.td); } if (!c.major && c.ld !== sld) { lb = T.wd(c.ld) + ' ' + lb; sld = c.ld; const e = Math.max(EDGE, lb.length * 3.63); if (c.x < plot.x + e || c.x > plot.x + W - e) continue; } } xTicks.push({ x: c.x, label: lb, major: c.major }); }
     // days too narrow for a line each: only the first day of a week keeps its line, and none when the weeks are narrow too (the shading tells the days)
     const tight = (l) => l.length > 1 && (l[l.length - 1].x - l[0].x) / (l.length - 1) < DGAP;
     if (tight(seps)) {
@@ -264,7 +262,7 @@ const build = (bars, box, o, light) => {
   }
 
   // visible high and low (side: where the label fits) and the last close (up: against opts.prevClose, else against its own open)
-  const mark = (i, p) => { const label = fmt(p, dp), xi = x(i); return { i, x: r1(xi), y: r1(y(p)), price: p, label, side: xi + 16 + label.length * 7 > plot.x + W ? 'l' : 'r' }; };
+  const mark = (i, p) => { const label = fmt(p, dp), xi = x(i); return { i, x: r1(xi), y: r1(y(p)), price: p, label, side: xi + 16 + label.length * 7.7 > plot.x + W ? 'l' : 'r' }; };
   const none = { i: -1, x: r1(plot.x), y: r1(y((min + max) / 2)), price: 0, label: '', side: 'r' };
   const lastBar = n > 0 ? bars[to] : null, first = n > 0 ? bars[from] : null;
   const last = lastBar ? { i: to, x: r1(x(to)), y: r1(y(lastBar.c)), price: lastBar.c, label: fmt(lastBar.c, dp), up: lastBar.c >= (prev != null ? prev : lastBar.o) } : { ...none, up: true };
@@ -297,7 +295,7 @@ const readout = (bars, i, opts) => {
   const o = opts || {}, q = bars && bars[i], dp = num(o.dp, 2);
   if (!q) return { time: '', o: DASH, h: DASH, l: DASH, c: DASH, chg: DASH, chgPct: DASH, vol: DASH, dir: 0 };
   const ref = i > 0 ? bars[i - 1].c : num(o.prevClose, q.o), d = q.c - ref, flat = +d.toFixed(dp) === 0;
-  return { time: q.label == null ? clock(q.minute) : String(q.label), o: fmt(q.o, dp), h: fmt(q.h, dp), l: fmt(q.l, dp), c: fmt(q.c, dp),
+  return { time: q.label == null ? (o.time ? o.time.tick(num(q.day, 0), q.minute) : clock(q.minute)) : String(q.label), o: fmt(q.o, dp), h: fmt(q.h, dp), l: fmt(q.l, dp), c: fmt(q.c, dp),
     chg: signed(d, dp), chgPct: signed(ref ? (d / ref) * 100 : 0, 2) + '%', vol: volText(q.v), dir: flat ? 0 : d > 0 ? 1 : -1 };
 };
 // profile(bins, frame, maxW) -> {rows: [{x, y, w, h, price, size, poc}], path}: volume at price, bars growing leftwards from the right edge of the plot; the largest bin is maxW wide and marked poc
@@ -410,8 +408,8 @@ const depth = (book, opts) => {
 };
 // dayAxis(box, hours) -> {x(minute), minuteAt(x), bands: [{x, w, key}], ticks: [{x, label, align}]}: the 24-hour replay timeline, left to right from 8:00 PM the evening before to 8:00 PM; hours is [{key, from, to}] or KD.HOURS
 const HOURS = [{ key: 'early', from: 1200, to: 1260 }, { key: 'overnight', from: 1260, to: 240 }, { key: 'pre', from: 240, to: 570 }, { key: 'regular', from: 570, to: 960 }, { key: 'after', from: 960, to: 1200 }];
-const dayAxis = (box, hours) => {
-  const b = boxOf(box), k = b.w / 1440, bands = [], ticks = [];
+const dayAxis = (box, hours, opts) => {
+  const b = boxOf(box), k = b.w / 1440, bands = [], ticks = [], T = opts && opts.time, d0 = num(opts && opts.day, 0);
   const list = Array.isArray(hours) ? hours : hours && Array.isArray(hours.order) ? hours.order.map((key) => hours[key]) : [];
   for (const h of list.length ? list : HOURS) {
     const from = num(h && h.from, num(h && h.start, NaN)), to = num(h && h.to, num(h && h.end, NaN));
@@ -420,7 +418,13 @@ const dayAxis = (box, hours) => {
     if (last && last.key === h.key && Math.abs(last.x + last.w - xa) < 0.11) last.w = r1(xb - last.x); else bands.push({ x: xa, w: r1(xb - xa), key: h.key == null ? '' : h.key });
   }
   const hrs = [1, 2, 4, 6, 12].find((h) => (h * b.w) / 24 >= 60) || 24; // hour labels at least 60 px apart
-  for (let t = 0; t <= 1440; t += hrs * 60) ticks.push({ x: r1(b.x + t * k), label: clock(t + 1200), align: t === 0 ? 'start' : t === 1440 ? 'end' : 'middle' });
+  const [l0, m0] = T ? T.toZ(d0 - 1, 1200) : [d0 - 1, 1200], off = T ? (60 - (m0 % 60)) % 60 : 0;
+  let prev = l0;
+  for (let t = off; t <= 1440; t += hrs * 60) {
+    let lab = T ? T.tick(d0 - 1, 1200 + t) : clock(t + 1200);
+    if (T && !T.ny) { const ld = T.toZ(d0 - 1, 1200 + t)[0]; if (ld !== prev) { lab = T.wd(ld) + ' ' + lab; prev = ld; } }
+    ticks.push({ x: r1(b.x + t * k), label: lab, align: t === 0 ? 'start' : t === 1440 ? 'end' : 'middle' });
+  }
   return { x: (minute) => b.x + tday(minute) * k, minuteAt: (px) => (Math.round(clamp((num(px, b.x) - b.x) / (k || 1), 0, 1439)) + 1200) % 1440, bands, ticks };
 };
 

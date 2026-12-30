@@ -12,11 +12,11 @@ const QP = (() => {
   // the plot is 320 of 488 px; the leaders run 24 px from the plot's end to the knots (x 344); the rail's text runs from 350 to 488,
   // which is the panel's right content edge (x 504 in the panel), so the rail's prices line up with the facts' values.
   // The well (the rounded ground) encloses plot and rail: stage x -8 to 496 (panel x 8 to 512), 8 px around the content edges.
-  const G = Object.freeze({ W: 488, H: 232, PX: 0, PY: 26, PW: 320, PH: 178, KX: 344, WX: -8, WW: 504, TX: 350, AXIS: 210, ENTRY: 31, ENTRY3: 46, ANCHOR: 8.5, GAP: 5 });
+  const G = Object.freeze({ W: 488, H: 232, PX: 0, PY: 26, PW: 320, PH: 178, KX: 344, WX: -8, WW: 504, TX: 350, AXIS: 210, ENTRY: 33, ENTRY3: 49, ANCHOR: 8.5, GAP: 5 });
 
   // ---- the four ranges of a price chart. 1D is the whole trade date so far (from 8:00 PM the evening before), in 5-minute closes.
   const RANGES = Object.freeze([
-    { id: '1D', iv: '5m', mode: 'line', tip: 'Today, the whole trade date from 8:00 PM, 5-minute bars' },
+    { id: '1D', iv: '5m', mode: 'line', get tip() { return 'Today, the whole trade date from ' + fm.hmIn(-1, 1200) + ', 5-minute bars'; } },
     { id: '5D', iv: '30m', mode: 'line', tip: 'Five trade dates, 30-minute bars' },
     { id: '1M', iv: '1D', mode: 'candles', tip: 'One month, daily candles' },
     { id: '1Y', iv: '1D', mode: 'line', tip: 'One year, daily closes' },
@@ -37,7 +37,7 @@ const QP = (() => {
       return (seen[sym] = Object.assign({}, x, reg.length ? { open: reg[0].o, high: Math.max(x.last, ...reg.map((z) => z.h)), low: Math.min(x.last, ...reg.map((z) => z.l)) } : { open: x.last, high: x.last, low: x.last },
         { volume: b.reduce((a, z) => a + (z.v || 0), 0) })); };
     const q = (sym) => (at ? past(sym) : KD.quote(sym, tick));
-    CL = Object.freeze({ tick, live: !at, at, td: at ? td : 0, day, minute, q, si: KD.sessionInfo(minute, day), hm: fm.hm(minute), bars5 });
+    CL = Object.freeze({ tick, live: !at, at, td: at ? td : 0, day, minute, q, si: KD.sessionInfo(minute, day), hm: fm.hmIn(day, minute, { refDay: at ? td : 0 }), bars5 });
     return CL;
   };
   const now = () => CL || clock();
@@ -84,7 +84,7 @@ const QP = (() => {
   const side = (sym, tick) => {
     const c = now(), q = qq(sym, tick), dp = fm.dp(sym), si = c.si, reg = KD.HOURS.regular, isIdx = (KD.SY[sym] || {}).type === 'IND';
     const rows = isIdx ? [{ k: reg.label + ' range', v: fm.n(q.low, dp) + ' – ' + fm.n(q.high, dp) }]
-      : c.at ? [{ k: 'Replayed', v: KD.dayInfo(c.td).label.split(',')[0] + ' ' + c.hm }]
+      : c.at ? [{ k: 'Replayed', v: fm.wd(fm.toZone(c.day, c.minute).day) + ' ' + fm.hmIn(c.day, c.minute) }]
       : [{ k: 'Bid × ask', v: fm.n(q.bid, dp) + ' × ' + fm.n(q.ask, dp) }, { k: 'Volume', v: fm.vol(q.volume) }];
     return { last: '', chg: '', chgCls: 'qp-chg', session: si.label, sessionTip: si.text, ba: '', sizes: '', time: c.hm, rows, sym, hasSym: false };
   };
@@ -97,8 +97,8 @@ const QP = (() => {
   const head = (o) => {
     const mode = o.quote || (o.sym ? 'last' : 'none'), qs = o.quoteSym || o.sym;
     const none = { last: '', chg: '', chgCls: 'qp-chg', session: '', sessionTip: '', ba: '', sizes: '', time: '', rows: [], sym: '', hasSym: false };
-    return { cls: cx('qp-head', mode === 'none' && 'noq', mode === 'side' && 'side'), sym: o.sym || '', name: o.name || '', ans: String(o.ans), ansCls: cx('qp-ans-v', o.tone), word: o.word || '', wordCls: cx('qp-ans-w', o.wordTone),
-      pill: o.pill || '', pillCls: cx('qp-pill', o.pillTone), say: o.say || '', cost: o.cost ? o.cost.text : '', costPick: o.cost ? o.cost.pick : null, hasCost: !!o.cost, hasQuote: mode === 'last', hasSide: mode === 'side',
+    return { cls: cx('qp-head', mode === 'none' && 'noq', mode === 'side' && 'side'), sym: o.sym || '', name: o.name || '', ans: String(o.ans), ansCls: cx('qp-ans-v', /\d/.test(String(o.ans)) && 'num', String(o.ans).length > 13 && 'qp-ans-l', o.tone), word: o.word || '', wordCls: cx('qp-ans-w', o.wordTone),
+      pill: o.pill || '', pillCls: cx('qp-pill', /\d/.test(o.pill || '') && 'num', o.pillTone), say: o.say || '', cost: o.cost ? o.cost.text : '', costPick: o.cost ? o.cost.pick : null, hasCost: !!o.cost, hasQuote: mode === 'last', hasSide: mode === 'side',
       q: mode === 'last' ? Object.assign(quote(qs, o.tick), { hasSym: qs !== o.sym }) : mode === 'side' ? side(qs, o.tick) : none };
   };
 
@@ -108,7 +108,7 @@ const QP = (() => {
     ['Jkvyz', 6], ['L', 6.3], ['M', 9.7], ['OQw', 8.6], ['PS', 7.1], ['W', 10.7], ['a', 6.1], ['bdgpq', 6.8], ['c', 6.2], ['f', 4], ['hnu', 6.5], ['ij', 2.8], ['l', 2.9], ['m', 9.6],
     ['r', 4.4], ['s?', 5.7], ['t', 4.1], ['x', 5.8], [' ', 3.1], ['.,:;·\'’', 3.3], ['-', 5.3], ['%@', 10.2], ['()', 4.3], ['/', 3.4], ['…', 8.9], ['!', 3.5], ['▲▼', 8.5]]
     .forEach(([cs, w]) => { for (const ch of cs) t[ch] = w; }); return t; })();
-  const textW = (s, bold) => { let w = 0; for (const ch of String(s)) w += CW[ch] || 6.5; return w * (bold ? 1.022 : 1); };
+  const textW = (s, bold) => { let w = 0; for (const ch of String(s)) w += CW[ch] || 6.5; return w * 1.1 * (bold ? 1.022 : 1); };
 
   // ---- spread(items, lo, hi, gap): rail entries {want, anchor, h} → tops; each keeps its order, none touches another, all stay in [lo, hi]
   const spread = (items, lo, hi, gap) => {
@@ -154,7 +154,7 @@ const QP = (() => {
     lines.forEach((ln) => ln.bars.forEach((b) => { extra.push(b.h, b.l); }));
     const f = KC.frame(bars, P, { volume: false, mode: mode === 'none' ? 'line' : mode, interval: o.interval,
       include: levels.map((l) => l.price).concat(markers.map((m) => m.price), extra, o.include || []),
-      gapRight: mode === 'candles' ? 1 : 0, minStep: mode === 'candles' ? 2 : 0.5, padTop: 10, padBottom: 8 });
+      gapRight: mode === 'candles' ? 1 : 0, minStep: mode === 'candles' ? 2 : 0.5, padTop: 10, padBottom: 8, time: KD.chartTime() });
     const half = f.step / 2, clampX = (x) => Math.max(P.x, Math.min(PR, x)), daily = o.interval === '1D' || range === '1M' || range === '1Y';
 
     // session runs (intraday only): shaded outside the regular session; on 1D every run is named, or ticked when too narrow
@@ -164,10 +164,9 @@ const QP = (() => {
     const bands = runs.filter((r) => r.session !== 'regular').map((r) => ({ x: r1(r.x0), w: r1(r.x1 - r.x0) }));
     const names = [], ticks = [], seps = (o.seps || []).map((sx) => ({ d: 'M' + r1(sx) + ' 0V' + bottom }));   // o.seps: [x] dotted separators of a picture of its own (sessions of an account curve)
     if (range === '1D') runs.forEach((r, i) => {
-      const H = KD.HOURS[r.session] || { label: r.session }, label = H.label, w = r.x1 - r.x0;
-      const tip = label + ' · ' + (H.start != null ? fm.hm(H.start) + ' to ' + fm.hm(H.end) + ' ET' : '');
-      if (w >= Math.max(44, label.length * 6.1 + 12)) names.push({ x: Math.round(r.x0 + 6), label, tip });
-      else ticks.push({ x: r1((r.x0 + r.x1) / 2), tip, label });
+      const H = KD.HOURS[r.session] || { label: r.session }, label = H.label, w = r.x1 - r.x0, b0 = bars[r.from], b1 = bars[r.to];
+      const tip = label + ' · ' + (H.start != null ? fm.hmIn(b0 ? b0.day : 0, H.start) + ' to ' + fm.hmIn(b1 ? b1.day : 0, H.end, { tz: true }) : '');
+      if (w >= Math.max(44, label.length * 6.71 + 12)) names.push({ x: Math.round(r.x0 + 6), label, tip });
       if (i > 0) seps.push({ d: 'M' + r1(r.x0) + ' 0V' + bottom });
     });
     // x labels: 5D names its trade dates; the others use the kit's time ticks
@@ -327,13 +326,13 @@ const QP = (() => {
   // a tick label that would touch the one before it is left out (its time is in the segment's tooltip): on 488 px that is 9 PM, 20 px after 8 PM
   const coverage = (hours, widthPx) => {
     const c = KD.coverage(hours), W = widthPx || G.W, kept = [];
-    c.ticks.forEach((t, i) => { const x = t.at * W, w = t.label.length * 6.2, last = i === c.ticks.length - 1;
+    c.ticks.forEach((t, i) => { const x = t.at * W, w = t.label.length * 6.82, last = i === c.ticks.length - 1;
       const l = i === 0 ? x : last ? x - w : x - w / 2, prev = kept[kept.length - 1];
       if (prev && l < prev.r + 8) { if (!last) return; kept.pop(); }
       kept.push({ left: r1(t.at * 100), label: t.label, cls: cx('qp-cov-t', i === 0 && 'first', last && 'last'), r: l + w }); });
     return { segs: c.map((g) => ({ left: r1(g.from * 100), width: r1((g.to - g.from) * 100), cls: cx('qp-cov-s qp-tt', g.covered && 'on', g.from > 0.6 && 'qp-tr', g.to < 0.4 && 'qp-tl'),
       tip: g.label + ' · ' + g.startLabel + ' to ' + g.endLabel + (g.covered ? ' · works' : ' · does not work') })),
-      ticks: kept.map(({ left, label, cls }) => ({ left, label, cls })), hasNow: c.nowAt != null, now: c.nowAt == null ? 0 : r1(c.nowAt * 100), nowTip: 'Now, ' + fm.hm(KD.NOW.minute) };
+      ticks: kept.map(({ left, label, cls }) => ({ left, label, cls })), hasNow: c.nowAt != null, now: c.nowAt == null ? 0 : r1(c.nowAt * 100), nowTip: 'Now, ' + fm.hmIn(KD.NOW.day, KD.NOW.minute, { refDay: 0 }) };
   };
 
   // ---- Book (depth ladder and time and sales) and News, for the kinds that show them (a stock position, a stock)
@@ -342,7 +341,7 @@ const QP = (() => {
   // at the clock's moment: the same tick as the head (the prototype's market moves); while the prototype replays there is no book (IB sends depth and prints live only)
   const book = (sym, o) => {
     const opt = o || {}, rows = opt.rows || 8, dp = fm.dp(sym), c = now();
-    if (c.at) return { src: 'Live only', note: 'IB sends depth and prints live only: a replay of ' + KD.dayInfo(c.td).label.split(',')[0] + ' ' + c.hm + ' has no book.', hasNote: true, spread: '', asks: [], bids: [], prints: [] };
+    if (c.at) return { src: 'Live only', note: 'IB sends depth and prints live only: a replay of ' + fm.wd(fm.toZone(c.day, c.minute).day) + ' ' + fm.hmIn(c.day, c.minute) + ' has no book.', hasNote: true, spread: '', asks: [], bids: [], prints: [] };
     const q = qq(sym), d = KD.depth(sym, c.tick, 10);
     const bk = KC.depth(d, { by: 'size' });
     const row = (r) => ({ mm: venue(r.mm), px: fm.n(r.px, dp), size: fm.n(r.size, 0), w: Math.round(r.w * 100) });
@@ -350,11 +349,11 @@ const QP = (() => {
     return { src: d.subscribed ? 'Best ' + rows + ' of ' + d.bids.length + ' a side' : 'Top of book', note: d.note || '', hasNote: false,
       spread: 'Spread ' + fm.n(q.ask - q.bid, dp) + ' · mid ' + fm.n((q.ask + q.bid) / 2, dp + 1),
       asks: bk.asks.slice(0, rows).reverse().map(row), bids: bk.bids.slice(0, rows).map(row),
-      prints: pr.map((t) => ({ time: fm.hm(t.minute).replace(' ', ':' + String(t.sec).padStart(2, '0') + ' '), px: fm.n(t.px, dp), size: fm.n(t.size, 0), venue: venue(t.venue),
+      prints: pr.map((t) => ({ time: fm.hmIn(0, t.minute, { sec: t.sec, refDay: 0 }), px: fm.n(t.px, dp), size: fm.n(t.size, 0), venue: venue(t.venue),
         at: t.side === 'buy' ? 'Ask' : t.side === 'sell' ? 'Bid' : 'Mid' })) };
   };
   const news = (sym, n) => KD.news(sym, n || 6).slice().sort((a, b) => (b.day - a.day) || (b.minute - a.minute)).map((x) => ({ headline: x.headline,
-    tag: x.mentions ? sym : 'Market', tagCls: cx('qp-nt', x.mentions && 'sym'), meta: x.providerName + ' · ' + (x.day === 0 ? 'Today ' : fm.dayLabel(x.day).split(',')[0] + ' ') + x.time }));
+    tag: x.mentions ? sym : 'Market', tagCls: cx('qp-nt', x.mentions && 'sym'), meta: x.providerName + ' · ' + (x.day === 0 && fm.isNY() ? 'Today ' + fm.hmIn(0, x.minute) : fm.wd(fm.toZone(x.day, x.minute).day) + ' ' + fm.hmIn(x.day, x.minute)) }));
 
   // ---- the slice and the board
   // ptabs(cur) → the Portfolio tabs with their counts from KD (Positions, Orders, Filled, Cancelled)

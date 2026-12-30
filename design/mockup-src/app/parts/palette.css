@@ -1,25 +1,32 @@
 .keel .pal-f{display:flex;flex:1 1 auto;min-width:0;width:100%;cursor:default}
-.keel .pal-ph{color:var(--ink2);font-weight:500}
+.keel .pal-ph{container-type:inline-size;color:var(--ink2);font-weight:500;white-space:nowrap;overflow:hidden}
+.keel .pal-ph-s{display:none}
+@container (max-width:224px){.keel .pal-ph-l{display:none}.keel .pal-ph-s{display:inline}}
 .keel .pal-k,.keel .pal-in .kbd{flex:none;padding:0 2px;background:none;box-shadow:none;font-size:12px;color:var(--muted)}
+.keel .pal-row .pal-k{margin-left:auto}
 .keel .pal-row.on .tag{background:rgba(255,255,255,.2);color:#FFF;box-shadow:none}
-.keel .pal-row.on .pal-pct,.keel .pal-row.on .pal-name{color:inherit}
+.keel .pal-row.on :is(.pal-pct,.pal-name,.pal-sub,.pal-k,.pal-ic){color:inherit}
 /* One field, never two (the owner, 2026-12-23): the panel stands exactly on the field, its first line is the field (same height, icon, text and place), and the results open downward out of it. */
 .keel .pal-hide{visibility:hidden}
-.keel .pop.pal{display:flex;flex-direction:column;max-height:460px;padding:0;overflow:hidden;border-radius:18px;--_f:var(--pal-fill);animation:pal-open .18s cubic-bezier(.2,.8,.3,1)}
+.keel .pop.pal{display:flex;flex-direction:column;max-height:428px;padding:0;overflow:hidden;border-radius:18px;--_f:var(--pal-fill);animation:pal-open .18s cubic-bezier(.2,.8,.3,1)}
 .keel{--pal-fill:rgba(46,46,53,.8)}
 .keel.light{--pal-fill:rgba(250,251,250,.86)}
 @keyframes pal-open{from{-webkit-clip-path:inset(0 0 calc(100% - 36px) 0 round 18px);clip-path:inset(0 0 calc(100% - 36px) 0 round 18px)}to{-webkit-clip-path:inset(0 0 0 0 round 18px);clip-path:inset(0 0 0 0 round 18px)}}
 @media (prefers-reduced-motion:reduce){.keel .pop.pal{animation:none}}
-.keel .pal-in{display:flex;align-items:center;gap:5.5px;flex:none;height:36px;padding:0 9px;box-shadow:0 .5px 0 var(--line);color:var(--ink2)}
+.keel .pal-in{display:flex;align-items:center;gap:5.5px;flex:none;height:38px;padding:0 9px;box-shadow:0 .5px 0 var(--line);color:var(--ink2)}
 .keel .pal-in .ic{width:17px;height:17px;flex:none}
 .keel .pal-in input{flex:1 1 auto;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--ink);font:500 13px/16px var(--f-ui)}
 .keel .pal-in input::placeholder{color:var(--ink2);opacity:1}
 .keel .pal-res{flex:1 1 auto;min-height:0;padding:4px 5px 7px;outline:0}
 .keel .pal-cap{padding:8px 8px 4px 26.5px;font-size:11px;line-height:14px;font-weight:600;color:var(--muted)}
-.keel .pal-row{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 9px 0 26.5px;border-radius:8px;color:var(--ink)}
+.keel .pal-cap.first{padding-top:4px}
+.keel .pal-row{position:relative;display:flex;align-items:center;gap:8px;min-height:34px;padding:0 9px 0 26.5px;border-radius:8px;color:var(--ink)}
 .keel .pal-row.on{background:var(--sel-row);color:var(--on-sel)}
+.keel .pal-ic{position:absolute;left:4.5px;width:16px;height:16px;color:var(--ink2)}
 .keel .pal-sym{flex:none;min-width:52px}
-.keel .pal-name{flex:0 1 auto;min-width:0;color:var(--ink2)}
+.keel .pal-name,.keel .pal-lbl{flex:0 1 auto;min-width:0}
+.keel .pal-name{color:var(--ink2)}
+.keel .pal-sub{flex:none;color:var(--muted);white-space:nowrap}
 .keel .pal-last{flex:none}
 .keel .pal-pct{flex:none;min-width:64px}
 .keel .pal-none{padding:14px 12px 14px 26.5px;color:var(--muted)}

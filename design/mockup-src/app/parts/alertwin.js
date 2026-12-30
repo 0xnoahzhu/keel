@@ -22,12 +22,15 @@ const unit2 = v => 10 ** max(0, String(floor(max(1, v))).length - 2), two = (v, 
 const roundNear = p => {const s = p >= 100 ? 5 : p >= 20 ? 1 : 0.1; return +(round(p / s) * s).toFixed(2);};
 const upTo = (v, s) => ceil(v / s - 1e-9) * s, downTo = (v, s) => floor(v / s + 1e-9) * s;
 const stop = e => {if (e && e.stopPropagation) e.stopPropagation();};
-const HOURS = [
-  {id: 'ext', label: 'Pre-market to After-hours', sub: '4:00 AM\u20138:00 PM ET', ses: {pre: 1, regular: 1, after: 1}},
-  {id: 'reg', label: 'Regular Hours Only', sub: '9:30 AM\u20134:00 PM ET, earlier on a half day', ses: {regular: 1}},
+const HALF_D = (() => {for (let i = 0; i < 60; i++) if ((KD.dayInfo(i) || {}).half) return i; return 0;})();
+const HOURS0 = [
+  {id: 'ext', label: 'Pre-market to After-hours', get sub() {return F.span(0, 240, 0, 1200, {collapse: false, tz: true});}, ses: {pre: 1, regular: 1, after: 1}},
+  {id: 'reg', label: 'Regular Hours Only', get sub() {return F.span(0, 570, 0, 960, {collapse: false, tz: true}) + ', earlier on a half day';}, ses: {regular: 1}},
   {id: 'all', label: 'All Sessions', sub: 'Day and night, weekends too', ses: {early: 1, overnight: 1, pre: 1, regular: 1, after: 1, weekend: 1}}];
-const HO = id => HOURS.find(h => h.id === id) || HOURS[0];
-const RULES = [['off', 'Only Once', 'Sounds once, then turns itself off.'], ['day', 'Once a Day', 'At most once a trading day. The trading day starts at 8:00 PM ET the evening before.'], ['every', 'Every Time', 'Each time it becomes true again. It must clearly go back first, and sounds at most once every 5 minutes.']];
+const HO = id => HOURS0.find(h => h.id === id) || HOURS0[0];
+const rulesList = () => [['off', 'Only Once', 'Sounds once, then turns itself off.'],
+  ['day', 'Once a Day', 'At most once a trading day. The trading day starts at ' + F.hmIn(-1, 1200, {tz: true}) + (F.toZone(-1, 1200).day < 0 ? ' the evening before.' : '.')],
+  ['every', 'Every Time', 'Each time it becomes true again. It must clearly go back first, and sounds at most once every 5 minutes.']];
 const IVS = [['5m', '5-minute'], ['1h', '1-hour']];
 
 // ── the data a preview reads: 10 trading days of 5-minute bars (5 to show, 5 to warm the indicators up), 1-hour bars made from them, 60 daily bars
@@ -36,16 +39,16 @@ const SHOW = TDAYS.slice(-5);
 const pts = b => (b.c >= b.o ? [b.o, b.l, b.h, b.c] : [b.o, b.h, b.l, b.c]); // the path inside a bar: to the near extreme first
 const DATA = new Map();
 const dataOf = (sym, hours) => {
-  const key = sym + '|' + hours;
+  const key = sym + '|' + hours + '|' + F.timeKey();
   if (DATA.has(key)) return DATA.get(key);
   const H = HO(hours), B = [], hr = [], hourOf = [];
   for (const td of TDAYS) for (const b of KD.bars(sym, '5m', {day: td})) if (H.ses[b.session]) B.push({...b, td, at: b.day * 1440 + b.minute});
-  const from = B.findIndex(b => b.td === SHOW[0]);
+  const from = B.findIndex(b => b.td === SHOW[0]), reg = hours === 'reg';
   let cur = null;
   B.forEach((b, i) => {
-    const hk = b.td + ':' + floor((b.at + 30) / 60); // hours on the half hour, like the regular session
-    if (!cur || cur.hk !== hk) {cur = {hk, t: hr.length, day: b.day, minute: b.minute, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, session: b.session, label: F.hm(b.minute), td: b.td, i0: i, i1: i}; hr.push(cur);}
-    else {cur.h = max(cur.h, b.h); cur.l = min(cur.l, b.l); cur.c = b.c; cur.v += b.v; cur.i1 = i; if (b.session === 'regular') cur.session = 'regular';}
+    const hk = b.td + ':' + (reg ? floor((b.at + 30) / 60) : floor(b.at / 60)); // whole hours with extended hours; half-hours when regular only
+    if (!cur || cur.hk !== hk) {cur = {hk, t: hr.length, day: b.day, minute: b.minute, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, session: b.session, label: F.hmIn(b.day, b.minute), td: b.td, i0: i, i1: i}; hr.push(cur);}
+    else {cur.h = max(cur.h, b.h); cur.l = min(cur.l, b.l); cur.c = b.c; cur.v += b.v; cur.i1 = i;}
     hourOf[i] = cur.t;
   });
   const daily = KD.bars(sym, '1D', {count: 60}), dayIx = {};
@@ -402,9 +405,11 @@ const KINDS = [
     def: () => ({}), f: {}, say: c => ['A new headline mentions ' + c.sym], now: c => 'from ' + c.news,
     ev: null, why: 'No count: Keel does not count headlines in the preview.', text: c => 'New headline on ' + c.sym},
   {id: 'time', g: 'events', b: () => 'At a Time', acct: true,
-    def: () => ({v: 'close15'}), f: {v: {pick: [['close15', '15 minutes before the close'], ['close30', '30 minutes before the close'], ['open5', '5 minutes before the open'], ['t1530', 'at 3:30 PM ET']]}},
-    say: c => [(c.sym ? 'Remind me about ' + c.sym + ' ' : 'Remind me '), 'v'], now: () => 'the close follows the day\u2019s hours (1:00 PM on a half day)',
-    ev: null, why: 'No count: a time comes once a day.', text: (c, v) => 'Reminder ' + {close15: '15 min before the close', close30: '30 min before the close', open5: '5 min before the open', t1530: 'at 3:30 PM ET'}[v.v]},
+    def: () => ({v: 'at', at: {day: 0, minute: 930}}), f: {v: {pick: [['at', 'at'], ['close15', '15 minutes before the close'], ['close30', '30 minutes before the close'], ['open5', '5 minutes before the open']]}, at: {time: true}},
+    say: (c, v) => [(c.sym ? 'Remind me about ' + c.sym + ' ' : 'Remind me '), 'v'].concat(v && v.v === 'at' ? [' ', 'at'] : []),
+    now: (c, v) => (v && v.v === 'at' ? (F.isNY() ? 'trade date ' + F.dayLabel(0) : F.hmIn(v.at.day, v.at.minute, {zone: 'ny', tz: true}) + ', ' + F.dayLabel(v.at.day)) : 'the close follows the day\u2019s hours (' + F.hmIn(HALF_D, 780) + ' on a half day)'),
+    ev: null, why: 'No count: a time comes once a day.',
+    text: (c, v) => 'Reminder ' + (v.v === 'at' ? 'at ' + F.hmIn(v.at.day, v.at.minute, {tz: true, refDay: 0}) : {close15: '15 min before the close', close30: '30 min before the close', open5: '5 min before the open'}[v.v])},
 ];
 const KI = Object.fromEntries(KINDS.map(k => [k.id, k]));
 const GROUPS = [['pos', 'My Position'], ['opt', 'Option'], ['acct', 'Account'], ['price', 'Price'], ['today', 'Today'], ['fast', 'Fast Move'], ['volume', 'Volume'], ['ind', 'Indicators'], ['events', 'Events']];
@@ -455,22 +460,22 @@ const preview = (A, c, k, v, rule) => {
 };
 
 // ── the chart of the preview: 1-hour bars of the 5 days, the level, the range, the line, the marks; an indicator pane under it
-const CW = 476, CH = 300, VH = 48, PH = 74, AX = 52;
+const CW = 476, CH = 280, VH = 46, PH = 66, AX = 78;
 const chartOf = (A, c, k, v, pv) => {
   if (!c.D) return {on: false};
-  const D = c.D, hr = D.hr, px = k.px ? k.px(c, v) : null, zn = k.zone ? k.zone(v) : null, inc = [px].concat(zn || []).filter(x => x != null && isFinite(x));
-  const W = CW - AX, f = KC.frame(hr, {x: 0, y: 0, w: W, h: CH + VH}, {from: D.hFrom, to: hr.length - 1, interval: '1h', volume: true, volFrac: VH / (CH + VH), gapRight: 1, dp: c.dp, ticksY: 6, include: inc, dayLabel: d => F.dayShort(d)});
+  const D = c.D, hr = D.hr, ch = k.pane ? CH - 88 : CH, px = k.px ? k.px(c, v) : null, zn = k.zone ? k.zone(v) : null, inc = [px].concat(zn || []).filter(x => x != null && isFinite(x));
+  const W = CW - AX, f = KC.frame(hr, {x: 0, y: 0, w: W, h: ch + VH}, {from: D.hFrom, to: hr.length - 1, interval: '1h', volume: true, volFrac: VH / (ch + VH), gapRight: 1, dp: c.dp, ticksY: k.pane ? 4 : 6, include: inc, dayLabel: d => F.dayShort(d), time: KD.chartTime()});
   const yIn = p => {const y = f.y(p); return y >= f.plot.y && y <= f.plot.y + f.plot.h;};
   const lvl = px != null ? {on: true, d: 'M0 ' + f.y(px) + 'H' + W, tag: F.n(px, c.dp), tagStyle: 'top:' + (round(f.y(px)) - 9) + 'px', vis: yIn(px)} : {on: false, d: '', tag: '', tagStyle: '', vis: false};
   const zone = zn ? (() => {const z = KC.zone(f, zn[0], zn[1]); return {on: true, y: z.y, h: max(1, z.h), w: W};})() : {on: false, y: 0, h: 0, w: 0};
   let line = {on: false, d: ''};
   if (k.line) {const ys = k.line(D, v), seg = []; let pen = false; for (let i = D.hFrom; i < hr.length; i++) {const y = ys[i]; if (y == null || !yIn(y)) {pen = false; continue;} seg.push((pen ? 'L' : 'M') + round(f.x(i) * 10) / 10 + ' ' + round(f.y(y) * 10) / 10); pen = true;} line = {on: seg.length > 0, d: seg.join('')};}
   const marks = pv.has ? pv.ev.map((e, j) => {const hi = D.hourOf[e.i], h = hr[hi], y = e.px != null && yIn(e.px) ? f.y(e.px) : f.y(h.h) - 8, b = D.B[e.i];
-    return {k: 'aw-m-' + j, cx: round(f.x(hi) * 10) / 10, cy: round(max(6, y) * 10) / 10, cls: 'aw-mk' + (e.on ? ' on' : ''), tip: F.dayShort(b.td) + ' ' + F.hm(b.minute) + (e.on ? ': would have sounded' : ': true, but the Repeat rule keeps it quiet')};}) : [];
-  const xt = f.xTicks.map((t, j) => ({k: 'aw-xt-' + j, label: t.label, cls: 'ch-tx ch-xt' + (t.major ? ' ch-sept' : ''), style: 'left:' + (t.x - 30) + 'px;top:' + (CH + VH + 3) + 'px'}));
+    return {k: 'aw-m-' + j, cx: round(f.x(hi) * 10) / 10, cy: round(max(6, y) * 10) / 10, cls: 'aw-mk' + (e.on ? ' on' : ''), tip: F.dateTime(b.day, b.minute, {style: 'short'}) + (e.on ? ': would have sounded' : ': true, but the Repeat rule keeps it quiet')};}) : [];
+  const xt = f.xTicks.map((t, j) => {const tw = t.label.length <= 6 ? 60 : Math.ceil(t.label.length * 7.2 + 8); return {k: 'aw-xt-' + j, label: t.label, cls: 'ch-tx ch-xt' + (t.major ? ' ch-sept' : ''), style: (tw > 60 ? 'width:' + tw + 'px;' : '') + 'left:' + (t.x - tw / 2) + 'px;top:' + (ch + VH + 3) + 'px'};});
   const yt = f.yTicks.filter(t => !(lvl.vis && abs(t.y - f.y(px)) < 16) && !(yIn(c.q.last) && abs(t.y - f.y(c.q.last)) < 16)).map((t, j) => ({k: 'aw-yt-' + j, label: t.label, style: 'left:' + (W + 6) + 'px;top:' + (t.y - 7) + 'px', gd: 'M0 ' + t.y + 'H' + W}));
-  const seps = f.seps.map((s, j) => ({k: 'aw-sp-' + j, d: 'M' + s.x + ' 0V' + (CH + VH)}));
-  const bands = f.bands.map((b, j) => ({k: 'aw-bd-' + j, x: b.x, w: b.w, h: CH + VH}));
+  const seps = f.seps.map((s, j) => ({k: 'aw-sp-' + j, d: 'M' + s.x + ' 0V' + (ch + VH)}));
+  const bands = f.bands.map((b, j) => ({k: 'aw-bd-' + j, x: b.x, w: b.w, h: ch + VH}));
   const lastY = f.y(c.q.last), last = {on: yIn(c.q.last), style: 'top:' + (round(lastY) - 9) + 'px', label: F.n(c.q.last, c.dp), cls: 'ch-lt ' + (c.q.chg >= 0 ? 'ch-lt-up' : 'ch-lt-dn')};
   let pane = {on: false};
   if (k.pane) {
@@ -481,13 +486,14 @@ const chartOf = (A, c, k, v, pv) => {
       marks: marks.map(m => ({...m, k: m.k + 'p', cy: PH / 2})), svgStyle: 'width:' + W + 'px;height:' + PH + 'px'};
   }
   return {on: true, f: {up: f.paths.upBody, down: f.paths.downBody, upW: f.paths.upWick, downW: f.paths.downWick, vu: f.paths.volUp, vd: f.paths.volDown}, lvl, zone, line, marks, xt, yt, seps, bands, last, pane,
-    svgStyle: 'width:' + W + 'px;height:' + (CH + VH) + 'px', boxStyle: 'width:' + CW + 'px;height:' + (CH + VH + 20) + 'px', W};
+    svgStyle: 'width:' + W + 'px;height:' + (ch + VH) + 'px', boxStyle: 'width:' + CW + 'px;height:' + (ch + VH + 20) + 'px', W};
 };
 
 // ── the window's values
 const sel = (A, st, s) => {const ks = kindsFor(s); return KI[st.kind] && ks.includes(KI[st.kind]) ? KI[st.kind] : ks.find(k => k.id === 'up') && s.t === 'sym' ? KI.up : ks[0];};
-const fmtV = (fd, x) => (fd.usd && fd.big ? '$' + big(x) : fd.big ? big(x) : fd.usd ? (x < 0 ? MINUS : '') + '$' + F.n(abs(x), 0) : fd.signed ? (x < 0 ? MINUS : '') + F.n(abs(x), fd.dp) : F.n(x, fd.dp));
+const fmtV = (fd, x) => (fd.time ? F.hmIn(x.day, x.minute) : fd.usd && fd.big ? '$' + big(x) : fd.big ? big(x) : fd.usd ? (x < 0 ? MINUS : '') + '$' + F.n(abs(x), 0) : fd.signed ? (x < 0 ? MINUS : '') + F.n(abs(x), fd.dp) : F.n(x, fd.dp));
 const parseV = (fd, t) => {
+  if (fd.time) {const r = KD.parseTimeInput(t, 0); return r.ok ? {day: r.day, minute: r.minute} : null;}
   let s = String(t || '').trim().replace(/[\u2212\u2013]/g, '-').replace(/[$,%\s\u00d7]|days?$/gi, ''), m = 1;
   const u = s.match(/([kmb])$/i); if (u) {m = {k: 1e3, m: 1e6, b: 1e9}[u[1].toLowerCase()]; s = s.slice(0, -1);}
   if (!/^-?\d*\.?\d+$/.test(s)) return null;
@@ -499,6 +505,10 @@ const put = (A, patch) => A.put('alertwin', patch);
 const setV = (A, kid, f, x) => A.put('alertwin', s => ({v: {...s.v, [kid]: {...(s.v[kid] || {}), [f]: x}}}));
 const stepV = (A, c, k, f, d, big10) => {
   const st = A.st.alertwin, fd = k.f[f], v = valsOf(st, c, k);
+  if (fd && fd.time) {
+    const c0 = v[f] || {day: 0, minute: 930}, a = max(-240, min(1199, c0.day * 1440 + c0.minute + d * (big10 ? 60 : 15))), dd = floor(a / 1440);
+    setV(A, k.id, f, {day: dd, minute: a - dd * 1440}); put(A, {tx: {}}); return true;
+  }
   if (!fd || !fd.num) return false;
   const s = fd.step2 ? unit2(v[f] + (d < 0 ? -1 : 0)) : fd.step * (big10 ? 10 : 1), n = fd.step2 && big10 ? 10 : 1; // step2: one in the second figure of the number as it stands
   let x = +(round((v[f] + d * n * s) / s) * s).toFixed(fd.dp + 2);
@@ -506,14 +516,16 @@ const stepV = (A, c, k, f, d, big10) => {
   setV(A, k.id, f, x); put(A, {tx: {}});
   return true;
 };
-const tokens = (A, st, c, k, v) => k.say(c).map((t, j) => {
+const tokens = (A, st, c, k, v) => k.say(c, v).map((t, j) => {
   const fd = k.f[t];
   if (!fd) return {k: 'aw-t-' + j, isText: true, isNum: false, isPick: false, text: t};
   if (fd.pick) {const cur = fd.pick.find(p => p[0] === v[t]) || fd.pick[0];
     return {k: 'aw-t-' + j, isText: false, isNum: false, isPick: true, label: cur[1], kf: 'aw-f-' + t, open: e => A.do.ctx(e, fd.pick.map(p => ({label: p[1], chk: p[0] === v[t], run: () => {setV(A, k.id, t, p[0]); if (k.id === 'rsi' && t === 'd' && (v.v === 70 || v.v === 30)) setV(A, 'rsi', 'v', p[0] === 'up' ? 70 : 30);}})))};}
   const tx = st.tx && st.tx[t] != null && st.txKind === k.id ? st.tx[t] : fmtV(fd, v[t]), bad = st.tx && st.tx[t] != null && parseV(fd, st.tx[t]) == null;
-  return {k: 'aw-t-' + j, isText: false, isNum: true, isPick: false, f: t, kf: 'aw-f-' + t, text: tx, suf: fd.suf || '', hasSuf: !!fd.suf && !fd.usd, cls: 'field aw-num' + (bad ? ' aw-bad' : ''),
-    style: 'width:' + max(48, round(String(tx).length * 8.8 + 20)) + 'px', tip: bad ? 'Type a number' + (fd.min != null ? ' from ' + fmtV(fd, fd.min) : '') + (fd.max != null ? ' to ' + fmtV(fd, fd.max) : '') : '\u2191 \u2193 step it, Shift for ten steps',
+  const suf = fd.time ? ((z => (z.day !== 0 ? F.wd(z.day) + ' ' : ''))(F.toZone(v[t].day, v[t].minute)) + F.tzName()) : (fd.suf || '');
+  const w = max(54, round(String(tx).length * 8.8 + 26));
+  return {k: 'aw-t-' + j, isText: false, isNum: true, isPick: false, f: t, kf: 'aw-f-' + t, text: tx, suf, hasSuf: !!suf && !fd.usd, cls: 'field aw-num' + (bad ? ' aw-bad' : ''),
+    style: 'width:' + (fd.time ? max(96, w) : w) + 'px', tip: bad ? (fd.time ? 'Type a time such as ' + F.hmIn(0, 930) : 'Type a number' + (fd.min != null ? ' from ' + fmtV(fd, fd.min) : '') + (fd.max != null ? ' to ' + fmtV(fd, fd.max) : '')) : (fd.time ? '\u2191 \u2193 step by 15 minutes, Shift for an hour' : '\u2191 \u2193 step it, Shift for ten steps'),
     type: e => {const raw = e.target.value, x = parseV(fd, raw); put(A, {tx: {...(A.st.alertwin.tx || {}), [t]: raw}, txKind: k.id}); if (x != null) setV(A, k.id, t, x);},
     focus: e => {const el = e && e.target; if (el && el.select) el.select();}, blur: () => put(A, {tx: {}}), up: () => stepV(A, c, k, t, 1), dn: () => stepV(A, c, k, t, -1)};
 });
@@ -528,16 +540,32 @@ const build = A => {
   ks.forEach(x => {c.d[x.id] = valsOf(st, c, x);});
   const v = valsOf(st, c, k), rule = st.rule, pv = preview(A, c, k, v, rule), ed = st.arg && st.arg.edit;
   const grid = groupsFor(s).map(g => {
-    const its = KINDS.filter(x => x.g === g && ks.includes(x)), cells = [];
-    its.forEach(x => {if (cells.some(cl => cl.items.some(i => i.id === x.id))) return; const tw = x.twin && KI[x.twin] && ks.includes(KI[x.twin]) ? [x, KI[x.twin]] : [x];
-      cells.push({k: 'aw-c-' + x.id, cls: tw.length > 1 ? 'aw-pair' : 'aw-one', items: tw.map(i => {const off = i.off ? i.off(c) : ''; return {id: i.id, k: 'aw-k-' + i.id, label: i.b(c), on: i === k,
-        cls: 'aw-kb' + (i === k ? ' on' : '') + (off ? ' off' : ''), tip: off || i.tip || '', pick: () => {if (!off) put(A, {kind: i.id, tx: {}});}};})});});
+    const its = KINDS.filter(x => x.g === g && ks.includes(x)), cells = [], seen = new Set();
+    for (let idx = 0; idx < its.length; idx++) {
+      const x = its[idx];
+      if (seen.has(x.id)) continue;
+      let run;
+      if (x.twin && KI[x.twin] && ks.includes(KI[x.twin])) run = [x, KI[x.twin]];
+      else {
+        run = [x];
+        while (idx + 1 < its.length) {
+          const nx = its[idx + 1];
+          if (seen.has(nx.id) || (nx.twin && KI[nx.twin] && ks.includes(KI[nx.twin]))) break;
+          run.push(nx); idx++;
+        }
+      }
+      run.forEach(i => seen.add(i.id));
+      const multi = run.length > 1;
+      cells.push({k: 'aw-c-' + x.id, cls: multi ? 'seg sm aw-seg' : 'aw-one', items: run.map(i => {const off = i.off ? i.off(c) : ''; return {id: i.id, k: 'aw-k-' + i.id, label: i.b(c), on: i === k,
+        cls: (multi ? 'seg-i ' : '') + 'aw-kb' + (i === k ? ' on' : '') + (off ? ' off' : ''), tip: off || i.tip || '', pick: () => {if (!off) put(A, {kind: i.id, tx: {}});}};})});
+    }
     return {k: 'aw-g-' + g, title: GROUPS.find(x => x[0] === g)[1], cells};
   });
-  const ruleBtns = RULES.map(([id, label, tip]) => ({k: 'aw-r-' + id, label, cls: 'aw-rb' + (rule === id ? ' on' : ''), tip: id === 'every' ? 'Each time it becomes true again. It must clearly go back first, and sounds at most once every ' + (pv.quiet || QUIET(k, v)) + (QUIET(k, v) === 1 ? ' minute.' : ' minutes.') : tip,
+  const RULES = rulesList();
+  const ruleBtns = RULES.map(([id, label, tip]) => ({k: 'aw-r-' + id, label, cls: 'seg-i aw-rb' + (rule === id ? ' on' : ''), tip: id === 'every' ? 'Each time it becomes true again. It must clearly go back first, and sounds at most once every ' + (pv.quiet || QUIET(k, v)) + (QUIET(k, v) === 1 ? ' minute.' : ' minutes.') : tip,
     count: pv.has ? String(pv.n[id]) + (pv.n[id] === 1 ? ' time' : ' times') : '', hasCount: pv.has, pick: () => put(A, {rule: id})}));
   const nowText = k.now ? k.now(c, v) : '', q = c.q;
-  const mk = pv.has ? pv.ev.filter(e => e.on).slice(0, 6).map(e => {const b = c.D.B[e.i]; return F.dayShort(b.td) + ' ' + F.hm(b.minute);}) : [];
+  const mk = pv.has ? pv.ev.filter(e => e.on).slice(0, 6).map(e => {const b = c.D.B[e.i]; return F.dateTime(b.day, b.minute, {style: 'short'});}) : [];
   const text = k.text(c, v), lvl = k.px ? k.px(c, v) : null;
   return {on: true, k, c, v, s, text, lvl,
     title: ed ? 'Edit Alert' : 'New Alert', subj: s.title, subjTip: 'What the alert is about: the stock, your position in it, an option position or your account', subjOpen: e => A.do.ctx(e, subjMenu(A, s)),
@@ -545,7 +573,7 @@ const build = A => {
     last: q ? F.n(q.last, c.dp) : '', chg: q ? (q.chg >= 0 ? '+' : MINUS) + F.n(abs(q.chg), c.dp) + ' (' + (q.chg >= 0 ? '+' : MINUS) + F.n(abs(q.chgPct), 2) + '%)' : '', chgCls: q ? 'num ' + (q.chg >= 0 ? 'up' : 'down') : 'num',
     grid, tokens: tokens(A, st, c, k, v), now: nowText, hasNow: !!nowText,
     rules: ruleBtns, ruleTip: (RULES.find(r => r[0] === rule) || RULES[0])[2],
-    hours: HO(st.hours).label, hoursSub: HO(st.hours).sub, hoursOpen: e => A.do.ctx(e, HOURS.map(h => ({label: h.label + ' \u00b7 ' + h.sub.split(',')[0], chk: h.id === st.hours, run: () => put(A, {hours: h.id})}))),
+    hours: HO(st.hours).label, hoursSub: HO(st.hours).sub, hoursOpen: e => A.do.ctx(e, HOURS0.map(h => ({label: h.label + ' \u00b7 ' + h.sub.split(',')[0], chk: h.id === st.hours, run: () => put(A, {hours: h.id})}))),
     hoursOn: !!c.sym, note: st.note || '', noteType: e => put(A, {note: String(e.target.value).slice(0, 80)}),
     chart: s.sym ? chartOf(A, c, k, v, pv) : {on: false}, acctOn: !s.sym,
     acctText: 'Account kinds have no chart: Keel reads net liquidation, P&L and cushion from IB\u2019s account updates.',
@@ -553,12 +581,13 @@ const build = A => {
       when: mk.length ? 'Would have sounded ' + mk.join(', ') + (pv.n[rule] > mk.length ? ' and ' + (pv.n[rule] - mk.length) + ' more' : '') : pv.has ? 'It would not have sounded.' : '',
       bars: '1-hour bars \u00b7 ' + HO(st.hours).label, hasLegend: pv.has && pv.ev.length > 0},
     addLabel: ed ? 'Save Alert' : 'Add Alert', add: () => addNow(A), cancel: () => A.do.sheet(null),
-    foot: 'Keel watches alerts while it is open, on IB Gateway\u2019s prices.' + (k.test ? '' : ' This kind shows Watching in this mock-up.')};
+    foot: 'Keel watches alerts while it is open, on IBKR\u2019s prices.' + (k.test ? '' : ' This kind shows Watching in this mock-up.')};
 };
 // the record core keeps (core.js alertAdd): what the engine tests, the level the chart tags, the sentence, and the spec Edit… reopens
 const recOf = (A, b) => {
-  const st = A.st.alertwin, k = b.k, c = b.c, t = k.test && !(k.off && k.off(c)) ? k.test(c, b.v) : null;
+  const st = A.st.alertwin, k = b.k, c = b.c, t = k.test && !(k.off && k.off(c)) ? k.test(c, b.v) : null, RULES = rulesList();
   return {sym: c.sym || 'NVDA', acct: !c.sym, kind: k.id, group: k.g, text: b.text, note: String(st.note || '').trim(), rule: st.rule, hours: st.hours,
+    ...(k.id === 'time' && b.v && b.v.v === 'at' && b.v.at ? {atDay: b.v.at.day, atMin: b.v.at.minute} : null),
     repeat: (RULES.find(r => r[0] === st.rule) || RULES[0])[1], px: b.lvl != null ? r2(b.lvl) : null, test: t, quiet: QUIET(k, b.v),
     spec: {arg: {...st.arg, edit: undefined}, kind: k.id, v: {[k.id]: b.v}, rule: st.rule, hours: st.hours, note: st.note || ''}};
 };
@@ -578,7 +607,7 @@ const open = (A, arg) => {
 const isOpen = A => !!A.st.ui.sheet && A.st.ui.sheet.id === 'alertwin';
 KA.part('alertwin', {
   init: () => ({arg: null, kind: null, v: {}, tx: {}, txKind: null, rule: 'off', hours: 'ext', note: ''}),
-  vals: A => (isOpen(A) && A.st.alertwin.arg ? A.memo('aw.vals', [A.st.alertwin, A.st.tick, A.st.conn, KA.positions(A), KA.orders(A), A.st.ui.ctx], () => build(A)) : {on: false}),
+  vals: A => (isOpen(A) && A.st.alertwin.arg ? A.memo('aw.vals', [A.st.alertwin, A.st.tick, A.st.conn, KA.positions(A), KA.orders(A), A.st.ui.ctx, F.timeKey()], () => build(A)) : {on: false}),
   cmd: (A, id, arg) => {
     if (id === 'alert' || id === 'alertwin.open') return open(A, arg), true;
     return false;
@@ -590,7 +619,7 @@ KA.part('alertwin', {
     if (f && (k === 'ArrowUp' || k === 'ArrowDown')) {const b = build(A); return stepV(A, b.c, b.k, f, k === 'ArrowUp' ? 1 : -1, e.shiftKey), true;}
     if (KU.typing(e) || e.metaKey || e.ctrlKey || e.altKey) return false;
     if (k === 'Tab' && typeof document !== 'undefined') {const el = document.querySelector('[data-k="aw"] [data-awf], [data-k="aw-note"]'); if (el && el.focus) {el.focus(); return true;}}
-    if (/^[123]$/.test(k)) return put(A, {rule: RULES[+k - 1][0]}), true;
+    if (/^[123]$/.test(k)) return put(A, {rule: rulesList()[+k - 1][0]}), true;
     if (/^Arrow/.test(k)) { // walk the grid: Left and Right through the kinds, Up and Down to the next group
       const b = build(A), gs = b.grid.map(g => [].concat(...g.cells.map(cl => cl.items))), gi = gs.findIndex(g => g.some(i => i.on)), ii = gi < 0 ? 0 : gs[gi].findIndex(i => i.on);
       let G = max(0, gi), I = max(0, ii);
@@ -602,5 +631,5 @@ KA.part('alertwin', {
     return k === ' ';
   },
 });
-Object.assign(KA.parts.alertwin, {open, kinds: KINDS, preview, dataOf, ctxOf, subjOf, valsOf, countOf, IND, dayLevel, HOURS, RULES});
+Object.assign(KA.parts.alertwin, {open, kinds: KINDS, preview, dataOf, ctxOf, subjOf, valsOf, countOf, IND, dayLevel, HOURS: HOURS0, get RULES() {return rulesList();}});
 })();

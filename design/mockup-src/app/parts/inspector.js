@@ -3,10 +3,10 @@ Options {draftRow: true, moment: true, header: true, sel: null | {kind, id}, box
 Kinds: symbol (also the fallback: the current symbol), position, order, fill, alert. Includes the hours widget (hours.bar as=inspector.hours). */
 const INSP = (() => {
 const F = KD.fmt, IX = 'An index cannot be traded. Trade its ETF or its options.', SRC = {ib: 'Today (from IBKR)', keel: 'Recorded by Keel', statement: 'IB statement'};
-const hm = t => String(t || '').replace(/:\d\d (?=[AP]M)/, ' ');
+const hm = t => String(t || '').replace(/:\d\d(?= |$)/, '');
 const dp = s => (F.dp ? F.dp(s) : 2);
-const when = (d, m) => (d === 0 ? 'Today ' : KD.fmt.dayShort(d) + ', ') + F.hm(m) + ' ET';
-const fact = (label, text, cls, tip) => ({label, text: text == null ? '—' : String(text), cls: cls || 'num', tip: tip || '', plain: true, link: false});
+const when = (d, m) => (F.isNY() && d === 0 ? 'Today ' + F.hmIn(d, m, {tz: true}) : F.dateTime(d, m, {style: 'short', tz: true}));
+const fact = (label, text, cls, tip) => ({label, text: text == null ? '—' : String(text), cls: cls === undefined ? 'num' : cls, tip: tip || '', plain: true, link: false});
 const linkFact = (label, text, run, tip, k) => ({label, text, run, tip: tip || 'Replay this moment', k: k || 'insp-at', link: true, plain: false, cls: ''});
 const btn = (label, k, run, why, pri) => ({label, k, why: why || '', cls: 'btn sm' + (pri ? ' ' + pri : '') + (why ? ' off' : ''), run: why ? () => {} : run});
 const sideWord = s => (s === 'BUY' || s === 'BOT' ? 'Buy' : 'Sell');
@@ -15,16 +15,16 @@ const findFill = (A, id) => {for (const g of KA.fills(A).concat(KA.parts.portfol
 const quote = (A, sym) => {
 const q = A.q(sym), y = KD.SY[sym], m = A.moment, st = A.st;
 if (!q) return {on: false};
-return A.memo('insp.q.' + sym, [q, m.day, m.minute, st.prefs.udSwap], () => {
+return A.memo('insp.q.' + sym, [q, m.day, m.minute, st.prefs.udSwap, F.timeKey()], () => {
 const sp = KC.spark(KD.spark(sym, 40, m.day), 72, 22, {base: q.prevClose}), up = q.chg >= 0, rng = q.high > q.low ? (q.last - q.low) / (q.high - q.low) : 0.5;
 const key = KD.sessionAt(m.minute, m.day), ext = y.tradable && /^(pre|after|overnight|early|weekend)$/.test(key) && !(key === 'after' && m.minute <= 960);
 let extText = '';
 if (ext) {const cd = key === 'after' ? m.day : KD.tradeDate(m.day, m.minute) - 1, ds = KD.dayStats(sym, cd) || KD.dayStats(sym, cd - 1), c = ds ? ds.close : q.prevClose;
-extText = 'Close 4:00 PM ' + F.n(c, dp(sym)) + ' · ' + (KD.HOURS[key] || {}).label + ' ' + F.n(q.last, dp(sym)) + ' ' + F.pct((q.last / c - 1) * 100);}
+extText = 'Close ' + F.hmIn(cd, 960, {refDay: cd}) + ' ' + F.n(c, dp(sym)) + ' · ' + (KD.HOURS[key] || {}).label + ' ' + F.n(q.last, dp(sym)) + ' ' + F.pct((q.last / c - 1) * 100);}
 const usual = y.avgVolume;
 return {on: true, last: F.n(q.last, dp(sym)), lastCls: 'num insp-big' + (q.frozen ? ' insp-dim' : ''), spark: sp.line, base: 'M0 ' + sp.baseY + 'H72', sparkCls: 'insp-spark ' + (up ? 'up' : 'down'),
 chg: (up ? '▲ ' : '▼ ') + F.sg(q.chg) + ' (' + F.pct(q.chgPct) + ')', chgCls: 'num insp-chg ' + (up ? 'up' : 'down'),
-delayed: q.dataType === 'delayed', frozen: !!q.frozen, frozenText: A.T.frozenSince(hm(st.conn.lostAt)) + ' ET',
+delayed: q.dataType === 'delayed', frozen: !!q.frozen, frozenText: A.T.frozenSince(hm(st.conn.lostAt)) + ' ' + F.tzName(),
 extOn: !!extText, ext: extText, ba: y.tradable && !q.replay, bidAsk: F.n(q.bid, dp(sym)) + ' × ' + F.n(q.ask, dp(sym)), sizes: F.n(q.bidSize, 0) + ' × ' + F.n(q.askSize, 0),
 lo: F.n(q.low, dp(sym)), hi: F.n(q.high, dp(sym)), rangeStyle: 'left: ' + Math.round(Math.max(0, Math.min(1, rng)) * 1000) / 10 + '%',
 vol: y.tradable ? F.vol(q.volume) + (usual ? ' · ' + Math.round(q.volume / usual * 100) + '% of usual' : '') : '—', volTip: usual ? 'Usual: the 30-day average, ' + F.vol(usual) + ' a day' : 'An index has no volume of its own'};
@@ -47,7 +47,7 @@ const al = KA.alerts(A).filter(a => a.sym === sym);
 gs.push({title: 'Alerts', k: 'insp-g-al', facts: [], lines: al.length ? [] : [{text: 'No alerts. Add Alert… adds one.', cls: 'insp-line muted', k: 'insp-noal'}],
 items: al.map(a => ({k: 'insp-a-' + a.id, cls: 'insp-item', text: a.text.replace(/^\S+ /, ''), state: a.on ? 'On' : 'Paused', stateCls: 'tag', note: a.state + (a.note ? ' \u00b7 ' + a.note : ''), hasNote: true, hasBtns: false, btns: [], pick: () => A.do.select('alert', a.id)}))});
 const mo = A.moment, ns = KD.news(sym, 12).filter(n => mo.live || n.day * 1440 + n.minute <= mo.day * 1440 + mo.minute).slice(0, 3);
-gs.push({title: 'Headlines', k: 'insp-g-news', facts: [], lines: [], items: ns.map(n => ({k: 'insp-n-' + n.id, cls: 'insp-item insp-news', text: n.headline, state: '', stateCls: 'insp-none', note: n.providerName + ' · ' + (n.day === 0 ? '' : KD.fmt.dayShort(n.day) + ' ') + n.time, hasNote: true, hasBtns: true, pick: () => {},
+gs.push({title: 'Headlines', k: 'insp-g-news', facts: [], lines: [], items: ns.map(n => ({k: 'insp-n-' + n.id, cls: 'insp-item insp-news', text: n.headline, state: '', stateCls: 'insp-none', note: n.providerName + ' · ' + (n.day === 0 ? F.hmIn(0, n.minute, {refDay: 0}) : F.dayShort(F.toZone(n.day, n.minute).day) + ' ' + F.hmIn(n.day, n.minute)), hasNote: true, hasBtns: true, pick: () => {},
 btns: [btn('Replay This Moment', 'insp-nr-' + n.id, () => A.do.replay(n.day, n.minute), '', 'plain')]}))});
 return gs;
 };
@@ -64,14 +64,14 @@ const os = pos.orders || [];
 groups[0].lines = os.length ? [{text: 'Closing cancels ' + os.map(x => x.lineLabel).join(', ') + '.', cls: 'insp-line', k: 'insp-cancels'}] : [];
 const s = pos.qty > 0 ? 'BUY' : 'SELL';
 const oc = pos.kind === 'OPT' ? {expiryId: pos.expiryId, strike: pos.strike, right: pos.right} : null; // an option position: the option ticket for its contract
-btns = [btn('Add…', 'insp-add', () => A.do.ticket({sym: pos.sym, side: s, ...(oc ? {opt: oc, qty: 1} : null)}), trade(pos.sym)), btn('Reduce…', 'insp-reduce', () => A.do.ticket({sym: pos.sym, side: s === 'BUY' ? 'SELL' : 'BUY', ...(oc ? {opt: oc, qty: 1} : {qty: Math.max(1, Math.floor(Math.abs(pos.qty) / 2))})}), trade(pos.sym)),
+btns = [btn('Add…', 'insp-add', () => A.do.ticket({sym: pos.sym, side: s, ...(oc ? {opt: oc} : null)}), trade(pos.sym)), btn('Reduce…', 'insp-reduce', () => A.do.ticket({sym: pos.sym, side: s === 'BUY' ? 'SELL' : 'BUY', ...(oc ? {opt: oc} : {suggestQty: Math.max(1, Math.floor(Math.abs(pos.qty) / 2))})}), trade(pos.sym)),
 btn('Close…', 'insp-closepos', () => A.do.review({kind: 'close', positionId: pos.id}), can.ok ? '' : can.why), btn('Options', 'insp-opt', () => A.do.symbol(pos.sym, {page: 'trade', view: 'options'}))];
 } else if (kind === 'order' && (st.book.orders.find(x => x.id === id))) {
 const ord = st.book.orders.find(x => x.id === id), v = KA.orderView(A, ord); cap = 'Order'; sym = ord.sym; title = v.title; sub = ord.sym; note = 'orders';
 const other = ord.source === 'other';
 groups = [{title: 'Order', k: 'insp-g-order', facts: [fact('State', v.state, ''), fact('Quantity', F.n(ord.qty, 0) + (ord.filled ? ' · ' + F.n(ord.filled, 0) + ' filled' : ''))]
 .concat([ord.day === 0 || ord.day ? linkFact('Placed', when(ord.day, ord.minute), () => A.do.replay(ord.day, ord.minute), 'Replay the moment it was placed', 'insp-placed') : fact('Placed', ord.placed, '')])
-.concat([fact('IB order id', String(ord.ibId || '—'), 'num muted', 'The id IB Gateway gave this order')]),
+.concat([fact('IB order id', String(ord.ibId || '—'), 'num muted', 'The id IBKR gave this order')]),
 lines: [{text: v.sentence, cls: 'insp-sent', k: 'insp-sentence'}, {text: v.stateNote, cls: 'insp-line' + (/Rejected/.test(v.state) ? ' err' : ''), k: 'insp-note'}]
 .concat(v.pendingText ? [{text: v.pendingText, cls: 'insp-line warn', k: 'insp-pending'}] : [])
 .concat(other ? [{text: 'Placed in another app. Keel can only cancel it with Cancel All.', cls: 'insp-line', k: 'insp-other'}] : [])
@@ -116,9 +116,9 @@ const moment = (A, sel) => {
 const rp = A.st.replay, at = rp.day * 1440 + rp.minute, td = KD.tradeDate(rp.day, rp.minute);
 const evs = KA.events(A, td).filter(e => e.day * 1440 + e.minute <= at && e.day * 1440 + e.minute > at - 60).reverse().slice(0, 6);
 const kindOf = {fill: 'fill', order: 'order', alert: 'alert'};
-return {on: true, when: KD.fmt.dayLabel(rp.day) + ', ' + F.hm(rp.minute) + ' ET', empty: !evs.length, rows: evs.map((e, i) => {
+return {on: true, when: F.dateTime(rp.minute < 0 ? rp.day - 1 : rp.day, rp.minute < 0 ? rp.minute + 1440 : rp.minute, {tz: true}), empty: !evs.length, rows: evs.map((e, i) => {
 const k = kindOf[e.kind], on = sel && k && sel.kind === k && sel.id === e.ref;
-return {k: 'insp-m-' + i, cls: 'insp-mrow' + (on ? ' cur' : ''), time: F.hm(e.minute), text: e.text, pick: () => {if (k && e.ref) A.do.select(k, e.ref);}, replay: ev => {if (ev && ev.stopPropagation) ev.stopPropagation(); A.do.replay(e.day, e.minute);}};
+return {k: 'insp-m-' + i, cls: 'insp-mrow' + (on ? ' cur' : ''), time: F.hmIn(e.day, e.minute, {refDay: td}), text: e.text, pick: () => {if (k && e.ref) A.do.select(k, e.ref);}, replay: ev => {if (ev && ev.stopPropagation) ev.stopPropagation(); A.do.replay(e.day, e.minute);}};
 })};
 };
 // the field a working order of each menu type is changed by here (r13/ORDER-WINDOW-TYPES.md): key in the order record, label, value now; null key: quantity only

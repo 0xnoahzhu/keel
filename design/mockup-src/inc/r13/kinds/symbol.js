@@ -7,7 +7,7 @@ const QK3day = (d) => { const y = new Date(Date.UTC(KD.NOW.year, KD.NOW.month, K
 function QK3(SYM, st, set, ctx) {
   ctx = ctx || {};
   const fm = KD.fmt, n2 = (v) => fm.n(v, 2), F = QP.F, pc1 = (v) => (v * 100).toFixed(1) + '%', go = ctx.go || {}, dayText = QK3day;
-  const T = QP.clock(ctx), q = T.q(SYM), y = KD.SY[SYM], si = T.si, reg = KD.HOURS.regular, eve = fm.hm(KD.HOURS.early.start);
+  const T = QP.clock(ctx), q = T.q(SYM), y = KD.SY[SYM], si = T.si, reg = KD.HOURS.regular, eve = fm.hmIn(T.td - 1, KD.HOURS.early.start);
   const lists = (ctx.lists || KD.LISTS).filter((l) => !l.auto && l.syms.includes(SYM)).map((l) => l.name);
   // held: shares of it; an option on it is named too (kind 2 previews the option itself)
   const mine = (ctx.rows || KD.positionRows(0)).filter((r) => r.sym === SYM), held = mine.some((r) => r.kind !== 'OPT'), opts = mine.filter((r) => r.kind === 'OPT').length, alerts = (ctx.alerts || KD.ALERTS).filter((a) => a.sym === SYM && a.on), alert = alerts[0];
@@ -27,13 +27,13 @@ function QK3(SYM, st, set, ctx) {
   ]).concat(alerts.map((a) => ({ id: 'alert-' + a.id, price: a.px, priceText: n2(a.px), tone: 'warn', icon: 'bell', label: 'Alert ' + a.op, l2: QP.away(a.px, q.last) })));
   // markers: on 1D the moment of today's high; on 1Y the day the 52-week high was set (a marker whose moment the range does not show is left out)
   const markers = [];
-  if (hiNow && range === '1D') markers.push({ day: hiNow.day, minute: hiNow.minute, price: q.high, tone: 'plain', label: 'High at ' + fm.hm(hiNow.minute) });
+  if (hiNow && range === '1D') markers.push({ day: hiNow.day, minute: hiNow.minute, price: q.high, tone: 'plain', label: 'High at ' + fm.hmIn(hiNow.day, hiNow.minute, { refDay: T.td }) });
   if (hiBar && range === '1Y') markers.push({ day: hiBar.day, minute: hiBar.minute, price: y.week52High, tone: 'plain', label: '52-week high', dayLabel: '52-week high · ' + dayText(hiBar.day) });
   const stage = QP.stage(Object.assign(ser, { levels, markers }));
   const gap = (q.open / q.prevClose - 1) * 100;
   const facts = QP.place([
     F.text('Volume', fm.vol(q.volume), { note: QP.usualPct(SYM, ctx.tick || 0) + '% of a usual day', tip: 'Since ' + eve + ', against a usual whole day' }),
-    F.range(reg.label + ' range', q.low, q.high, q.last, { tip: 'High and low of the ' + reg.label + ' session, ' + fm.hm(reg.start) + ' to ' + fm.hm(reg.end) + ' ' + KD.HOURS.tz }),
+    F.range(reg.label + ' range', q.low, q.high, q.last, { tip: 'High and low of the ' + reg.label + ' session, ' + fm.hmIn(T.td, reg.start) + ' to ' + fm.hmIn(T.td, reg.end, { tz: true }) }),
     F.text('Open', n2(q.open), { note: fm.pct(gap) + ' gap' }),
     F.text('VWAP', n2(q.vwap), { note: QP.away(q.vwap, q.last) + ' last' }),
     F.text('Implied vol.', pc1(y.optionImpliedVol), { note: 'historical ' + pc1(y.historicalVol) }),
@@ -64,13 +64,13 @@ function QK3(SYM, st, set, ctx) {
     head: QP.head({ tick: ctx.tick || 0, sym: SYM, name: y.name, ans: n2(q.last), word: QP.arrow(q.chg) + ' ' + fm.sg(q.chg, 2), wordTone: QP.dir(q.chg), pill: fm.pct(q.chgPct), pillTone: QP.dir(q.chgPct),
       quote: 'side', say: (held ? 'Held' : opts ? 'No shares · ' + opts + (opts === 1 ? ' option position' : ' option positions') : 'Not held') + (lists.length ? ' · in ' + lists.join(', ') : ' · in no list of yours') }),
     stage, facts, details, book: QP.book(SYM), news: QP.news(SYM, 6),
-    newsSrc: mentions ? 'Headlines through IB Gateway, from the news providers of the account.' : 'No headline names ' + SYM + ' today: market-wide headlines, from the account’s providers.',
+    newsSrc: mentions ? 'Headlines from the news providers of the account.' : 'No headline names ' + SYM + ' today: market-wide headlines, from the account’s providers.',
     cmds: QP.cmds([
       { label: 'Buy…', key: 'B', tip: 'Buy ' + SYM + ' in the order window', pick: go.buy },
       { label: 'Sell…', key: 'S', tip: held ? 'Sell ' + SYM + ' in the order window' : 'Sell ' + SYM + ' short in the order window', pick: go.sell },
       { label: 'Alert…', tip: 'Make an alert on ' + SYM + ' (Keel watches it while it is open)', pick: go.alert },
       { label: 'Options', key: 'O', tip: 'Open the ' + SYM + ' option chain', pick: go.options },
     ], st, set),
-    foot: QP.foot('The change counts from ' + KD.fmt.dayLabel(-1).split(',')[0] + '’s ' + fm.hm(reg.end) + ' close; the 1D chart starts at ' + eve + '.'),
+    foot: QP.foot('The change counts from ' + KD.fmt.dayLabel(-1).split(',')[0] + '’s ' + fm.hmIn(-1, reg.end) + ' close; the 1D chart starts at ' + eve + '.'),
   };
 }

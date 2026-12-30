@@ -6,7 +6,7 @@ KA.part('strip', {
 vals: A => {
 const st = A.st, p = st.prefs, rp = st.replay, c = st.conn, tk = c.up ? st.tick : c.lostTick, F = KD.fmt;
 if (!p.stripShow) return {on: false};
-return A.memo('strip', [rp.on ? rp : tk, c.up, p.stripSyms, p.stripMini, p.udSwap], () => {
+return A.memo('strip', [rp.on ? rp : tk, c.up, p.stripSyms, p.stripMini, p.udSwap, F.timeKey()], () => {
 const cells = KD.strip(tk, rp.on ? rp.minute : undefined, rp.on ? rp.day : 0), day = rp.on ? rp.day : 0, red = p.udSwap ? 'green' : 'red';
 const items = String(p.stripSyms).split(/[\s,]+/).slice(0, 8).map(code => {
 const q = !cells.some(x => x.base === code) && A.q(code), x = q ? {sym: code, name: KD.SY[code].name, last: q.last, chgPct: q.chgPct, dp: 2} : cells.find(x => x.base === code);
@@ -17,7 +17,7 @@ tip: x.name + (x.proxyFor ? ': this ETF stands in for ' + x.proxyFor + ' outside
 cc: 'st-c', pick: () => A.do.symbol(x.sym, {page: 'trade'}), open: () => A.do.symbol(x.sym, {page: 'trade'}), mini: !!sp, miniD: sp ? sp.line : '', miniBase: sp ? 'M0 ' + sp.baseY + 'H36' : '', miniCls: good ? 'up' : 'down'};
 }).filter(Boolean);
 const fz = !c.up && !rp.on;
-return {on: true, cls: fz ? 'st st-fz' : 'st', items, frozen: fz, frozenTip: fz ? 'Prices are frozen since ' + c.lostAt + ': not connected to IB Gateway' : ''};
+return {on: true, cls: fz ? 'st st-fz' : 'st', items, frozen: fz, frozenTip: fz ? 'Prices are frozen since ' + c.lostAt + ': not connected' : ''};
 });
 },
 });

@@ -18,7 +18,7 @@ function QK8(id, st, set, ctx) {
   const T = QP.clock(ctx), fm = KD.fmt, n2 = (v) => fm.n(v, 2), F = QP.F, tab = st.tab || 'overview', go = ctx.go || {}, tick = ctx.tick || 0;
   const n = QK8notes(ctx.notes).find((x) => x.id === id), fact = (k) => { const f = (n.facts || []).find((x) => x[0] === k); return f ? f[1] : ''; };
   const own = !!(n.sym && KD.SY[n.sym]), sym = own ? n.sym : ctx.sym && KD.SY[ctx.sym] ? ctx.sym : 'SPY', y = KD.SY[sym], q = T.q(sym);
-  const when = fm.hm(n.minute), day = n.day === 0 ? 'Today' : fm.dayLabel(n.day), si = T.si, HM = T.hm;
+  const when = fm.hmIn(n.day, n.minute, { refDay: n.day }), whenPlain = fm.hmIn(n.day, n.minute), zDay = fm.toZone(n.day, n.minute).day, day = n.day === 0 && fm.isNY() ? 'Today' : fm.dayLabel(zDay), si = T.si, HM = T.hm, tz = fm.tzName();
   // the trade date the notification belongs to (after 8:00 PM: the next one); an earlier one than the date shown charts its own day on 1D (no now dot there)
   const ntd = KD.tradeDate(n.day, n.minute), past = ntd !== T.td, r1D = (st.range || '1D') === '1D';
   const pos = own ? (ctx.rows || KD.positionRows(0)).find((r) => r.sym === sym && r.kind === 'STK') : null, working = own ? (ctx.orders || KD.ORDERS).filter((o) => o.sym === sym && QKN.live(o)) : [];
@@ -53,7 +53,7 @@ function QK8(id, st, set, ctx) {
     const orderChip = side + ' stop ' + n2(stop) + ' × ' + fm.n(qty, 0);
     // the reason is the first fact, across both columns (the time is already in the sentence and on the marker; the code in the sentence)
     const facts = QP.place([
-      F.text('IBKR said', why.charAt(0).toUpperCase() + why.slice(1), { tone: 'warn', note: code, wide: true, tip: day + ' ' + when + ' ET · IBKR ' + code.toLowerCase() }),
+      F.text('IBKR said', why.charAt(0).toUpperCase() + why.slice(1), { tone: 'warn', note: code, wide: true, tip: day + ' ' + whenPlain + ' ' + tz + ' · IBKR ' + code.toLowerCase() }),
       F.chip('Order', orderChip, { tone: 'plain', icon: side === 'Sell' ? 'arrow-down-right' : 'arrow-up-right', tip: fact('Order') + ' · never went live' }),
       F.text('Last price then', n2(thenPx)),
       F.text('Held now', pos ? fm.n(pos.qty, 0) + ' shares' : 'None', { note: pos ? '@ ' + n2(pos.avg) : '' }),
@@ -61,7 +61,7 @@ function QK8(id, st, set, ctx) {
         tip: working.length ? 'Working on ' + sym + ': ' + working.map((o) => (o.side === 'SELL' ? 'Sell' : 'Buy') + ' ' + (KD.ORDER_TYPES.find((t) => t.id === o.type) || { label: o.type }).label.toLowerCase() + ' ' + n2(o.px) + ' × ' + fm.n(o.qty, 0)).join(', ') : 'No working orders on ' + sym }),
     ]);
     const details = [
-      QP.group('What happened', [F.sentence(n.lead)], day + ', ' + when + ' ET'),
+      QP.group('What happened', [F.sentence(n.lead)], day + ', ' + whenPlain + ' ' + tz),
       QP.group('What to do', [F.sentence(n.todo)]),
       QP.group('Facts', n.facts.map(([k, v]) => F.text(k, v, { wide: true }))),
       QP.group('Now', [F.text('Last', n2(q.last)), F.text('Held', pos ? fm.n(pos.qty, 0) + ' @ ' + n2(pos.avg) : 'None'),
@@ -94,29 +94,29 @@ function QK8(id, st, set, ctx) {
   const markers = [{ day: n.day, minute: n.minute, price: n.kind === 'fill' && lvPx != null ? lvPx : at, tone: tone === 'plain' ? 'plain' : tone, label: tag + ' ' + when, dayLabel: tag + ' ' + (n.day === 0 ? 'today' : fm.dayShort(n.day)) }];
   const stage = QP.stage(base(levels, markers));
   // the facts: the notification's own, then what Keel knows now; a long value takes both columns; three rows at most (R9: nothing scrolls on Overview)
-  const cand = (n.facts || []).map(([k, v]) => [k, v]).concat(own ? [n.kind === 'opt' ? null : ['Held now', pos ? fm.n(pos.qty, 0) + ' @ ' + n2(pos.avg) : 'None'], [sym + ' then', n2(at)]] : [['Time', day + ', ' + when]]).filter(Boolean);
+  const cand = (n.facts || []).map(([k, v]) => [k, v]).concat(own ? [n.kind === 'opt' ? null : ['Held now', pos ? fm.n(pos.qty, 0) + ' @ ' + n2(pos.avg) : 'None'], [sym + ' then', n2(at)]] : [['Time', day + ', ' + whenPlain]]).filter(Boolean);
   const facts = []; let col = 0, rowsN = 0;
   cand.forEach(([k, v]) => { const wide = (k + v).length > 30; if (wide ? (col ? rowsN + 2 : rowsN + 1) > 3 : (col ? rowsN : rowsN + 1) > 3) return;
     if (wide) { rowsN += col ? 2 : 1; col = 0; } else { if (!col) rowsN += 1; col = col ? 0 : 1; }
-    facts.push({ k, v, wide, tip: k === sym + ' then' ? 'At ' + when + ' ET, ' + day.toLowerCase() : '' }); });
+    facts.push({ k, v, wide, tip: k === sym + ' then' ? 'At ' + whenPlain + ' ' + tz + ', ' + (day === 'Today' ? 'today' : day) : '' }); });
   // a narrow fact that ends up alone in its row (before a wide one, or the last) takes the whole row, so no half row stays empty
   let open = -1; facts.forEach((f, i) => { if (f.wide) { if (open >= 0) facts[open].wide = true; open = -1; } else open = open >= 0 ? -1 : i; }); if (open >= 0) facts[open].wide = true;
   const factRows = QP.place(facts.map((f) => F.text(f.k, f.v, { wide: f.wide, tip: f.tip })));
-  const details = [QP.group('What happened', [F.sentence(n.lead || n.body || n.title)], day + ', ' + when + ' ET')]
+  const details = [QP.group('What happened', [F.sentence(n.lead || n.body || n.title)], day + ', ' + whenPlain + ' ' + tz)]
     .concat(n.todo ? [QP.group('What to do', [F.sentence(n.todo)])] : [])
     .concat([QP.group('Facts', (n.facts || []).map(([k, v]) => F.text(k, v, { wide: true })))])
     .concat(own ? [now(lvPx == null ? [] : [F.text('The price ' + n2(lvPx) + ' against the last', QP.away(lvPx, q.last), { wide: true })])] : [])
     .concat([notice]);
   // the answer line holds the title when it fits beside its pill (W.5: about 15 px a character, 488 px without a right column), else the kind's word
   const pill = n.unread ? 'Unread' : act ? 'Needs action' : '', fits = head[0].length <= (pill ? 32 - pill.length : 32);
-  const say = (!fits ? head[0] + ' · ' : head.length > 1 ? head.slice(1).join(' · ') + ' · ' : '') + (n.day === 0 ? when : fm.dayShort(n.day) + ' ' + when) + ' · ' + (QK8word[n.kind] || n.kind);
+  const say = (!fits ? head[0] + ' · ' : head.length > 1 ? head.slice(1).join(' · ') + ' · ' : '') + (n.day === 0 ? when : fm.dayShort(zDay) + ' ' + whenPlain) + ' · ' + (QK8word[n.kind] || n.kind);
   const cmds = (goLabel ? [{ label: goLabel, tip: n.go === 'chart' ? 'Open ' + sym + ' on Trade' : n.go === 'filled' ? 'Show it in Portfolio › Filled' : n.go === 'orders' ? 'Show it in Portfolio › Orders' : n.go === 'chain' ? 'Open the ' + sym + ' option chain' : goLabel, pick: go.primary }] : [])
     .concat([{ label: n.unread ? 'Mark as Read' : 'Mark as Unread', tip: n.unread ? 'Previewing leaves it unread' : 'Mark it unread again', pick: go.read }]);
   // a long title (an option's name) gives the answer line to the kind's word and moves to the sentence under it
   // a title too long for the answer line gives it a short phrase of its kind (and a connection's lost time as its word)
   const short = fits, ans = short ? head[0] : QK8ans[n.kind] || QK8word[n.kind] || 'Notification', lostFor = n.kind === 'conn' && /for ([\d:]+)$/.exec(head[0]);
   // no symbol (a connection, a restart): the eyebrow names who reported it, and that the chart is another symbol's, there only for the time
-  const eye = own ? { sym, name: y.name } : { sym: n.kind === 'conn' || n.kind === 'sys' ? 'IB Gateway' : 'Keel', name: 'no symbol · ' + sym + '’s chart shows the time' };
+  const eye = own ? { sym, name: y.name } : { sym: n.kind === 'conn' || n.kind === 'sys' ? 'IBKR' : 'Keel', name: 'no symbol · ' + sym + '’s chart shows the time' };
   return Object.assign(frame, {
     bar: Object.assign(barOf(goLabel ? goLabel.replace('…', '') : 'Hide the preview'), short ? {} : { title: ans }),
     head: QP.head({ tick, sym: eye.sym, name: eye.name, ans, word: !short && lostFor ? 'for ' + lostFor[1] : '', pill, pillTone: act ? 'warn' : 'accent', quote: 'none', say }),

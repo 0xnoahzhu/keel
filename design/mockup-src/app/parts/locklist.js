@@ -151,7 +151,7 @@ const KLL = (() => {
       addWhy: 'Add a symbol', // the reason the plus is off is the line under the list; a tooltip that repeats it covered that line (verifier, 12-21)
       add: (e) => openPop(A, e), addKey: (e) => eat(e, press(e, () => openPop(A, e))),
       rmCls: 'btn sm icon ll-b' + (sel ? '' : ' off'), rmDis: sel ? 'false' : 'true', rmWhy: sel ? 'Remove ' + sel : 'Select a symbol to remove it.', rm: () => remove(A), rmKey: (e) => eat(e, press(e, () => remove(A))),
-      full, offline: !up, line: !up ? 'Connect to IB Gateway to add a symbol.' : 'The list is full. Remove a symbol to add another.', hasLine: !up || full,
+      full, offline: !up, line: !up ? 'Connect to add a symbol.' : 'The list is full. Remove a symbol to add another.', hasLine: !up || full,
       foot: 'The lock screen can show any of these. Built-in stocks cannot be removed.',
     };
   }
@@ -160,13 +160,13 @@ const KLL = (() => {
     const x = A.st.ui.aux;
     if (!popOpen(A) || !x || x.id !== 'settings') return { on: false };
     const st = S(A), q = norm(st.q), R = results(A), hi = hiOf(A, R), searching = !!q && q !== st.sq;
-    const strip = forStrip(A), hasHead = !q && R.length > 0, n = Math.max(1, Math.min(VIS, R.length)), h = 10 + 28 + 8 + (hasHead ? 22 : 0) + n * RH + 10;
+    const strip = forStrip(A), hasHead = !q && R.length > 0, n = Math.max(1, Math.min(VIS, R.length)), h = 10 + 30 + 8 + (hasHead ? 24 : 0) + n * (RH + 2) + 10;
     return {
       on: true, ...KA.place(A, { w: POP_W, h }, { side: 'bottom', align: 'start' }), q: st.q, type: (e) => typed(A, e.target.value), onKey: (e) => eat(e, popKey(A, e)),
       rows: R.map((r) => ({ k: 'll-r-' + cid(r.s), id: 'll-r-' + cid(r.s), sym: r.s, name: name(r.s), ex: r.inList ? (strip ? 'On the strip' : 'In the list') : KIND[r.s] || exch(r.s), dis: r.inList ? 'true' : 'false',
         cls: 'row ll-r' + (r.s === hi ? ' on' : '') + (r.inList ? ' ll-in' : ''), tip: r.inList ? r.s + (strip ? ' is on the strip already.' : ' is in the list already.') : '',
         pick: () => { if (!r.inList) add(A, r.s); }, over: () => { if (!r.inList && st.hi !== r.s) A.put('locklist', { hi: r.s }); } })),
-      actId: hi ? 'll-r-' + cid(hi) : '', keep: (e) => { if (e && e.preventDefault) e.preventDefault(); }, /* a press on the results leaves the keyboard in the field (verifier, 12-21) */ listStyle: 'max-height: ' + VIS * RH + 'px',
+      actId: hi ? 'll-r-' + cid(hi) : '', keep: (e) => { if (e && e.preventDefault) e.preventDefault(); }, /* a press on the results leaves the keyboard in the field (verifier, 12-21) */ listStyle: 'max-height: ' + VIS * (RH + 2) + 'px',
       title: strip ? 'Add a symbol to the market strip' : 'Add a symbol to Lock Screen Stocks', hasHead, hint: !q && !R.length, searching, none: !!q && !searching && !R.length, noneText: (strip ? 'No US stock, ETF or index matches \u201c' : 'No US stock or ETF matches \u201c') + String(st.q).trim() + '\u201d',
     };
   }

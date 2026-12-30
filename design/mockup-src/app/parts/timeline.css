@@ -1,10 +1,14 @@
 /* timeline (prefix tl-) */
-.keel .tl{display:flex;flex-direction:column;width:100%;height:100%;padding:0 12px;background:var(--bg);outline:none;overflow:hidden}
-.keel .tl-hd{display:flex;align-items:center;gap:6px;flex:none;height:32px;white-space:nowrap}
+.keel .tl{display:flex;flex-direction:column;width:100%;height:100%;padding:0 12px;background:var(--bg);outline:none;overflow:hidden;container-type:inline-size}
+.keel .tl-hd{display:flex;align-items:center;gap:6px;flex:none;height:34px;white-space:nowrap}
 .keel .tl-row .tl-hd{height:100%}
 .keel .tl-date{min-width:92px;font-weight:600;font-size:12px}
 .keel .tl-time{min-width:70px;margin:0 6px 0 4px;color:var(--text)}
-.keel .tl-live{height:20px;padding:0 8px;line-height:20px;font-size:11px}
+.keel.tz-w .tl-time{min-width:112px}
+.keel.tz-l .tl-time{min-width:148px}
+@container (max-width:640px){.keel .tl-hd{gap:4px}.keel .tl-date{min-width:78px}.keel .tl-time{min-width:60px;margin:0 2px}.keel .tl-row .tl-trk{margin:0 2px}}
+.keel .tl-live{height:22px;padding:0 8px;line-height:22px;font-size:11px}
+.keel .tl-hd .tl-sp{--sh:var(--h-ctl-s);height:var(--h-ctl-s)}
 .keel .tl-trk{position:relative;flex:none;cursor:default}
 .keel .tl-row .tl-trk{margin:0 6px}
 .keel .tl-trk2{margin-top:2px}
@@ -32,24 +36,23 @@
 .keel .tl-ev-connection i{background:var(--text);width:3px;height:10px;border-radius:1px}
 .keel .tl-ev-news i{background:var(--muted);width:5px;height:5px}
 .keel .tl-ev.on i{box-shadow:0 0 0 2px var(--tint)}
-.keel .tl-bar{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;white-space:nowrap;outline:none}
+.keel .tl-bar{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 8px;white-space:nowrap;outline:none}
 .keel .tl-btrk{position:relative;flex:none;height:20px;border-radius:5px;overflow:hidden}
 .keel .tl-btrk .tl-b-regular{fill:var(--ctl)}
-.keel .tl-bl{height:20px;padding:0 8px;border-radius:5px;line-height:20px;font-size:11px;background:var(--ctl)}
+.keel .tl-bl{height:22px;padding:0 8px;border-radius:5px;line-height:22px;font-size:11px;background:var(--ctl)}
 .keel .tl-bl.tl-away{background:var(--tint);color:var(--on-tint)}
 .keel .tl-days{display:flex;flex-direction:column;width:100%}
 .keel .tl-dr{gap:6px}
 .keel .tl-cal{width:272px;padding:10px}
-.keel .tl-calh{display:flex;align-items:center;gap:6px;height:26px;margin-bottom:4px}
+.keel .tl-calh{display:flex;align-items:center;gap:6px;height:28px;margin-bottom:4px}
 .keel .tl-calt{text-align:center}
 .keel .tl-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:4px}
 .keel .tl-wd{font-size:11px;text-align:center}
-.keel .tl-cell{display:flex;align-items:center;justify-content:center;height:30px;border-radius:6px;font-size:12px;line-height:16px}
+.keel .tl-cell{position:relative;display:flex;align-items:center;justify-content:center;height:32px;border-radius:6px;font-size:12px;line-height:16px}
 .keel .tl-cell:hover{background:var(--hov)}
-.keel .tl-cell{position:relative}
 .keel .tl-dot{position:absolute;left:50%;bottom:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--accent)}
 .keel .tl-cd{display:flex;gap:2px}
-.keel .tl-half{font-size:10px;line-height:10px;color:var(--muted)}
+.keel .tl-half{font-size:11px;line-height:11px;color:var(--muted)}
 .keel .tl-out{opacity:.45}
 .keel .tl-hol{color:var(--faint)}
 .keel .tl-hol:hover{background:none}
