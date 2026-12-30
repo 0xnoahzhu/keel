@@ -807,6 +807,7 @@ public actor IBClient {
     private var startedDepthLines: Set<Int32> = []
 
     // Standing non-market-data subscriptions replayed on `1101` / socket reconnect
+    private var lastManagedAccounts: [String]?
     private var desiredMarketDataType: IBMarketDataType?
     private var isPositionsSubscribed: Bool = false
     private var subscribedAccountUpdatesCode: String?
@@ -1051,12 +1052,16 @@ public actor IBClient {
         }
 
         // The transport of an earlier session is closed for good: with a factory every session gets its own.
-        return try await establishSession(on: try await nextTransport(), replaySubscriptions: false)
+        return try await establishSession(on: try await nextTransport(), isReconnect: false, replaySubscriptions: false)
     }
 
-    /// Reconnects over `newTransport` (or `transportFactory`) after a transport loss/timeout and replays all active subscriptions.
+    /// Reconnects over `newTransport` (or `transportFactory`) after a transport loss/timeout.
+    /// When `replaySubscriptions` is `true` and the gateway names the same login, active subscriptions are replayed.
     @discardableResult
-    public func reconnect(using newTransport: (any IBTransport)? = nil) async throws -> IBSessionSnapshot {
+    public func reconnect(
+        using newTransport: (any IBTransport)? = nil,
+        replaySubscriptions: Bool = true
+    ) async throws -> IBSessionSnapshot {
         // An attempt that is still under way ends too: two of them would hold the client number against each other.
         if state.isConnectedToGateway || state == .connecting {
             await tearDownSession(reason: .clientRequested, clearSubscriptions: false)
@@ -1071,7 +1076,7 @@ public actor IBClient {
         }
 
         outageRetryAttempts += 1
-        return try await establishSession(on: transportToUse, replaySubscriptions: true)
+        return try await establishSession(on: transportToUse, isReconnect: true, replaySubscriptions: replaySubscriptions)
     }
 
     /// Cleanly closes the active transport, cancels the heartbeat and paced queues, and ends the session.
@@ -1081,6 +1086,7 @@ public actor IBClient {
 
     private func establishSession(
         on transport: any IBTransport,
+        isReconnect: Bool,
         replaySubscriptions: Bool
     ) async throws -> IBSessionSnapshot {
         connectionGeneration += 1
@@ -1099,6 +1105,16 @@ public actor IBClient {
         liveness.end()
         missedHeartbeatCount = 0
         heartbeatsSentCount = 0
+        farmStatusesByName.removeAll()
+        farmOrder.removeAll()
+        competitionTask?.cancel()
+        competitionTask = nil
+        ceilingTask?.cancel()
+        ceilingTask = nil
+        tapeRetryTask?.cancel()
+        tapeRetryTask = nil
+        stoppedLines.removeAll()
+        hasPriceSinceRefusal = false
 
         do {
             if !(await transport.isConnected) {
@@ -1190,6 +1206,17 @@ public actor IBClient {
                 farms: orderedFarms()
             )
 
+            let isDifferentLogin = lastManagedAccounts.map { Set($0) != Set(accounts) } ?? false
+            lastManagedAccounts = accounts
+            let shouldReplay = replaySubscriptions && !isDifferentLogin
+            if isDifferentLogin {
+                outages.clearTapes()
+                skippedMessageCount = 0
+            }
+            if !shouldReplay {
+                clearTrackedSubscriptions()
+            }
+
             // Every list of accounts was checked when it came (`handleManagedAccounts`). From here on orders may leave, when Keel may send.
             connection.lock.open()
 
@@ -1198,10 +1225,10 @@ public actor IBClient {
                 guard let loss = upstreamLoss, loss.generation == generation else { return .connected(snapshot) }
                 return .upstreamOutage(session: snapshot, lostAt: loss.at, code: loss.code)
             }
-            if let previousOutageStart = outageLostAt, replaySubscriptions {
+            if let previousOutageStart = outageLostAt, shouldReplay {
                 state = opened()
                 emit(.sessionStateChanged(state))
-                logbook.connected(snapshot, state: state, isReplay: replaySubscriptions, took: clock.now.timeIntervalSince(beganAt))
+                logbook.connected(snapshot, state: state, isReplay: true, took: clock.now.timeIntervalSince(beganAt))
                 startHeartbeatLoop(generation: generation)
 
                 let replayed = try await replayAllActiveSubscriptions()
@@ -1226,15 +1253,18 @@ public actor IBClient {
             } else {
                 state = opened()
                 // What an attempt before this one noted is no outage of this connection.
-                if state.isUpstreamHealthy { outageLostAt = nil }
+                if state.isUpstreamHealthy {
+                    outageLostAt = nil
+                    outageRetryAttempts = 0
+                }
                 emit(.sessionStateChanged(state))
-                logbook.connected(snapshot, state: state, isReplay: replaySubscriptions, took: clock.now.timeIntervalSince(beganAt))
+                logbook.connected(snapshot, state: state, isReplay: isReconnect, took: clock.now.timeIntervalSince(beganAt))
                 startHeartbeatLoop(generation: generation)
 
-                if replaySubscriptions {
+                if shouldReplay {
                     _ = try await replayAllActiveSubscriptions()
-                    await emitBudgetSnapshot()
                 }
+                await emitBudgetSnapshot()
                 guard generation == connectionGeneration else { throw errorOfEnd(of: generation) }
                 return snapshot
             }
@@ -1992,6 +2022,13 @@ public actor IBClient {
         }
         if state.isConnectedToGateway {
             try await send(.cancelAccountSummary(IBCancelAccountSummaryRequest(reqId: reqId)))
+        }
+    }
+
+    /// Ends every standing account summary subscription (for example when leaving an account on the same connection).
+    public func unsubscribeAccountSummaries() async throws {
+        for sub in standingAccountSummaries.values {
+            try await unsubscribeAccountSummary(reqId: sub.reqId)
         }
     }
 
@@ -3581,6 +3618,12 @@ public actor IBClient {
 
         restoreReplayTask?.cancel()
         restoreReplayTask = nil
+        competitionTask?.cancel()
+        competitionTask = nil
+        ceilingTask?.cancel()
+        ceilingTask = nil
+        tapeRetryTask?.cancel()
+        tapeRetryTask = nil
 
         if var handshake = activeHandshake {
             handshake.fallbackTask?.cancel()
@@ -3613,18 +3656,10 @@ public actor IBClient {
         failAllOneShotWaiters(with: closeErr)
 
         if clearSubscriptions {
-            marketDataBudget.removeAll()
-            quoteSnapshotsByTargetKey.removeAll()
-            stoppedLines.removeAll()
-            announcedLines.removeAll()
-            depthUnsubscribedExchangesByTargetKey.removeAll()
-            desiredMarketDataType = nil
-            isPositionsSubscribed = false
-            subscribedAccountUpdatesCode = nil
-            standingAccountSummaries.removeAll()
-            standingPnLSubscriptions.removeAll()
-            standingPnLSingleSubscriptions.removeAll()
-            standingNewsBulletinsAllMessages = nil
+            clearTrackedSubscriptions()
+            lastManagedAccounts = nil
+            outages.clearTapes()
+            skippedMessageCount = 0
             outageLostAt = nil
             outageRetryAttempts = 0
         }
@@ -3635,6 +3670,25 @@ public actor IBClient {
             if reason != .clientRequested { emit(.outageBegan(at: lostAt)) }
             emit(.sessionStateChanged(state))
         }
+    }
+
+    private func clearTrackedSubscriptions() {
+        marketDataBudget.removeAll()
+        quoteSnapshotsByTargetKey.removeAll()
+        stoppedLines.removeAll()
+        announcedLines.removeAll()
+        depthUnsubscribedExchangesByTargetKey.removeAll()
+        desiredMarketDataType = nil
+        isPositionsSubscribed = false
+        subscribedAccountUpdatesCode = nil
+        standingAccountSummaries.removeAll()
+        standingPnLSubscriptions.removeAll()
+        standingPnLSingleSubscriptions.removeAll()
+        standingNewsBulletinsAllMessages = nil
+        givenUpPnLLines.removeAll()
+        startedDepthLines.removeAll()
+        hasPriceSinceRefusal = false
+        endedInOutage = []
     }
 
     /// What was asked while IBKR's servers were away gets no answer either: nobody waits a minute for it (A114).

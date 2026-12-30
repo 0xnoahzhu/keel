@@ -3808,6 +3808,7 @@ public final class KeelStore {
         _ = replayEngine.returnToLive()
 
         // Told by IB Gateway.
+        let former = shownAccount
         liveAccount = nil
         liveAccountPnL = nil
         livePositions = []
@@ -3819,6 +3820,15 @@ public final class KeelStore {
         gatewayInfo = nil
         lastOutageRecovery = nil
         outageDesk.last = nil
+        let isNewLogin = former.map { !accountDesk.login.contains($0) } ?? false
+        if isNewLogin, !isDemo {
+            liveQuotesByContractId = [:]
+            liveHeadlines = []
+            liveBulletins = []
+            alertWatch.contractsWithLiveQuote.removeAll()
+            alertWatch.contractsBeforeOutage.removeAll()
+            market.leaveLogin()
+        }
 
         // Chosen or opened by the person. Settings, Keyboard Shortcuts, About and the chart windows stay.
         selection = nil
@@ -4018,17 +4028,22 @@ public final class KeelStore {
             }
             accountMessageCount &+= 1
         }
+        // Another account is settled before MarketHub hears of the connection: it would ask again with what the login
+        // before was refused (A232). `readAccount` sets the state of the connection already.
+        let wasConnected = connectionState.isConnected
+        var isSettled = false
+        if case .connectionChanged(let newState) = event, let named = newState.accountId, named != shownAccount {
+            await settleAccount()
+            // A message of before the change: the next one says how it is.
+            guard named == shownAccount else { return }
+            isSettled = true
+        }
         forwardT27BrokerEvent(event)
         askPreviewAgain(after: event)
 
         switch event {
         case .connectionChanged(let newState):
-            let wasConnected = connectionState.isConnected
-            if let named = newState.accountId, named != shownAccount {
-                await settleAccount()
-                // A message of before the change: the next one says how it is.
-                guard named == shownAccount else { return }
-            } else if newState.isConnected {
+            if !isSettled, newState.isConnected {
                 await readLogin()
             }
             if !newState.isConnected { ordersAreAnswered() }

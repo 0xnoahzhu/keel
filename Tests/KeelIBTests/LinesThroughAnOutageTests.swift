@@ -171,6 +171,9 @@ struct LinesThroughAnOutageTests {
         await rig.broker.subscribeDepth(apple, rows: 5)
         func open() async -> [String] { await rig.gateway.openLines.filter { $0.hasPrefix("quotes") || $0.hasPrefix("depth") } }
         try await rig.until("both run") { await open().count == 2 }
+        // The first word of the quote line makes Keel ask for the letters of its exchanges. Answered after the ends and before the 100,
+        // that question would say that the ends were heard (A232).
+        try await rig.until("the letters are asked for") { await !rig.gateway.requests(named: "SmartComponentsRequest").isEmpty }
         for name in ["CancelMarketData", "CancelMarketDepth"] {
             await rig.gateway.interruptNext(name, .silence)
         }

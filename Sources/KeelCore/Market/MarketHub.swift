@@ -1427,6 +1427,41 @@ public final class MarketHub {
         reconcileAllNeeds(forceAfterReconnect: true)
     }
 
+    /// Clears login-scoped market caches (quotes, refusals, news providers, headlines, scans, books, chains)
+    /// when IB Gateway signs in to another login, while keeping shared candle history and active surface needs intact.
+    public func leaveLogin() {
+        quoteRefusals.removeAll()
+        contractIdsWithoutLine.removeAll()
+        quotesByContractId.removeAll()
+        greeksByContractId.removeAll()
+        greeksOfBefore.removeAll()
+        standstills.contractIds.removeAll()
+        standstills.arrivedFrozenContractIds.removeAll()
+        standstills.isDataTaken = false
+        standstills.brokenFarms.removeAll()
+        newsProvidersReading = .waiting
+        isNewsProvidersLeased = false
+        newsProvidersLeaseGraceTask?.cancel()
+        newsProvidersLeaseGraceTask = nil
+        cancelGenerationTask(for: "newsProviders")
+        booksByContractId.removeAll()
+        for id in bookSlotsByContractId.keys {
+            bookSlotsByContractId[id]?.isRefused = false
+            bookSlotsByContractId[id]?.hasReceivedFirstRows = false
+        }
+        for id in tradesSlotsByContractId.keys {
+            tradesSlotsByContractId[id]?.isRefused = false
+            seriesStore.setTradesRefusal(nil, forContractId: id)
+        }
+        headlinesReadings.removeAll()
+        scanReadings.removeAll()
+        articleReadings.removeAll()
+        optionModelReadings.removeAll()
+        chainReadings.removeAll()
+        feesAsked.removeAll()
+        notifyChanged()
+    }
+
     // MARK: 1. Facts (`once a trade date` + `contracts.json` & `market-rules.json`)
 
     func reconcileFactsAgain() { reconcileFacts() }

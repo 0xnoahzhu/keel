@@ -317,15 +317,15 @@ extension IBBroker {
         case .quote(let id):
             guard quoteLines[id] != nil, quoteLines[id]?.refusal != message else { return }
             quoteLines[id]?.refusal = message
-            hub.publish(.marketLineRefused(contractId: id, line: .quote, code: code, message: message))
+            publishLine(.marketLineRefused(contractId: id, line: .quote, code: code, message: message))
         case .book(let id):
             guard depthLines[id] != nil else { return }
             depthLines[id]?.note = message
             publishBook(id)
-            hub.publish(.marketLineRefused(contractId: id, line: .book, code: code, message: message))
+            publishLine(.marketLineRefused(contractId: id, line: .book, code: code, message: message))
         case .tape(let id):
             guard tapeLines[id] != nil else { return }
-            hub.publish(.marketLineRefused(contractId: id, line: .trades, code: code, message: message))
+            publishLine(.marketLineRefused(contractId: id, line: .trades, code: code, message: message))
         }
     }
 
@@ -513,7 +513,7 @@ extension IBBroker {
         }
         if target.isStockOrETF || target.isIndex, snapshot.isDelayed != delayedSymbols.contains(target.symbol) {
             if snapshot.isDelayed { delayedSymbols.insert(target.symbol) } else { delayedSymbols.remove(target.symbol) }
-            hub.publish(.gatewayInfoUpdated(makeGatewayInfo()))
+            if isAnnounced { hub.publish(.gatewayInfoUpdated(makeGatewayInfo())) }
         }
     }
 
@@ -527,7 +527,7 @@ extension IBBroker {
         let quote = price.with(extras(of: line))
         guard quote != line.published else { return }
         quoteLines[id]?.published = quote
-        hub.publish(.quoteUpdated(contractId: id, quote: quote))
+        publishLine(.quoteUpdated(contractId: id, quote: quote))
         tradeCame(contractId: id, at: quote.lastTradeTimestamp)
     }
 
@@ -610,21 +610,21 @@ extension IBBroker {
 
     private func tellQuoteLine(_ id: String, hasLine: Bool) {
         if hasLine { quotesToldWithoutLine.remove(id) } else { quotesToldWithoutLine.insert(id) }
-        hub.publish(.marketLineChanged(contractId: id, line: .quote, hasLine: hasLine))
+        publishLine(.marketLineChanged(contractId: id, line: .quote, hasLine: hasLine))
     }
 
     private func tellDepthLine(_ id: String, hasLine: Bool) {
         if hasLine { depthsToldWithoutLine.remove(id) } else { depthsToldWithoutLine.insert(id) }
-        hub.publish(.marketLineChanged(contractId: id, line: .book, hasLine: hasLine))
+        publishLine(.marketLineChanged(contractId: id, line: .book, hasLine: hasLine))
     }
 
     private func tellTapeLine(_ id: String, hasLine: Bool) {
         if hasLine { tapesToldWithoutLine.remove(id) } else { tapesToldWithoutLine.insert(id) }
-        hub.publish(.marketLineChanged(contractId: id, line: .trades, hasLine: hasLine))
+        publishLine(.marketLineChanged(contractId: id, line: .trades, hasLine: hasLine))
     }
 
     func tellNoLine(_ code: Int, _ message: String) {
-        hub.publish(.brokerNotice(code: code, message: message, timestamp: clock.now))
+        publishLine(.brokerNotice(code: code, message: message, timestamp: clock.now))
     }
 
     /// The Gateway does not give this book or this tape: whoever opens it next asks again.
@@ -640,7 +640,7 @@ extension IBBroker {
             depthLines[id]?.note = error.message
             publishBook(id)
             noteRefusedBook(error)
-            hub.publish(.marketLineRefused(contractId: id, line: .book, code: error.code, message: error.message))
+            publishLine(.marketLineRefused(contractId: id, line: .book, code: error.code, message: error.message))
         case .tape(let target):
             guard let id = tapeLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
             tapeLines[id]?.isHeld = false
@@ -744,7 +744,7 @@ extension IBBroker {
             guard var line = quoteLines[id], Self.apply(event, to: &line) else { continue }
             quoteLines[id] = line
             if case .tickOptionComputation = event, let greeks = line.greeks {
-                hub.publish(.optionGreeksUpdated(contract: line.contract, greeks: greeks))
+                publishLine(.optionGreeksUpdated(contract: line.contract, greeks: greeks))
             }
             publishQuote(id)
         }
@@ -838,6 +838,7 @@ extension IBBroker {
         guard ids.contains(where: { quoteLines[$0]?.hasAskedForDelayed == false }) else { return }
         for id in ids { quoteLines[id]?.hasAskedForDelayed = true }
         let client = self.client
+        let expectedLoad = loadNumber
         // Every renewed quote waits until reqMarketDataType(.delayed) has left, so concurrent refusals never race it (`PRF-candles-13`).
         let switched: Task<Void, Never>
         if let existing = delayedTypeTask {
@@ -848,10 +849,15 @@ extension IBBroker {
             delayedTypeTask = task
             switched = task
         }
-        Task {
+        Task { [weak self] in
             await switched.value
-            try? await client.renewMarketData(target: target)
+            await self?.renewDelayedQuote(target, expectedLoad: expectedLoad)
         }
+    }
+
+    private func renewDelayedQuote(_ target: IBSubscriptionTarget, expectedLoad: Int) async {
+        guard loadNumber == expectedLoad, connection.isConnected else { return }
+        try? await client.renewMarketData(target: target)
     }
 
     private func hasAskedForDelayed(_ target: IBSubscriptionTarget) -> Bool {
@@ -864,13 +870,15 @@ extension IBBroker {
         guard awaitedDelayed.insert(target).inserted else { return }
         let clock = self.clock
         let seconds = configuration.delayedPriceSeconds
+        let expectedLoad = loadNumber
         Task { [weak self] in
             guard (try? await clock.sleep(seconds: seconds)) != nil else { return }
-            await self?.tellWhenStillWithoutPrices(target, error)
+            await self?.tellWhenStillWithoutPrices(target, error, expectedLoad: expectedLoad)
         }
     }
 
-    private func tellWhenStillWithoutPrices(_ target: IBSubscriptionTarget, _ error: IBClassifiedError) {
+    private func tellWhenStillWithoutPrices(_ target: IBSubscriptionTarget, _ error: IBClassifiedError, expectedLoad: Int) {
+        guard loadNumber == expectedLoad else { return }
         awaitedDelayed.remove(target)
         guard connection.isConnected, quoteIds(of: target).contains(where: { quoteLines[$0]?.hasPriceSinceRefusal == false }) else { return }
         refuseQuotes(target, error)
@@ -885,7 +893,7 @@ extension IBBroker {
 
     private func tellLineError(_ error: IBClassifiedError) {
         guard !error.isNonFailingNotice else { return }
-        hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: clock.now))
+        publishLine(.brokerNotice(code: error.code, message: error.message, timestamp: clock.now))
     }
 
     // MARK: - Order book
@@ -994,7 +1002,7 @@ extension IBBroker {
                 hub.forgetMarketLine(.book, contractId: id)
                 if hadRows, let line = depthLines[id] {
                     depthLines[id]?.hasPublishedRows = false
-                    hub.publish(.depthUpdated(contractId: id, book: OrderBookSnapshot(
+                    publishLine(.depthUpdated(contractId: id, book: OrderBookSnapshot(
                         symbol: line.contract.symbol, bids: [], asks: [], isFullDepthSubscribed: false, limitation: nil, note: nil
                     )))
                 }
@@ -1016,7 +1024,7 @@ extension IBBroker {
                 depthLines[id]?.cancelGapRenewal()
                 hub.forgetMarketLine(.book, contractId: id)
                 if let line = depthLines[id] {
-                    hub.publish(.depthUpdated(contractId: id, book: OrderBookSnapshot(
+                    publishLine(.depthUpdated(contractId: id, book: OrderBookSnapshot(
                         symbol: line.contract.symbol, bids: [], asks: [], isFullDepthSubscribed: false, limitation: nil, note: nil
                     )))
                 }
@@ -1160,7 +1168,7 @@ extension IBBroker {
 
     private func publishBook(_ id: String) {
         guard let line = depthLines[id] else { return }
-        hub.publish(.depthUpdated(contractId: id, book: OrderBookSnapshot(
+        publishLine(.depthUpdated(contractId: id, book: OrderBookSnapshot(
             symbol: line.contract.symbol, bids: line.bids, asks: line.asks,
             isFullDepthSubscribed: line.limitation == nil && line.target != nil && line.hasLine, limitation: line.limitation, note: line.note
         )))
@@ -1259,43 +1267,83 @@ extension IBBroker {
         )
         print.missingSince = tapeLines[id]?.missingSince.map { Date(timeIntervalSince1970: TimeInterval($0)) }
         tapeLines[id]?.missingSince = nil
-        hub.publish(.tradePrint(contractId: id, print: print))
+        publishLine(.tradePrint(contractId: id, print: print))
         tradePrinted(print, contractId: id)
     }
 
     // MARK: - After connecting
 
-    /// Opens every line the app reads and that is not open: all of them after a new connection.
-    func openLinesAgain(all: Bool) async {
-        if all {
-            // The client begins anew and counts nobody.
-            for id in quoteLines.keys {
-                clearTarget(of: id)
+    /// Clears dead-socket line handles before a new connection publishes itself so lines opened right after `load` are not reset.
+    /// On a new login, resets every per-login field while preserving only the app's active reader counts.
+    func prepareMarketLinesForNewConnection(isNewLogin: Bool) {
+        var cleared: [BrokerEvent] = []
+        isAskingForDelayed = false
+        delayedTypeTask?.cancel()
+        delayedTypeTask = nil
+        for id in quoteLines.keys {
+            if quoteLines[id]?.refusal != nil {
+                cleared.append(.marketLineRefused(contractId: id, line: .quote, code: 0, message: nil))
+            }
+            if quoteLines[id]?.hasLine == false || quotesToldWithoutLine.contains(id) {
+                quotesToldWithoutLine.remove(id)
+                cleared.append(.marketLineChanged(contractId: id, line: .quote, hasLine: true))
+            }
+            clearTarget(of: id)
+            if isNewLogin, let existing = quoteLines[id] {
+                var fresh = QuoteLine(contract: existing.contract)
+                fresh.readers = existing.readers
+                quoteLines[id] = fresh
+            } else {
                 quoteLines[id]?.held = []
                 quoteLines[id]?.hasLine = true
+                quoteLines[id]?.refusal = nil
                 quoteLines[id]?.hasBidOrAsk = false
                 quoteLines[id]?.hasFigures = false
+                quoteLines[id]?.columnFigures = []
+                quoteLines[id]?.hasPriceSinceRefusal = false
+                quoteLines[id]?.hasAskedForDelayed = false
+                quoteLines[id]?.snapshot = IBLiveQuoteSnapshot()
                 quoteLines[id]?.forgetFigures()
-                standStill(id)
+                if let line = quoteLines[id], let published = line.published,
+                   published.hasPrice || published.previousClose != nil || published.markPrice != nil {
+                    if line.isCurrent || line.before == nil { quoteLines[id]?.before = published }
+                    quoteLines[id]?.isCurrent = false
+                    quoteLines[id]?.published = published.standing
+                }
             }
-            for id in depthLines.keys {
-                depthLines[id]?.target = nil
-                depthLines[id]?.isHeld = false
-                depthLines[id]?.hasLine = true
-                depthLines[id]?.forgetConnectionRequests()
-                depthLines[id]?.resetBook()
-            }
-            retiredDepthReqIds.removeAll()
-            for id in tapeLines.keys {
-                tapeLines[id]?.target = nil
-                tapeLines[id]?.isHeld = false
-                tapeLines[id]?.hasLine = true
-            }
-            isAskingForDelayed = false
-            delayedTypeTask?.cancel()
-            delayedTypeTask = nil
         }
-        for id in quoteLines.keys { quoteLines[id]?.hasAskedForDelayed = false }
+        for id in depthLines.keys {
+            depthLines[id]?.target = nil
+            depthLines[id]?.isHeld = false
+            depthLines[id]?.hasLine = true
+            depthLines[id]?.forgetConnectionRequests()
+            depthLines[id]?.resetBook()
+            if isNewLogin, depthLines[id]?.limitation == nil { depthLines[id]?.note = nil }
+        }
+        retiredDepthReqIds.removeAll()
+        for id in tapeLines.keys {
+            tapeLines[id]?.target = nil
+            tapeLines[id]?.isHeld = false
+            tapeLines[id]?.hasLine = true
+            if isNewLogin {
+                tapeLines[id]?.newest = 0
+                tapeLines[id]?.cameAt = nil
+                tapeLines[id]?.awaitsEarlier = false
+                tapeLines[id]?.missingSince = nil
+            }
+        }
+        if isNewLogin {
+            newestPrints.removeAll()
+            hub.forgetAllMarketLines()
+        }
+        if !cleared.isEmpty { publishLines(cleared) }
+    }
+
+    /// Opens every line the app reads and that is not open: all of them after a new connection.
+    func openLinesAgain(all: Bool) async {
+        for id in quoteLines.keys where !all || quoteLines[id]?.held.isEmpty == true {
+            quoteLines[id]?.hasAskedForDelayed = false
+        }
         await settle(quotesByPlace() + depthLines.keys.map { .book($0) } + tapeLines.keys.map { .tape($0) })
         if all { await openBarsAgain() }
         planQuoteVenues()

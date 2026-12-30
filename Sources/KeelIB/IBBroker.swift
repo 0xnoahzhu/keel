@@ -46,6 +46,7 @@ public actor IBBroker: KeelBroker {
     enum Milestone: Hashable {
         case positions
         case account
+        case accountSummary
         case bars
         case mark(UUID)
         /// An order ended, or its cancellation was refused.
@@ -54,7 +55,7 @@ public actor IBBroker: KeelBroker {
         /// Whether it stays reached until the next connection.
         var lasts: Bool {
             switch self {
-            case .positions, .account, .bars: true
+            case .positions, .account, .accountSummary, .bars: true
             case .mark, .cancellation: false
             }
         }
@@ -180,12 +181,12 @@ public actor IBBroker: KeelBroker {
     var unfinishedOutage: Outage?
     var isLoaded = false
     /// What was loaded has been told. Until then no single figure of the account goes out ahead of the news that it is shown.
-    private var isAnnounced = false
+    var isAnnounced = false
     var skippedMessages = 0
     /// What the client last said of itself.
     private(set) var clientState: IBClientSessionState = .disconnected(reason: .clientRequested)
     /// Every load and every recovery has a number. One that is not the latest any more changes nothing.
-    private var loadNumber = 0
+    var loadNumber = 0
     private var upstreamLosses = 0
     /// When the last message came over the connection that was lost.
     private var lastWord: Date?
@@ -200,6 +201,8 @@ public actor IBBroker: KeelBroker {
     /// The account the person picked. A Gateway of several accounts turns to it.
     private var wantedAccount: AccountNumber?
     var account: IBAccountAggregator?
+    /// Request number of the active account summary subscription; older responses from a left account are ignored.
+    var accountSummaryReqId: Int32?
     var positionBook = IBPositionBook(accountId: nil)
     var positionLines: [Int: Int32] = [:]
     var lastPositions: [Position] = []
@@ -370,7 +373,7 @@ public actor IBBroker: KeelBroker {
             // The same Gateway has it: the market data goes on, only the account changes.
             let load = beginLoad()
             do {
-                try await self.load(session, isRecovery: false, number: load)
+                try await self.load(session, isNewConnection: false, isRecovery: false, number: load)
             } catch {
                 if load == loadNumber { await endConnection() }
                 throw Self.brokerError(error)
@@ -397,7 +400,6 @@ public actor IBBroker: KeelBroker {
         let isRecovery = outage != nil
         if isRecovery { countAttempt() }
         noteOpening(isRecovery: isRecovery)
-        let hasNoLines = outage?.hasNoLines ?? true
         if listener == nil {
             let events = await client.events()
             listener = Task { [weak self] in
@@ -407,9 +409,9 @@ public actor IBBroker: KeelBroker {
         // Before the first request: its answers can be here before the call returns.
         let number = beginLoad()
         do {
-            let snapshot = isRecovery ? try await client.reconnect() : try await openFirst(number: number)
+            let snapshot = isRecovery ? try await client.reconnect(replaySubscriptions: false) : try await openFirst(number: number)
             if let wanted, !snapshot.managedAccounts.contains(wanted.text) { throw BrokerError.accountNotReachable(wanted) }
-            try await load(snapshot, isRecovery: isRecovery, number: number)
+            try await load(snapshot, isNewConnection: true, isRecovery: isRecovery, number: number)
         } catch {
             let told = await failed(error)
             if number == loadNumber {
@@ -425,9 +427,7 @@ public actor IBBroker: KeelBroker {
         }
         // IB's servers may be away: then the lines are opened when they are back.
         guard connection.isConnected else { return }
-        await resolveLostAnswers()
-        await openLinesAgain(all: hasNoLines)
-        await finishOutage(preserved: false)
+        await finishOutage(preserved: false, alreadyWaited: true)
     }
 
     /// The first attempt. A number that another connection holds is freed a moment after that one has ended: five times, a second apart.
@@ -446,6 +446,9 @@ public actor IBBroker: KeelBroker {
     private func beginLoad() -> Int {
         loadNumber += 1
         reached = []
+        // Nothing of the lines goes out before the connection that brings them is told (A232).
+        isAnnounced = false
+        bufferedLineEvents = []
         return loadNumber
     }
 
@@ -465,15 +468,17 @@ public actor IBBroker: KeelBroker {
         outage = nil
         isLoaded = false
         isAnnounced = false
+        bufferedLineEvents = []
         connection = .disconnected
-        dataSeen = IBDataSeen()
+        accountSummaryReqId = nil
+        cancelRefusals = [:]
+        clearLoginState(keepNightlyRestart: !isWanted)
+        if isWanted { newestPrints = [:] }
         for flush in flushes.values { flush.cancel() }
         flushes = [:]
-        isAskingForDelayed = false
-        delayedTypeTask?.cancel()
-        delayedTypeTask = nil
         loseOrderAnswers()
         abandonWaits()
+        giveBackAllSnapshots()
         forgetDepthConnectionRequests()
         barOpens.removeAll()
         if isWanted {
@@ -486,8 +491,44 @@ public actor IBBroker: KeelBroker {
         hub.publish([.connectionChanged(.disconnected), .gatewayInfoUpdated(makeGatewayInfo())])
     }
 
+    /// Clears state that belongs to one IBKR login or connection, leaving shared contract caches and open app readers intact.
+    func clearLoginState(keepNightlyRestart: Bool) {
+        delayedSymbols.removeAll()
+        dataSeen = IBDataSeen()
+        lateCandles.removeAll()
+        refusedTwice.removeAll()
+        awaitedDelayed.removeAll()
+        hasRefusedFigures = false
+        providers = nil
+        headlinesById.removeAll()
+        headlinesByText.removeAll()
+        bulletinList.removeAll()
+        isAskingForDelayed = false
+        delayedTypeTask?.cancel()
+        delayedTypeTask = nil
+        lookupFailures.removeAll()
+        unknownConIds.removeAll()
+        hasHistoryAnswered = false
+        historyAwaySince = nil
+        isGatewayReadOnly = false
+        lastReadOnlyQuestion = .distantPast
+        isPausedByCompetingSession = false
+        borrowFees.removeAll()
+        for task in borrowFeesOnTheWay.values { task.cancel() }
+        borrowFeesOnTheWay.removeAll()
+        for key in barLines.keys {
+            barLines[key]?.isLate = false
+            barLines[key]?.isTakenElsewhere = false
+            barLines[key]?.endings = 0
+        }
+        if !keepNightlyRestart {
+            nightlyRestartMinute = nil
+            skippedMessages = 0
+        }
+    }
+
     /// Asks for everything the app needs before it shows an account, and publishes it in one go.
-    private func load(_ opened: IBSessionSnapshot, isRecovery: Bool, number: Int) async throws {
+    private func load(_ opened: IBSessionSnapshot, isNewConnection: Bool, isRecovery: Bool, number: Int) async throws {
         await catchUp()
         // Everything said up to here has been read. What the connection began with is older: IB Gateway speaks of its farms in the same
         // moment, and one that has gone since then would count as there for as long as nothing else is said of it.
@@ -500,12 +541,15 @@ public actor IBBroker: KeelBroker {
         }
         let former = account?.accountId
         let isAnother = former != nil && former != accountId
+        let isNewLogin = former.map { !named.contains($0) } ?? false
         // What was sent when the connection broke may never have arrived: the lists of orders decide.
         registry.doubtUnanswered(book: book)
         cancelsAsked = []
         fillsAheadOfPosition = [:]
         // A new connection can know a contract that the one before did not.
         unknownConIds = []
+        // What IBKR said to the login before is not said to this one. Another account of the same login keeps it (A232).
+        if isNewLogin { clearLoginState(keepNightlyRestart: false) }
         session = snapshot
         farms = snapshot.farms
         // What a history answered over the connection before says nothing of this one.
@@ -523,7 +567,8 @@ public actor IBBroker: KeelBroker {
         unfinishedOutage = nil
         let goesOn = outage != nil && !isAnother
         if former != accountId {
-            if let former, isAnother, isLoaded {
+            if let former, isAnother {
+                let wasLoaded = isLoaded
                 // What is asked for the account before ends first: its answers have nowhere to go any more.
                 isLoaded = false
                 isAnnounced = false
@@ -532,46 +577,44 @@ public actor IBBroker: KeelBroker {
                 poller?.cancel()
                 poller = nil
                 loseOrderAnswers()
-                await leave(former)
-                try requireLatest(number)
+                // Wire unsubscribes are only for switching accounts on an existing socket (`showAccount`), never on a fresh reconnect socket.
+                if !isRecovery, wasLoaded {
+                    await leave(former)
+                    try requireLatest(number)
+                } else {
+                    forget(.positions)
+                    forget(.account)
+                    forget(.accountSummary)
+                }
             }
             account = IBAccountAggregator(accountId: accountId)
+            accountSummaryReqId = nil
             noteShown(accountId, after: former)
             positionBook = IBPositionBook(accountId: accountId)
             registry = IBOrderRegistry(accountId: accountId, log: log, clock: clock)
             lastUnshownOrders = []
             lostAnswers = []
+            cancelRefusals = [:]
             // IBKR can still refuse those of the other accounts of this login. Another login has numbers of its own.
             exercises = exercises.filter { named.contains($0.value.request.accountId) }
-            if let former, isAnother, !named.contains(former) {
-                for id in quoteLines.keys {
-                    quoteLines[id]?.published = nil
-                    quoteLines[id]?.before = nil
-                    quoteLines[id]?.isCurrent = false
-                    quoteLines[id]?.greeks = nil
-                    quoteLines[id]?.refusal = nil
-                    quoteLines[id]?.snapshot = IBLiveQuoteSnapshot()
-                }
-                hub.forgetAllMarketLines()
-            }
             (doubts, changeDoubts) = ([:], [:])
             (fills, fillOrder, positionLines, lastFigures, lastPositions) = ([:], [], [:], nil, [])
+        }
+        if isNewConnection {
+            prepareMarketLinesForNewConnection(isNewLogin: isNewLogin)
         }
         // Asked first and not waited for: TWS gives no such answer (`A201`). Without it Keel goes on with what it knows, and 321 says it
         // when the API is read-only.
         Task { [weak self] in await self?.readSettingsOfGateway(number) }
-        // After an outage the client has asked for its standing lines again by itself, but for the account it knew.
-        if !isRecovery || isAnother {
-            // What the account did in an outage is news.
-            if !goesOn { firstLoad = clock.now }
-            positionLines = [:]
-            try await client.subscribePositions()
-            try await client.subscribeAccountUpdates(account: accountId.text)
-            _ = try await client.subscribeAccountSummary(tags: IBAccountAggregator.summaryTags)
-            _ = try await client.subscribePnL(account: accountId.text)
-            try await client.subscribeNewsBulletins()
-        }
-        for milestone in [Milestone.positions, .account] where clientState.isUpstreamHealthy {
+        // Ask anew on every new connection and every account change, only after `managedAccounts` has named the account.
+        if !goesOn { firstLoad = clock.now }
+        positionLines = [:]
+        try await client.subscribePositions()
+        try await client.subscribeAccountUpdates(account: accountId.text)
+        accountSummaryReqId = try await client.subscribeAccountSummary(tags: IBAccountAggregator.summaryTags)
+        _ = try await client.subscribePnL(account: accountId.text)
+        try await client.subscribeNewsBulletins()
+        for milestone in [Milestone.positions, .account, .accountSummary] where clientState.isUpstreamHealthy {
             await reach(milestone, within: configuration.loadSeconds)
         }
         if let currency = account?.foreignCurrency {
@@ -581,6 +624,8 @@ public actor IBBroker: KeelBroker {
             throw error
         }
         await readOrdersAndFills()
+        // The lines are opened before the load is told: an order that ends meanwhile is news, not a part of the lists (A232).
+        let endsOfTheLists = Set(registry.finished.map(\.id))
         if clientState.isUpstreamHealthy {
             // An option that IBKR takes long to name holds up neither the account nor the stocks: its name follows (`A113`).
             let names = Milestone.mark(UUID())
@@ -605,7 +650,7 @@ public actor IBBroker: KeelBroker {
         guard now.isUpstreamHealthy, losses == upstreamLosses else {
             outage = Outage(
                 lostAt: outage?.lostAt ?? clock.now, attempts: outage?.attempts ?? 0, isTransport: false,
-                knownFills: outage?.knownFills ?? Set(fills.keys), isUnloaded: true, hasNoLines: outage?.hasNoLines ?? true,
+                knownFills: outage?.knownFills ?? Set(fills.keys), isUnloaded: true, hasNoLines: true,
                 account: outage == nil ? accountId : outage?.account
             )
             if !now.isUpstreamHealthy { problem = .serversAway }
@@ -620,7 +665,14 @@ public actor IBBroker: KeelBroker {
         outage?.hasNoLines = false
         await followPositions()
         guard number == loadNumber, connection.isConnected else { throw BrokerError.notConnected }
-        publishEverything()
+        if isNewConnection {
+            await resolveLostAnswers()
+            await openLinesAgain(all: true)
+            if outage != nil { await waitForBarHistories() }
+            await catchUp()
+            guard number == loadNumber, connection.isConnected else { throw BrokerError.notConnected }
+        }
+        publishEverything(endsOfTheLists: endsOfTheLists)
         startPolling()
     }
 
@@ -633,7 +685,7 @@ public actor IBBroker: KeelBroker {
         isGatewayReadOnly = isGatewayReadOnly || config?.api?.settings?.readOnlyApi == true
         nightlyRestartMinute = config?.lockAndExit.flatMap(Self.restartMinute)
         // The load tells of it at its end; an answer that came later is told by itself.
-        if isLoaded, connection.isConnected, config != nil || former != nil { hub.publish(.gatewayInfoUpdated(makeGatewayInfo())) }
+        if isAnnounced, connection.isConnected, config != nil || former != nil { hub.publish(.gatewayInfoUpdated(makeGatewayInfo())) }
     }
 
     /// The Read-Only API of IB Gateway can be switched off while Keel is connected, and the Gateway does not say so (`JN4-F1`).
@@ -655,10 +707,13 @@ public actor IBBroker: KeelBroker {
     private func leave(_ former: AccountNumber) async {
         forget(.positions)
         forget(.account)
+        forget(.accountSummary)
+        accountSummaryReqId = nil
         for number in positionLines.keys.compactMap({ Int32(exactly: $0) }) {
             try? await client.unsubscribePnLSingle(account: former.text, conId: number)
         }
         try? await client.unsubscribePnL(account: former.text)
+        try? await client.unsubscribeAccountSummaries()
         try? await client.unsubscribeAccountUpdates(account: former.text)
         try? await client.unsubscribePositions()
     }
@@ -694,10 +749,34 @@ public actor IBBroker: KeelBroker {
         }
     }
 
-    private func publishEverything() {
+    /// Line events arriving while `openLinesAgain` runs before `publishEverything()` wait until `.connectionChanged` has gone out.
+    var bufferedLineEvents: [BrokerEvent] = []
+
+    func publishLine(_ event: BrokerEvent) {
+        if isAnnounced {
+            hub.publish(event)
+        } else {
+            bufferedLineEvents.append(event)
+        }
+    }
+
+    func publishLines(_ events: [BrokerEvent]) {
+        guard !events.isEmpty else { return }
+        if isAnnounced {
+            hub.publish(events)
+        } else {
+            bufferedLineEvents.append(contentsOf: events)
+        }
+    }
+
+    /// - Parameter endsOfTheLists: the ends that are only told as a part of the lists; all of them when `nil`.
+    private func publishEverything(endsOfTheLists: Set<String>? = nil) {
         isAnnounced = true
+        if let latest = connectedState() { connection = latest }
         lastPositions = currentPositions()
         lastUnshownOrders = registry.unshownOpen
+        let lineEvents = bufferedLineEvents
+        bufferedLineEvents = []
         var events: [BrokerEvent] = [.connectionChanged(connection), .gatewayInfoUpdated(makeGatewayInfo())]
         if let figures = makeFigures() {
             lastFigures = figures
@@ -708,7 +787,8 @@ public actor IBBroker: KeelBroker {
             events.append(.positionsUpdated(accountId: account.accountId, positions: lastPositions))
         }
         events += orderLists
-        for finished in registry.finished { registry.markEndPublished(finished.id) }
+        events += lineEvents
+        for finished in registry.finished where endsOfTheLists?.contains(finished.id) ?? true { registry.markEndPublished(finished.id) }
         hub.publish(events)
         // Fills that came while the app was not looking.
         for key in fillOrder {
@@ -761,8 +841,15 @@ public actor IBBroker: KeelBroker {
             hasNoLines: outage?.hasNoLines ?? false, hadPositions: outage?.hadPositions == true || hasReached(.positions),
             account: outage == nil ? account?.accountId : outage?.account
         )
+        // Behind a connection that holds the lines go on (`1102`): only a new connection waits until it is told.
+        if isTransport {
+            isAnnounced = false
+            bufferedLineEvents = []
+        }
         forget(.positions)
         forget(.account)
+        forget(.accountSummary)
+        accountSummaryReqId = nil
         hasReadOrders = false
         hasReadFinishedOrders = false
         poller?.cancel()
@@ -773,7 +860,7 @@ public actor IBBroker: KeelBroker {
         quotesOutlivedTheConnection()
         expectBarHistories()
         // The next login may see something else.
-        if isTransport { dataSeen = IBDataSeen() } else { problem = .serversAway }
+        if isTransport { clearLoginState(keepNightlyRestart: true) } else { problem = .serversAway }
         connection = .reconnecting(lostAt: outage?.lostAt ?? lostAt, attempt: max(1, outage?.attempts ?? 1))
         // The reason first: the line above the pages names it from its first moment on.
         hub.publish([.gatewayInfoUpdated(makeGatewayInfo()), .connectionChanged(connection)])
@@ -823,14 +910,13 @@ public actor IBBroker: KeelBroker {
             reconnector = nil
             return false
         }
-        let hasNoLines = outage?.hasNoLines == true
         countAttempt()
         let attempt = outage?.attempts ?? 1
         log.write(.gateway, "coming-back", ["attempt": attempt, "lostAt": lostAt, "pause": pause])
         let number = beginLoad()
         do {
-            let snapshot = try await client.reconnect()
-            try await load(snapshot, isRecovery: true, number: number)
+            let snapshot = try await client.reconnect(replaySubscriptions: false)
+            try await load(snapshot, isNewConnection: true, isRecovery: true, number: number)
         } catch {
             let told = await failed(error)
             log.write(.gateway, "still-away", ["attempt": attempt, "why": String(describing: told)])
@@ -850,9 +936,7 @@ public actor IBBroker: KeelBroker {
             return false
         }
         reconnector = nil
-        await resolveLostAnswers()
-        await openLinesAgain(all: hasNoLines)
-        await finishOutage(preserved: false)
+        await finishOutage(preserved: false, alreadyWaited: true)
         return false
     }
 
@@ -897,8 +981,11 @@ public actor IBBroker: KeelBroker {
         await finishOutage(preserved: preserved)
     }
 
-    private func finishOutage(preserved: Bool) async {
-        if !preserved { await waitForBarHistories() }
+    private func finishOutage(preserved: Bool, alreadyWaited: Bool = false) async {
+        if !preserved, !alreadyWaited {
+            await waitForBarHistories()
+            await catchUp()
+        }
         guard let ended = outage, connection.isConnected else { return }
         outage = nil
         askForBarsThatWereNotKept(preserved: preserved)
@@ -970,7 +1057,7 @@ public actor IBBroker: KeelBroker {
         case .quoteStopped(let target): quoteStopped(target)
         case .budgetUpdated(let next):
             budget = next
-            if isLoaded { hub.publish(.dataBudgetUpdated(next)) }
+            if isAnnounced { hub.publish(.dataBudgetUpdated(next)) }
         case .classifiedError(let error): handle(error)
         case .depthUnsubscribedExchangesNoted(let reqId, let target, let exchanges, let message):
             if let target {
@@ -980,7 +1067,7 @@ public actor IBBroker: KeelBroker {
             }
         case .messageSkipped(let count, _):
             skippedMessages = count
-            if isLoaded { hub.publish(.gatewayInfoUpdated(makeGatewayInfo())) }
+            if isAnnounced { hub.publish(.gatewayInfoUpdated(makeGatewayInfo())) }
         case .quoteLineShed, .managedAccountsUpdated, .messageRateHalved, .heartbeatTimedOut: break
         case .outageBegan(let at): lastWord = at
         }
@@ -1028,7 +1115,7 @@ public actor IBBroker: KeelBroker {
     }
 
     func publishConnectionDetails() {
-        guard connection.isConnected, let state = connectedState() else { return }
+        guard isAnnounced, connection.isConnected, let state = connectedState() else { return }
         connection = state
         hub.publish([.connectionChanged(state), .gatewayInfoUpdated(makeGatewayInfo())])
     }
@@ -1040,8 +1127,12 @@ public actor IBBroker: KeelBroker {
             account?.apply(value, at: now)
             later(.account)
         case .accountSummary(let row):
+            guard accountSummaryReqId.map({ row.reqId >= $0 }) ?? true else { return }
             account?.apply(row, at: now)
             later(.account)
+        case .accountSummaryEnd(let end):
+            guard accountSummaryReqId.map({ end.reqId >= $0 }) ?? true else { return }
+            arrive(.accountSummary)
         case .accountDataEnd:
             account?.endList()
             arrive(.account)

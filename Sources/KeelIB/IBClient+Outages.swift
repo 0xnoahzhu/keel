@@ -39,6 +39,8 @@ struct IBOutageBook {
 
     mutating func tapeLeft(_ target: String, at now: Date) { tapesAskedAt[target] = now }
 
+    mutating func clearTapes() { tapesAskedAt.removeAll() }
+
     /// How long a tape still has to wait: IB takes one question for one contract in fifteen seconds.
     mutating func pauseOfTape(_ target: String, seconds: TimeInterval, at now: Date) -> TimeInterval {
         guard seconds > 0, let last = tapesAskedAt[target] else { return 0 }
@@ -57,15 +59,16 @@ extension IBClient {
         guard pause > 0 else { return false }
         log.write(.line, "tape-waits", LogFields.naming(request).fields.with(["pause": pause, "why": "asked for a moment ago"]))
         let clock = self.clock
+        let generation = connectionGeneration
         Task { [weak self] in
             guard (try? await clock.sleep(seconds: pause)) != nil else { return }
-            await self?.sendPostponed(request)
+            await self?.sendPostponed(request, generation: generation)
         }
         return true
     }
 
-    private func sendPostponed(_ request: IBRequest) async {
-        guard state.isConnectedToGateway else { return }
+    private func sendPostponed(_ request: IBRequest, generation: UInt64) async {
+        guard generation == connectionGeneration, state.isConnectedToGateway else { return }
         await log.attempt("ask for a tape again") { try await sendLine(request) }
     }
 

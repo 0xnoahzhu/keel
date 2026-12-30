@@ -422,10 +422,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     public func signIn(to accounts: [AccountNumber]) async {
         catchUpAutomaticClockIfDue()
         guard !accounts.isEmpty else { return }
+        let isNewLogin = Set(accounts) != Set(login)
         nextLogin = accounts
         guard isConnectionUp, !isExplicitlyDisconnected else { return }
         takeSignedInAccount()
-        publishAccountOnShow()
+        publishAccountOnShow(includeStreams: isNewLogin)
     }
 
     private func changeBook(to number: AccountNumber) {
@@ -448,7 +449,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     /// The state of the connection first: it says whose the rest is. While the connection is down there is no rest.
-    private func publishAccountOnShow() {
+    private func publishAccountOnShow(includeStreams: Bool = false) {
         var events: [BrokerEvent] = [.connectionChanged(buildConnectionState()), .gatewayInfoUpdated(buildGatewayInfoSnapshot())]
         if isConnectionUp, !isExplicitlyDisconnected {
             let positions = buildPositions(atTick: effectiveQuoteTick)
@@ -457,6 +458,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 .positionsUpdated(accountId: accountId, positions: positions),
                 .ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords)
             ]
+            if includeStreams {
+                events += currentStreamEvents(
+                    atTick: effectiveQuoteTick,
+                    at: currentSimulationTimestamp(forTick: currentTick)
+                )
+            }
         }
         eventHub.publish(events)
     }

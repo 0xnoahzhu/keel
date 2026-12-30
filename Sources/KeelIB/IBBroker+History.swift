@@ -324,7 +324,7 @@ extension IBBroker {
             if line.waiting != nil {
                 secondLines[key]?.waiting?.append(print)
             } else if let bar = addToSecond(print, key: key) {
-                hub.publish(.liveBarUpdated(contract: line.contract, interval: .second1, extendedHours: line.extendedHours, bar: bar))
+                publishLine(.liveBarUpdated(contract: line.contract, interval: .second1, extendedHours: line.extendedHours, bar: bar))
             }
         }
     }
@@ -401,7 +401,7 @@ extension IBBroker {
             barLines[key]?.endings = 0
             barLines[key]?.cutOffAt = nil
             barLines[key]?.foundNothingAt = nil
-            hub.publish(.liveBarUpdated(contract: line.contract, interval: line.interval, extendedHours: line.extendedHours, bar: bar))
+            publishLine(.liveBarUpdated(contract: line.contract, interval: line.interval, extendedHours: line.extendedHours, bar: bar))
         case .errorMessage(let message):
             let error = IBErrorClassifier.classify(message)
             guard !error.isNonFailingNotice else {
@@ -422,7 +422,7 @@ extension IBBroker {
                 barsEnded(key)
             } else {
                 barsEnded(key)
-                if !isEmpty { hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: now)) }
+                if !isEmpty { publishLine(.brokerNotice(code: error.code, message: error.message, timestamp: now)) }
             }
         default: break
         }
@@ -531,7 +531,7 @@ extension IBBroker {
             let missed = bars.filter { $0.timestamp.addingTimeInterval(length) > lostAt }
             // The minutes that were missing, however many charts show them.
             if line.interval == .minute1 { outage?.minutesFilledIn.formUnion(missed.map(\.timestamp)) }
-            hub.publish(missed.map {
+            publishLines(missed.map {
                 .liveBarUpdated(contract: line.contract, interval: line.interval, extendedHours: line.extendedHours, bar: $0)
             })
         }
