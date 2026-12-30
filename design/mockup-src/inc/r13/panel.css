@@ -284,6 +284,17 @@
 .keel .qp-nm{display:flex;align-items:center;gap:6px;margin-top:3px;font-size:11px;line-height:14px;color:var(--muted)}
 .keel .qp-nt{height:17px;padding:0 6px;border-radius:8px;background:var(--ctl-f);font-size:11px;line-height:17px;color:var(--muted)}
 .keel .qp-nt.sym{background:var(--accent-soft);color:var(--accent-ink)}
+.keel .qp-n.go{position:relative;margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:7px;box-shadow:none}
+.keel .qp-n.go::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:1px;background:var(--sep)}
+.keel .qp-n.go:hover{background:var(--ctl-f)}
+.keel .qp-n.read .qp-nh{color:var(--muted)}
+/* one headline opened: its text in the place of the list */
+.keel .qp-art{padding-bottom:14px}
+.keel .qp-ab{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:40px;background:var(--panel)}
+.keel .qp-ah{font-size:17px;font-weight:600;line-height:22px}
+.keel .qp-am{margin-top:4px;font-size:11px;line-height:14px;color:var(--muted)}
+.keel .qp-art p{margin:10px 0 0;font-size:13px;line-height:19px}
+.keel .qp-art p.no{color:var(--muted)}
 .keel .qp-src{margin-top:6px;font-size:11px;line-height:14px;color:var(--muted)}
 
 /* 5. commands: capsules with their key cap, at the bottom, the same on every tab; More (if any) sits on the right edge. Nothing here sends an order */

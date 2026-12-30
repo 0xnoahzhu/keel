@@ -16,6 +16,13 @@
       </div></sc-if>
 
       <sc-if value="{{p.on.news}}" hint-placeholder-val="{{ false }}"><div class="qp-swap qp-news">
-        <sc-for list="{{p.news}}" as="n" hint-placeholder-count="6"><div class="qp-n"><div class="qp-nh">{{n.headline}}</div><div class="qp-nm"><span class="{{n.tagCls}}">{{n.tag}}</span><span>{{n.meta}}</span></div></div></sc-for>
+        <sc-for list="{{p.news}}" as="n" hint-placeholder-count="6"><div class="{{n.cls}}" role="button" tabIndex="0" data-k="{{n.dk}}" onClick="{{n.pick}}" onKeyDown="{{n.key}}"><div class="qp-nh">{{n.headline}}</div><div class="qp-nm"><span class="{{n.tagCls}}">{{n.tag}}</span><span>{{n.meta}}</span></div></div></sc-for>
         <div class="qp-src">{{p.newsSrc}}</div>
+      </div></sc-if>
+
+      <sc-if value="{{p.on.read}}" hint-placeholder-val="{{ false }}"><div class="qp-swap qp-art" data-k="qp-art">
+        <div class="qp-ab"><div class="btn sm" data-k="qp-back" data-tip="Go back to the headlines (Esc)" onClick="{{p.reader.back}}"><svg class="ic s"><use href="#k-chevron-left"/></svg>Back</div></div>
+        <div class="qp-ah sel-text">{{p.reader.head}}</div>
+        <div class="qp-am">{{p.reader.meta}}</div>
+        <sc-for list="{{p.reader.paras}}" as="t" hint-placeholder-count="3"><p class="{{t.cls}}">{{t.t}}</p></sc-for>
       </div></sc-if>

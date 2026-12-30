@@ -352,7 +352,7 @@ const QP = (() => {
       prints: pr.map((t) => ({ time: fm.hmIn(0, t.minute, { sec: t.sec, refDay: 0 }), px: fm.n(t.px, dp), size: fm.n(t.size, 0), venue: venue(t.venue),
         at: t.side === 'buy' ? 'Ask' : t.side === 'sell' ? 'Bid' : 'Mid' })) };
   };
-  const news = (sym, n) => KD.news(sym, n || 6).slice().sort((a, b) => (b.day - a.day) || (b.minute - a.minute)).map((x) => ({ headline: x.headline,
+  const news = (sym, n) => KD.news(sym, n || 6).slice().sort((a, b) => (b.day - a.day) || (b.minute - a.minute)).map((x) => ({ id: x.id, cls: 'qp-n', pick: null, headline: x.headline,
     tag: x.mentions ? sym : 'Market', tagCls: cx('qp-nt', x.mentions && 'sym'), meta: x.providerName + ' · ' + (x.day === 0 && fm.isNY() ? 'Today ' + fm.hmIn(0, x.minute) : fm.wd(fm.toZone(x.day, x.minute).day) + ' ' + fm.hmIn(x.day, x.minute)) }));
 
   // ---- the slice and the board

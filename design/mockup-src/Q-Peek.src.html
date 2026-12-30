@@ -835,7 +835,7 @@ const PK = {
   // R4: closing without opening leaves the Trade page as it was: the selection goes back to the symbol on the page
   close: (A) => {
     const st = A.st, L = PK.lay(A);
-    A.putOwn({ peek: false, at: null });
+    A.putOwn({ peek: false, at: null, qp: Object.assign({}, PK.qpSt(A), { art: null }) });
     if (L.tradeList && st.sel && st.sel.kind === 'symbol' && st.sel.id !== st.nav.sym) A.do.select('symbol', st.nav.sym);
   },
   toggle: (A) => (own_past(A) && !PK.bellOn(A) ? false : A.own.peek === true ? PK.close(A) : PK.look(A)),
@@ -957,6 +957,8 @@ const PK = {
       // R10: a key cap the panel shows is a key: C and O run the command that carries them (Close…, Buy to Close…, Options, Open Chain). B and S are the app's Buy and Sell (hooks.command)
       if (on && !e.shiftKey && /^[co]$/i.test(k)) { const pk0 = PK.peekOf(A); if (pk0.qk) { const m = PK.qp(A, PK.lay(A), pk0, {}), c = m && m.cmds.list.find((x) => x.key === k.toUpperCase()); if (c && c.pick) { c.pick(); return true; } } }
       if (k === ' ') { if (t && t.closest && t.closest('[data-tl]')) return false; if (e.repeat) return true; if (t && t.tagName === 'BUTTON' && t.blur) t.blur(); PK.toggle(A); return true; }
+      // with a headline open Up and Down go through the headlines, not through the list behind
+      if (on && (k === 'ArrowUp' || k === 'ArrowDown')) { const pk0 = PK.peekOf(A); if (PK.artOf(A, pk0)) return PK.artStep(A, pk0, k === 'ArrowUp' ? -1 : 1); }
       const L = PK.lay(A);
       if (on && PK.bellOn(A) && (k === 'ArrowUp' || k === 'ArrowDown')) return PK.step(A, k === 'ArrowUp' ? -1 : 1);
       if (st.sel && st.sel.kind === 'index' && /^Arrow(Left|Right)$/.test(k)) return PK.stripStep(A, k === 'ArrowLeft' ? -1 : 1);
@@ -977,7 +979,7 @@ const PK = {
     },
     // Esc: the preview first, then a modify-mode ticket opened from a tile (its pending change, if any, stays on the order as the ticket left it)
     // with the panel's More menu open, Esc closes only the menu (review F10)
-    esc: (A) => (PK.lay(A).mod ? (A.putOwn({ mod: null }), true) : A.own.peek === true && PK.qpSt(A).menu ? (PK.qpSet(A)({ menu: false }), true) : A.own.peek === true ? (PK.close(A), true) : false),
+    esc: (A) => (PK.lay(A).mod ? (A.putOwn({ mod: null }), true) : A.own.peek === true && PK.qpSt(A).menu ? (PK.qpSet(A)({ menu: false }), true) : A.own.peek === true && PK.artOf(A, PK.peekOf(A)) ? (PK.qpSet(A)({ art: null }), true) : A.own.peek === true ? (PK.close(A), true) : false),
   },
   parts: (A, L, pk, ph) => {
     const st = A.st, pop = st.ui.pop;
@@ -1230,12 +1232,20 @@ const PK = {
   // ── the preview panel of the pattern (r13/PANEL.md). One kind's model is ONE function in r13/kinds/<kind>.js (QK1 position, QK2 option position, QK3 symbol,
   //    QK10 index, QK11 several rows), shared with its kind board; here it gets the selected row, the app's data and what its commands do. ──
   // the empty model: every hole the panel's markup reads, so a frame without a kind still renders
-  QP0: { bodyH: 336, aria: '', bodyCls: 'qp-body', stageCls: '', hasTime: false, plainFacts: false, hasTable: false, on: { overview: false, book: false, news: false, details: false },
+  QP0: { bodyH: 336, aria: '', bodyCls: 'qp-body', stageCls: '', hasTime: false, plainFacts: false, hasTable: false, on: { overview: false, book: false, news: false, read: false, details: false },
     bar: QP.bar({ title: '', kind: '' }), head: QP.head({ sym: '', ans: '', quote: 'none' }), tabs: { show: false, list: [], ranges: [] }, stage: QP.stage(Object.assign(QP.series('SPY', '1D'), { levels: [] })),
-    start: { show: false }, end: { show: false }, facts: [], details: [], book: { asks: [], bids: [], prints: [] }, news: [], newsSrc: '', time: { days: [] }, table: [], cmds: { list: [], menu: [] }, foot: QP.foot(''), rootDown: () => {} },
+    start: { show: false }, end: { show: false }, facts: [], details: [], book: { asks: [], bids: [], prints: [] }, news: [], newsSrc: '', reader: { head: '', meta: '', paras: [], back: () => {} }, time: { days: [] }, table: [], cmds: { list: [], menu: [] }, foot: QP.foot(''), rootDown: () => {} },
   // the panel's own state: its tab, its range and the More menu (kept while the selection walks, as on the kind boards)
   qpSt: (A) => Object.assign({}, QP.START, A.own.qp || {}),
-  qpSet: (A) => (patch) => A.putOwn({ qp: Object.assign({}, PK.qpSt(A), { menu: false }, patch) }),
+  qpSet: (A) => (patch) => A.putOwn({ qp: Object.assign({}, PK.qpSt(A), { menu: false }, 'tab' in patch ? { art: null } : {}, patch) }),
+  // one headline opened in the tab News (the owner, 2026-12-30): its text stands in the place of the list. It belongs to the row it was opened on; what is read is shared with Trade
+  artOf: (A, pk) => { const st = PK.qpSt(A), a = st.art; return A.own.peek === true && st.tab === 'news' && a && a.at === pk.sel.kind + ':' + pk.sel.id ? a.id : null; },
+  artOpen: (A, pk, id) => { PK.qpSet(A)({ art: { id, at: pk.sel.kind + ':' + pk.sel.id } }); A.put('detail', (x) => ({ read: { ...x.read, [id]: true } })); return true; },
+  artStep: (A, pk, d) => { const q = QP.news(pk.sym, 6), i = q.findIndex((n) => n.id === PK.artOf(A, pk)), t = q[i + d]; if (t) PK.artOpen(A, pk, t.id); return true; },
+  // some providers give the headline alone: then one sentence says so in the place of the text
+  artText: (id) => { const a = KD.article(id); if (!a) return null; const F = KD.fmt;
+    return { head: a.headline, meta: a.providerName + ' · ' + (a.day === 0 ? F.hmIn(a.day, a.minute, { tz: true, refDay: 0 }) : F.dateTime(a.day, a.minute, { style: 'short', tz: true })) + (a.syms.length ? ' · ' + a.syms.join(' · ') : ''),
+      paras: a.minute === 630 && a.day === 0 || a.minute === 695 && a.day === 0 ? [{ t: 'IBKR gives only the headline of this article.', cls: 'no' }] : a.paragraphs.map((t) => ({ t, cls: 'sel-text' })) }; },
   // what the panel's commands do in the app: the same actions as the row's own buttons and menus (nothing sends: a trade opens the order window)
   qpGo: (A, pk, peek) => {
     const sym = pk.sym, shut = () => A.putOwn({ peek: false, at: null, bell: null }), alert = () => A.cmd('alert', pk.sel.kind === 'position' && KA.positions(A).some((x) => x.id === pk.sel.id && x.kind === 'OPT') ? { sym, subj: 'opt', pos: pk.sel.id } : pk.sel.kind === 'position' ? { sym, subj: 'pos' } : { sym }); // the New Alert window (part alertwin)
@@ -1278,6 +1288,10 @@ const PK = {
     let m = call(st0);
     if (m && !Object.keys(m.on).some((k) => m.on[k])) m = call(Object.assign({}, st0, { tab: 'overview' }));
     if (!m) return null;
+    const read = A.st.detail.read || {}, id = m.on.news ? PK.artOf(A, pk) : null, art = id ? PK.artText(id) : null;
+    if (m.on.news && m.news) m = Object.assign({}, m, { news: m.news.map((n) => Object.assign({}, n, { dk: 'qp-n-' + n.id, cls: 'qp-n go' + (read[n.id] ? ' read' : ''), pick: () => PK.artOpen(A, pk, n.id),
+      key: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); PK.artOpen(A, pk, n.id); } } })) });
+    if (art) m = Object.assign({}, m, { on: Object.assign({}, m.on, { news: false, read: true }), reader: Object.assign({ back: () => set({ art: null }) }, art) });
     return Object.assign({}, PK.QP0, { plainFacts: true }, m, { on: Object.assign({}, PK.QP0.on, m.on), rootDown: () => { if (st0.menu) set({ menu: false }); } });
   },
   // the market strip: with the panel open a click previews the index without leaving the page (R4); with it closed a click opens it on Trade, as before

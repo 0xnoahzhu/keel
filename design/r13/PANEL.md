@@ -364,6 +364,13 @@ All kinds: body 336 (panel 582) unless the designer reports why not; the facts o
 - **R11. The rail.** Every level on the chart has its entry on the rail: its name, its price, its distance from the last price, and at most one line of consequence. No label sits on the plot; entries never overlap (pitch at least 30 px; the built minimum is 36).
 - **R12. A label says what its figure covers.** Where a figure and the picture could seem to disagree, the label says why ("Regular range" beside a 1D chart of the whole trade date; "94% of a usual day" for volume since 8:00 PM against a whole usual day).
 
+**A headline opens in the preview** (the owner, 2026-12-30). In the tab News a click on a headline opens its text in the place of the list; no window opens and the preview keeps its size.
+- Above the text a button Back. Back or Esc returns to the list; a second Esc closes the preview. The tab News, clicked while a text is open, returns to the list too.
+- While a text is open, Up and Down open the headline above or below; at the ends they do nothing. Otherwise they walk the rows as ever.
+- The text belongs to the row it was opened on: with another row, or after the preview was closed, the list stands there again.
+- A headline that was read is muted. What is read is the same on Trade and in the preview.
+- Under the title: provider, time, symbols. When IBKR gives no text, one sentence stands in its place.
+
 ## 5. Fixed rules of the project
 
 - Stocks, ETFs and their listed options only. Nothing about futures, forex, crypto, bonds or funds. The indexes SPX, NDX, RUT and VIX are read-only context.
