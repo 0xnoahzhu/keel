@@ -80,12 +80,13 @@ extension IBBroker {
         }
         let id = UUID()
         let started = listSequence
+        let startedAt = clock.now
         let task = Task {
             let isRead = await self.performFillsRead(for: number, started: started)
             self.endFillsAsk(id)
             return isRead
         }
-        fillsAsk = ListAsk(id: id, loadNumber: number, task: task)
+        fillsAsk = ListAsk(id: id, loadNumber: number, startedAt: startedAt, task: task)
         return await task.value
     }
 
@@ -368,22 +369,49 @@ extension IBBroker {
         await catchUp()
         guard number == loadNumber else { return false }
         let listed = answer.compactMap { event -> IBOpenOrderEvent? in if case .openOrder(let order) = event { order } else { nil } }
-        let result = registry.sweep(listed: listed, ownClientId: clientId, at: clock.now, book: book, fills: { self.fillSummary(for: $0) }, endMissing: false)
+        let result = registry.sweep(
+            listed: listed, ownClientId: clientId, at: clock.now, book: book,
+            fills: { self.fillSummary(for: $0) }, excluding: Set(lostAnswers.flatMap(\.ids)), endMissing: false
+        )
+        if !result.gone.isEmpty {
+            for done in result.gone {
+                cancelsAsked.remove(done.id)
+                arrive(.cancellation(done.id))
+            }
+            registry.explainSiblings()
+            publishEnds(onlyDueKnownEnds: true)
+            scheduleKnownEnds()
+        }
         publishUnshownIfChanged()
         if isLoaded, listed.contains(where: { (try? book.isGuess(book.resolve($0.contract))) == true }) { later(.positions) }
-        if result.isMissing, isLoaded, isAnnounced, connection.isConnected {
-            if finishedOrdersAsk == nil {
-                let finishedMark = Milestone.mark(UUID())
-                await reach(finishedMark, within: configuration.finishedOrdersSeconds) {
-                    await self.readFinishedOrders()
-                    await self.arrive(finishedMark)
-                }
-            }
+        var stillMissing = result.isMissing
+        if stillMissing, isLoaded, isAnnounced, connection.isConnected {
             if fillsAsk == nil {
                 let fillsMark = Milestone.mark(UUID())
                 await reach(fillsMark, within: configuration.finishedOrdersSeconds) {
                     await self.readFills()
                     await self.arrive(fillsMark)
+                }
+            }
+            guard number == loadNumber else { return false }
+            let filledByFills = registry.finalizeFilledMissing(
+                excluding: Set(lostAnswers.flatMap(\.ids)), at: clock.now, book: book, fills: { self.fillSummary(for: $0) }
+            )
+            if !filledByFills.isEmpty {
+                for done in filledByFills {
+                    cancelsAsked.remove(done.id)
+                    arrive(.cancellation(done.id))
+                }
+                registry.explainSiblings()
+                publishEnds(onlyDueKnownEnds: true)
+                scheduleKnownEnds()
+                stillMissing = registry.hasMissingOpenOrders
+            }
+            if stillMissing, finishedOrdersAsk == nil {
+                let finishedMark = Milestone.mark(UUID())
+                await reach(finishedMark, within: configuration.finishedOrdersSeconds) {
+                    await self.readFinishedOrders()
+                    await self.arrive(finishedMark)
                 }
             }
         }
@@ -417,9 +445,84 @@ extension IBBroker {
             if !hasReadFinishedOrders || ended.contains(where: \.isEndedUnseen) {
                 needsFinishedOrdersRetry = true
             }
-            publishEnds()
+            registry.explainSiblings()
+            publishEnds(onlyDueKnownEnds: true)
+            scheduleKnownEnds()
         }
         scheduleUnseenEnds()
+    }
+
+    /// Publishes known order ends (`orderStatus` / `openOrder` terminal states) that reached `finishedOrdersSeconds`
+    /// (or `reasonSeconds` for refusals without a reason) even while `reqCompletedOrders` is still silent (`A242`).
+    func settleKnownEnds() {
+        knownEndsDueAt = nil
+        guard isLoaded, isAnnounced, connection.isConnected else {
+            cancelLater(.knownEnds)
+            return
+        }
+        registry.explainSiblings()
+        let now = clock.now
+        let lost = lostIds
+        let hadDueKnownEnd = registry.finished.contains { finished in
+            guard let entry = registry[finished.id], entry.knownEndAt != nil,
+                  let deadline = endPublishDeadline(for: entry, lost: lost) else { return false }
+            return deadline <= now.addingTimeInterval(1e-6)
+        }
+        if publishEnds(onlyDueKnownEnds: true), hadDueKnownEnd {
+            needsFinishedOrdersRetry = true
+        }
+        scheduleKnownEnds()
+    }
+
+    func scheduleKnownEnds() {
+        guard isLoaded, isAnnounced, connection.isConnected else {
+            cancelLater(.knownEnds)
+            return
+        }
+        guard let earliest = earliestKnownEndDeadline() else {
+            cancelLater(.knownEnds)
+            return
+        }
+        let remaining = earliest.timeIntervalSince(clock.now)
+        if remaining <= 1e-6 {
+            cancelLater(.knownEnds)
+            settleKnownEnds()
+            return
+        }
+        if let scheduled = knownEndsDueAt, scheduled <= earliest.addingTimeInterval(1e-6), isScheduled(.knownEnds) {
+            return
+        }
+        cancelLater(.knownEnds)
+        knownEndsDueAt = earliest
+        later(.knownEnds, after: remaining)
+    }
+
+    /// The earliest moment at which `entry`'s end may be published without waiting longer for `reqCompletedOrders`
+    /// or a refusal's reason (`A242`). `nil` when `entry` is not eligible yet (already published, lost, or in doubt).
+    private func endPublishDeadline(for entry: IBOrderRegistry.Entry, lost: Set<String>) -> Date? {
+        guard let finished = entry.finished, !entry.isEndPublished, !lost.contains(entry.id),
+              // What IB said about it is told with its end: `settleDoubts`.
+              entry.isKnownToIB && !(finished.outcome == .rejected && entry.rejectReason == nil)
+                || entry.orderId.map({ doubts[$0] == nil }) ?? true else { return nil }
+        let rejectDue: Date? = (finished.outcome == .rejected && entry.rejectReason == nil)
+            ? finished.completedAt?.addingTimeInterval(Self.reasonSeconds)
+            : nil
+        let knownDue: Date? = entry.knownEndAt?.addingTimeInterval(configuration.finishedOrdersSeconds)
+        switch (rejectDue, knownDue) {
+        case (let a?, let b?): return max(a, b)
+        case (let a?, nil): return a
+        case (nil, let b?): return b
+        case (nil, nil): return .distantPast
+        }
+    }
+
+    private func earliestKnownEndDeadline() -> Date? {
+        let lost = lostIds
+        return registry.finished.compactMap { finished -> Date? in
+            guard let entry = registry[finished.id],
+                  let deadline = endPublishDeadline(for: entry, lost: lost) else { return nil }
+            return deadline == .distantPast ? nil : deadline
+        }.min()
     }
 
     func scheduleUnseenEnds() {
@@ -451,7 +554,8 @@ extension IBBroker {
         // This question answers the one that was to follow as well.
         cancelLater(.completedOrders)
         guard canReadOrders, clientState.isUpstreamHealthy else {
-            publishEnds()
+            publishEnds(onlyDueKnownEnds: false)
+            scheduleKnownEnds()
             return false
         }
         let number = loadNumber
@@ -462,12 +566,13 @@ extension IBBroker {
         }
         let id = UUID()
         let started = listSequence
+        let startedAt = clock.now
         let task = Task {
-            let isRead = await self.performFinishedOrdersRead(for: number, started: started)
+            let isRead = await self.performFinishedOrdersRead(for: number, started: started, startedAt: startedAt)
             self.endFinishedOrdersAsk(id)
             return isRead
         }
-        finishedOrdersAsk = ListAsk(id: id, loadNumber: number, task: task)
+        finishedOrdersAsk = ListAsk(id: id, loadNumber: number, startedAt: startedAt, task: task)
         return await task.value
     }
 
@@ -475,7 +580,7 @@ extension IBBroker {
         if finishedOrdersAsk?.id == id { finishedOrdersAsk = nil }
     }
 
-    private func performFinishedOrdersRead(for number: Int, started: Int) async -> Bool {
+    private func performFinishedOrdersRead(for number: Int, started: Int, startedAt: Date) async -> Bool {
         var isRead = false
         let finishedBefore = registry.finished
         var didPublishLists = false
@@ -492,6 +597,7 @@ extension IBBroker {
             await catchUp()
             guard number == loadNumber else { return false }
             if isRead {
+                registry.clearKnownEnd(atOrBefore: startedAt)
                 registry.explainSiblings()
                 let inDoubt = Set(lostAnswers.flatMap(\.ids))
                 _ = registry.finalizeMissing(
@@ -502,7 +608,7 @@ extension IBBroker {
                     book: book,
                     fills: { self.fillSummary(for: $0) }
                 )
-                needsFinishedOrdersRetry = false
+                needsFinishedOrdersRetry = registry.hasUnconfirmedKnownEnd
                 finishedOrdersReadSequence = max(finishedOrdersReadSequence, started)
                 didPublishLists = noteFinishedOrdersAreRead()
             } else if canReadOrders, clientState.isUpstreamHealthy {
@@ -511,12 +617,16 @@ extension IBBroker {
         }
         guard number == loadNumber else { return false }
         if isRead { resolveReadyLostAnswers() }
-        if publishEnds() { didPublishLists = true }
-        // A late finished-orders list may upgrade an already-published unseen row: publish updated lists without a second message (`A240`).
+        if publishEnds(onlyDueKnownEnds: true) { didPublishLists = true }
+        // A late finished-orders list may upgrade an already-published row: publish updated lists without a second message (`A240`, `A242`).
         if isRead, !didPublishLists, isLoaded, isAnnounced, connection.isConnected, registry.finished != finishedBefore {
             hub.publish(orderLists)
         }
         scheduleUnseenEnds()
+        scheduleKnownEnds()
+        if isRead, registry.finished.contains(where: { registry[$0.id]?.knownEndAt != nil && registry[$0.id]?.isEndPublished == false }) {
+            later(.completedOrders, after: min(configuration.settleSeconds, configuration.finishedOrdersSeconds))
+        }
         return isRead
     }
 
@@ -540,20 +650,22 @@ extension IBBroker {
     private var lostIds: Set<String> { Set(lostAnswers.filter { $0.change == nil }.flatMap(\.ids)) }
 
     @discardableResult
-    private func publishEnds() -> Bool {
+    private func publishEnds(onlyDueKnownEnds: Bool = true) -> Bool {
         guard isLoaded else { return false }
         let now = clock.now
         let lost = lostIds
         let news = registry.finished.filter { finished in
-            guard let entry = registry[finished.id], !entry.isEndPublished, !lost.contains(finished.id),
-                  // What IB said about it is told with its end: `settleDoubts`.
-                  entry.isKnownToIB && !(finished.outcome == .rejected && entry.rejectReason == nil)
-                    || entry.orderId.map({ doubts[$0] == nil }) ?? true else { return false }
+            guard let entry = registry[finished.id],
+                  let deadline = endPublishDeadline(for: entry, lost: lost) else { return false }
+            if onlyDueKnownEnds {
+                return deadline <= now.addingTimeInterval(1e-6)
+            }
             // IB says why a little after the order came back.
-            guard finished.outcome == .rejected, entry.rejectReason == nil, let ended = finished.completedAt,
-                  now.timeIntervalSince(ended) < Self.reasonSeconds else { return true }
-            later(.completedOrders, after: Self.reasonSeconds)
-            return false
+            if finished.outcome == .rejected, entry.rejectReason == nil, let ended = finished.completedAt,
+               now.timeIntervalSince(ended) + 1e-6 < Self.reasonSeconds {
+                return false
+            }
+            return true
         }
         guard !news.isEmpty else { return false }
         // Publish `orderLists` first so `liveCompletedOrders` has `isEndedUnseen`/outcome before `.orderUpdated` drives `SentOrderNote` (`A240`).
@@ -561,6 +673,8 @@ extension IBBroker {
         events += news.map { .orderUpdated($0.order) }
         for finished in news {
             registry.markEndPublished(finished.id)
+            cancelsAsked.remove(finished.id)
+            arrive(.cancellation(finished.id))
             switch finished.outcome {
             case .filled: break
             case .cancelled, .expired:
@@ -607,9 +721,13 @@ extension IBBroker {
                 log.write(.order, "held-back", ["id": finished.id, "status": finished.order.status, "why": "its end was told already"])
                 return
             }
-            // The order leaves the list at once; why it ended is told when the finished orders have been read.
+            // The order leaves the list at once; why it ended is told when the finished orders have been read,
+            // or at the latest after `finishedOrdersSeconds` (`A242`).
             hub.publish(.orderUpdated(finished.order))
-            if !isFromFinishedList { later(.completedOrders) }
+            if !isFromFinishedList {
+                later(.completedOrders, after: min(configuration.settleSeconds, configuration.finishedOrdersSeconds))
+                scheduleKnownEnds()
+            }
         }
     }
 
@@ -761,7 +879,8 @@ extension IBBroker {
             ])
             for id in missing { endRejected(id, code: nil, reason: BrokerError.partNeverArrived) }
         }
-        publishEnds()
+        publishEnds(onlyDueKnownEnds: true)
+        scheduleKnownEnds()
     }
 
     /// Orders of an earlier run: IB names them by client and order number, and one that has ended only by what it is.
@@ -873,8 +992,9 @@ extension IBBroker {
         case .requestValidationError where !entry.isKnownToIB,
              .orderRejected, .priceIncrementViolation, .orderConditionRejected, .notTradedAroundTheClock, .earlyConditionUnsupported,
              .unknownContract, .readOnlyAPI, .orderModifyRejected:
-            guard entry.finished == nil else { return made("nothing: the order has ended", of: error, order: entry.id) }
-            if entry.change != nil {
+            let isWaitingForRejectReason = entry.finished?.outcome == .rejected && !entry.isEndPublished && entry.rejectReason == nil
+            guard entry.finished == nil || isWaitingForRejectReason else { return made("nothing: the order has ended", of: error, order: entry.id) }
+            if entry.change != nil, !isWaitingForRejectReason {
                 made("the change is refused", of: error, order: entry.id)
                 noteRefused(entry.id, code: error.code, reason: reason)
                 // The change is refused, although IB had shown it already. The order works on as it was.
@@ -883,7 +1003,7 @@ extension IBBroker {
                     hub.publish(.orderChangeRefused(accountId: accountId, orderId: entry.id, code: error.code, reason: reason))
                 }
                 later(.openOrders)
-            } else if entry.wasChanged || error.category == .orderModifyRejected {
+            } else if (entry.wasChanged || error.category == .orderModifyRejected), !isWaitingForRejectReason {
                 // About the order or about a change of it: only the lists tell.
                 made("the lists will tell", of: error, order: entry.id)
                 registry.note(rejection: reason, on: entry.id)
@@ -1016,6 +1136,7 @@ extension IBBroker {
         hub.publish([.orderUpdated(finished.order)] + orderLists + [
             .orderRejected(accountId: finished.order.accountId, orderId: id, code: code, reason: reason)
         ])
+        scheduleKnownEnds()
     }
 
     /// A message about an order of the account on show: the registry knows no others.

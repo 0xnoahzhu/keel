@@ -71,6 +71,7 @@ public actor IBBroker: KeelBroker {
         case positions
         case openOrders
         case completedOrders
+        case knownEnds
         case unseenEnds
         case executions
         case fill(String)
@@ -162,6 +163,7 @@ public actor IBBroker: KeelBroker {
     struct ListAsk {
         let id: UUID
         let loadNumber: Int
+        let startedAt: Date
         let task: Task<Bool, Never>
     }
 
@@ -265,6 +267,8 @@ public actor IBBroker: KeelBroker {
     var lastSweep: Sweep?
     var finishedOrdersAsk: ListAsk?
     var fillsAsk: ListAsk?
+    /// Earliest deadline currently scheduled on `flushes[.knownEnds]` (`A242`).
+    var knownEndsDueAt: Date?
     /// Monotonic sequence incremented when an order's answer is lost; list reads capture it at start and publish on completion (`A237`).
     var listSequence = 0
     var fillsReadSequence = 0
@@ -643,6 +647,7 @@ public actor IBBroker: KeelBroker {
                 isAnnounced = false
                 for flush in flushes.values { flush.cancel() }
                 flushes = [:]
+                knownEndsDueAt = nil
                 poller?.cancel()
                 poller = nil
                 loseOrderAnswers()
@@ -897,6 +902,7 @@ public actor IBBroker: KeelBroker {
             }
         }
         scheduleUnseenEnds()
+        scheduleKnownEnds()
     }
 
     func connectedState() -> BrokerConnectionState? {
@@ -963,6 +969,7 @@ public actor IBBroker: KeelBroker {
         fillsAsk?.task.cancel()
         fillsAsk = nil
         cancelLater(.unseenEnds)
+        cancelLater(.knownEnds)
         registry.resetMissingCounts()
         poller?.cancel()
         poller = nil
@@ -1384,7 +1391,12 @@ public actor IBBroker: KeelBroker {
         }
     }
 
-    func cancelLater(_ what: Flush) { flushes.removeValue(forKey: what)?.cancel() }
+    func isScheduled(_ what: Flush) -> Bool { flushes[what] != nil }
+
+    func cancelLater(_ what: Flush) {
+        flushes.removeValue(forKey: what)?.cancel()
+        if what == .knownEnds { knownEndsDueAt = nil }
+    }
 
     private func flush(_ what: Flush) async {
         flushes[what] = nil
@@ -1403,6 +1415,7 @@ public actor IBBroker: KeelBroker {
             publishPositions()
         case .openOrders: await sweepOpenOrders()
         case .completedOrders: await readFinishedOrders()
+        case .knownEnds: settleKnownEnds()
         case .unseenEnds: settleUnseenEnds()
         case .executions: await readFills()
         case .fill(let id): publishFill(id)

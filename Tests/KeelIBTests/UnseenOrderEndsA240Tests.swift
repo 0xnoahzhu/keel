@@ -218,11 +218,11 @@ struct UnseenOrderEndsA240Tests {
             }
             #expect(desk.store.gatewayInfo?.knowsFinishedOrders == true)
         case .silent20s, .silent70s, .silentForever:
-            // Must leave liveOpenOrders at ~12.5 s (2.5 s to 2nd sweep + 10 s unseenEndSeconds), well before 60 s.
+            // Wholly filled order leaves working orders on the first complete open-order list without waiting 10 s (A242 P2).
             _ = await desk.stepClock(upTo: 18.0, step: 0.5) { !desk.store.liveOpenOrders.contains { $0.id == stop.id } }
             let settledElapsed = desk.clock.now.timeIntervalSince(connectedAt)
-            #expect(!desk.store.liveOpenOrders.contains { $0.id == stop.id }, "Stop must leave working orders before 60 s")
-            #expect(settledElapsed >= 10.0 && settledElapsed <= 16.0, "Expected ~12.5 s after connect, got \(settledElapsed) s")
+            #expect(!desk.store.liveOpenOrders.contains { $0.id == stop.id }, "Stop must leave working orders on first list")
+            #expect(settledElapsed <= 2.5, "Wholly filled stop must not wait 10 s after reconnect (A242 P2), got \(settledElapsed) s")
         }
 
         let ended = try #require(desk.store.liveCompletedOrders.first { $0.order.id == stop.id })
@@ -233,7 +233,8 @@ struct UnseenOrderEndsA240Tests {
 
         // Let late finished orders arrive (at 20 s or 70 s) or pass 70 s for silentForever.
         if timing == .silent20s {
-            _ = await desk.stepClock(upTo: 15.0, step: 0.5) { desk.store.gatewayInfo?.knowsFinishedOrders == true }
+            let to25 = max(0.0, 25.0 - desk.clock.now.timeIntervalSince(connectedAt))
+            _ = await desk.stepClock(upTo: to25, step: 0.5) { desk.store.gatewayInfo?.knowsFinishedOrders == true }
             #expect(desk.store.gatewayInfo?.knowsFinishedOrders == true)
         } else if timing == .silent70s {
             let to70 = max(0.0, 70.0 - desk.clock.now.timeIntervalSince(connectedAt))
@@ -293,9 +294,11 @@ struct UnseenOrderEndsA240Tests {
             return
         }
 
-        // 20 s, 70 s, forever: settles 10 s after 2nd missing sweep (NOT 60 s).
+        // 20 s, 70 s, forever: partly filled order keeps A240 rules — settles 10 s after 2nd missing sweep (NOT 60 s).
         _ = await desk.stepClock(upTo: 18.0, step: 0.5) { !desk.store.liveOpenOrders.contains { $0.id == order.id } }
+        let settledElapsed = desk.clock.now.timeIntervalSince(connectedAt)
         #expect(!desk.store.liveOpenOrders.contains { $0.id == order.id })
+        #expect(settledElapsed >= 10.0 && settledElapsed <= 16.0, "Partly filled order must settle ~12.5 s after connect, got \(settledElapsed) s")
 
         let endedSilent = try #require(desk.store.liveCompletedOrders.first { $0.order.id == order.id })
         #expect(endedSilent.outcome == .cancelled && endedSilent.isEndedUnseen)

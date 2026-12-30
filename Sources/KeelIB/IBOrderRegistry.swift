@@ -48,6 +48,9 @@ struct IBOrderRegistry {
         var timesMissing = 0
         /// When this working order was first missing from two complete open-order lists in a row (`A240`).
         var missingTwiceAt: Date?
+        /// When IBKR's own message (`openOrder` / `orderStatus`) told Keel that this order ended (`A242`).
+        /// `nil` once finished orders cover it, or for ends discovered from missing open-order sweeps.
+        var knownEndAt: Date?
         /// Ended by `sweep` because neither open nor finished IBKR lists named it (A220).
         var isEndedUnseen = false
         /// Whether its end was told to the app.
@@ -217,7 +220,17 @@ struct IBOrderRegistry {
     /// IB refused an order (`201` and its relatives), or said why it cancelled one (`202`).
     mutating func note(rejection: String? = nil, cancellation: String? = nil, on id: String) {
         if let rejection { entries[id]?.rejectReason = rejection }
-        if let cancellation { entries[id]?.cancelReason = cancellation }
+        if let cancellation {
+            entries[id]?.cancelReason = cancellation
+            if var entry = entries[id], let finished = entry.finished,
+               finished.outcome == .cancelled, !entry.isEndPublished, entry.brokerWords == nil {
+                entry.finished = CompletedOrder(
+                    order: finished.order, completedAt: finished.completedAt,
+                    statusText: Self.plainWords(cancellation, of: finished.order)
+                )
+                entries[id] = entry
+            }
+        }
     }
 
     /// Words of IB about an order that are no refusal by themselves. They can come after the order came back inactive: then they are
@@ -266,6 +279,7 @@ struct IBOrderRegistry {
         cause = "refused"
         entry.status = .inactive
         entry.rejectReason = reason
+        entry.knownEndAt = nil
         // It may have come back inactive already, without the reason.
         entry.finished = nil
         return store(&entry, book: book, now: now)
@@ -328,6 +342,7 @@ struct IBOrderRegistry {
         // real one is news again.
         if entry.status.isWorking, entry.finished != nil {
             entry.finished = nil
+            entry.knownEndAt = nil
             entry.isEndPublished = false
             entry.rejectReason = IBContractMapper.text(event.orderState.rejectReason)
             entry.cancelReason = nil
@@ -347,7 +362,7 @@ struct IBOrderRegistry {
             return .none
         }
         if let permId = entry.permId { forgetUnshown(permId: permId) }
-        return store(&entry, order: order, now: now)
+        return store(&entry, order: order, now: now, isKnownEnd: true)
     }
 
     mutating func apply(_ event: IBOrderStatusEvent, ownClientId: Int32, at now: Date, book: IBContractBook) -> Change {
@@ -381,7 +396,7 @@ struct IBOrderRegistry {
             entry.timesMissing = 0
             entry.missingTwiceAt = nil
         }
-        return store(&entry, book: book, now: now)
+        return store(&entry, book: book, now: now, isKnownEnd: true)
     }
 
     /// A finished order. It may lack its size, its client and its order id; what Keel knew of it before fills the gaps.
@@ -432,6 +447,7 @@ struct IBOrderRegistry {
         entry.whyHeld = nil
         entry.timesMissing = 0
         entry.missingTwiceAt = nil
+        entry.knownEndAt = nil
         entry.isAcknowledged = true
         entry.isKnownToIB = true
         entry.isEndedUnseen = false
@@ -463,6 +479,19 @@ struct IBOrderRegistry {
         }
     }
 
+    /// Clears `knownEndAt` for every order whose known end happened at or before a completed finished-orders request (`A242`).
+    mutating func clearKnownEnd(atOrBefore moment: Date) {
+        for id in arrival {
+            guard let knownAt = entries[id]?.knownEndAt, knownAt <= moment else { continue }
+            entries[id]?.knownEndAt = nil
+        }
+    }
+
+    /// Whether any entry still has a known end not yet covered by a finished-orders reply (`A242`).
+    var hasUnconfirmedKnownEnd: Bool {
+        entries.values.contains { $0.knownEndAt != nil }
+    }
+
     /// Puts words to the orders IB cancelled because the other side of their bracket was filled: IB calls that "Cancelled by Trader"
     /// too (`GATEWAY-FACTS.md`). Runs after a complete list of the finished orders.
     mutating func explainSiblings() {
@@ -483,15 +512,29 @@ struct IBOrderRegistry {
         }
     }
 
-    /// Compares what Keel holds with a complete list of the open orders. Returns whether something is missing from it: then the
-    /// finished orders tell what became of it. An order missing twice is recorded with `missingTwiceAt`; when `endMissing` is true,
-    /// it ends immediately from known fills or as unseen (`A220`, `A240`).
+    /// Whether any open order (shown or unshown) is still missing from the latest open-order list (`A242`).
+    var hasMissingOpenOrders: Bool {
+        entries.values.contains { $0.finished == nil && $0.isAcknowledged && $0.timesMissing > 0 }
+            || unshownEntries.values.contains { $0.timesMissing > 0 }
+    }
+
+    private func isCoveredByFills(_ entry: Entry, fills: FillSummary?) -> Bool {
+        let filled = max(entry.reportedFilled ?? 0, fills?.filled ?? 0)
+        let total = IBOrderMapper.quantity(entry.wire.totalQuantity) ?? entry.order?.totalQuantity ?? 0
+        return total > 0 && filled >= total
+    }
+
+    /// Compares what Keel holds with a complete list of the open orders. An order missing from the list whose known fills
+    /// already cover its whole size ends immediately as filled on that first complete list without waiting for a second list
+    /// or finished orders (`A242`). Any other missing order increments `timesMissing`; missing twice records `missingTwiceAt`
+    /// and, when `endMissing` is true, ends immediately as unseen (`A220`, `A240`).
     mutating func sweep(
         listed: [IBOpenOrderEvent],
         ownClientId: Int32,
         at now: Date,
         book: IBContractBook,
         fills: (Entry) -> FillSummary? = { _ in nil },
+        excluding excludedIds: Set<String> = [],
         endMissing: Bool = true
     ) -> (isMissing: Bool, gone: [CompletedOrder]) {
         let present = Set(listed.compactMap {
@@ -509,6 +552,13 @@ struct IBOrderRegistry {
                 }
                 continue
             }
+            let summary = fills(entry)
+            if !excludedIds.contains(id), isCoveredByFills(entry, fills: summary) {
+                if case .finished(let order) = endMissingEntry(&entry, fills: summary, at: now, book: book) {
+                    gone.append(order)
+                }
+                continue
+            }
             isMissing = true
             entry.timesMissing += 1
             if entry.timesMissing >= 2, entry.missingTwiceAt == nil {
@@ -517,7 +567,7 @@ struct IBOrderRegistry {
             cause = "missing from the list"
             say(entry, "missing")
             if endMissing, entry.timesMissing >= 2 {
-                if case .finished(let order) = endMissingEntry(&entry, fills: fills(entry), at: now, book: book) { gone.append(order) }
+                if case .finished(let order) = endMissingEntry(&entry, fills: summary, at: now, book: book) { gone.append(order) }
             } else {
                 entries[id] = entry
             }
@@ -546,6 +596,27 @@ struct IBOrderRegistry {
             }
         }
         return (isMissing, gone)
+    }
+
+    /// Ends orders already missing from at least one complete open-order list whose known fills now cover their whole size (`A242`).
+    @discardableResult
+    mutating func finalizeFilledMissing(
+        excluding excludedIds: Set<String>,
+        at now: Date,
+        book: IBContractBook,
+        fills: (Entry) -> FillSummary?
+    ) -> [CompletedOrder] {
+        var gone: [CompletedOrder] = []
+        for id in arrival {
+            guard var entry = entries[id], entry.finished == nil, entry.isAcknowledged,
+                  entry.timesMissing >= 1, !excludedIds.contains(id) else { continue }
+            let summary = fills(entry)
+            guard isCoveredByFills(entry, fills: summary) else { continue }
+            if case .finished(let order) = endMissingEntry(&entry, fills: summary, at: now, book: book) {
+                gone.append(order)
+            }
+        }
+        return gone
     }
 
     /// Earliest `missingTwiceAt` among open orders eligible for unseen-end finalization (`A240`).
@@ -652,6 +723,7 @@ struct IBOrderRegistry {
         if let avg = fills?.averagePrice, avg > 0 { entry.averageFillPrice = avg }
         let total = IBOrderMapper.quantity(entry.wire.totalQuantity) ?? entry.order?.totalQuantity ?? 0
         entry.missingTwiceAt = nil
+        entry.knownEndAt = nil
         if total > 0, filled >= total {
             cause = "filled by fills"
             entry.status = .filled
@@ -692,15 +764,16 @@ struct IBOrderRegistry {
         ).capped(at: entry.status.isWorking ? entry.priceCap : nil)
     }
 
-    private mutating func store(_ entry: inout Entry, book: IBContractBook, now: Date) -> Change {
+    private mutating func store(_ entry: inout Entry, book: IBContractBook, now: Date, isKnownEnd: Bool = false) -> Change {
         guard let order = understood(entry, book: book) else { return .none }
-        return store(&entry, order: order, now: now)
+        return store(&entry, order: order, now: now, isKnownEnd: isKnownEnd)
     }
 
-    private mutating func store(_ entry: inout Entry, order: Order, now: Date) -> Change {
+    private mutating func store(_ entry: inout Entry, order: Order, now: Date, isKnownEnd: Bool = false) -> Change {
         let isNews = order != entry.order
         entry.order = order
         if entry.status.isTerminal, entry.finished == nil {
+            if isKnownEnd { entry.knownEndAt = now }
             let finished = CompletedOrder(order: order, completedAt: now, statusText: endWords(of: entry))
             entry.finished = finished
             say(entry, "ended")

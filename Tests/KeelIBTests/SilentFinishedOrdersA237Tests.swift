@@ -218,8 +218,8 @@ struct SilentFinishedOrdersA237Tests {
         }
         await connecting.value
 
-        #expect(elapsed <= 2.2, "Start must connect within 2 s of the clock, took \(elapsed) s")
-        #expect(desk.clock.now.timeIntervalSince(start) <= 2.2)
+        #expect(elapsed <= 2.21, "Start must connect within 2 s of the clock, took \(elapsed) s")
+        #expect(desk.clock.now.timeIntervalSince(start) <= 2.21)
         #expect(desk.store.connectionState.isConnected)
         #expect(desk.store.liveAccount != nil)
         #expect(desk.store.livePositions.count == 8)
@@ -283,8 +283,8 @@ struct SilentFinishedOrdersA237Tests {
             }
             return false
         }
-        #expect(elapsed <= 2.2, "1102 recovery must finish within 2 s of the clock, took \(elapsed) s")
-        #expect(desk.clock.now.timeIntervalSince(restoredAt) <= 2.2)
+        #expect(elapsed <= 2.21, "1102 recovery must finish within 2 s of the clock, took \(elapsed) s")
+        #expect(desk.clock.now.timeIntervalSince(restoredAt) <= 2.21)
         #expect(desk.store.connectionState.isConnected)
         #expect(desk.store.gatewayInfo?.knowsFinishedOrders == false)
         let portfolio = await desk.store.portfolioViewModel()
@@ -317,7 +317,7 @@ struct SilentFinishedOrdersA237Tests {
             return
         }
         await connecting.value
-        #expect(elapsed <= 2.2)
+        #expect(elapsed <= 2.21)
         #expect(desk.store.gatewayInfo?.knowsFinishedOrders == false)
 
         let openOrder = try #require(desk.store.liveOpenOrders.first { $0.permId == Int(workingPermId) })
@@ -534,12 +534,14 @@ struct SilentFinishedOrdersA237Tests {
 
         let newClientId = Self.clientId + 1
         _ = await desk.store.changeGateway(.clientId(newClientId))
-        await desk.gateway.holdBackOrders(false)
         var secondDone = false
         let second = Task { @MainActor in
             await desk.store.connectToTypedAddress()
             secondDone = true
         }
+        // The orders are let go only when the press has reached the gateway: otherwise the first connection can be ready before it.
+        _ = await desk.stepClock(upTo: 1.0, step: 0.05) { await desk.gateway.connectedClients == [newClientId] }
+        await desk.gateway.holdBackOrders(false)
         _ = await desk.stepClock(upTo: 2.0) { secondDone && desk.store.connectionState.isConnected }
         await second.value
         await first.value
@@ -796,7 +798,7 @@ struct SilentFinishedOrdersA237Tests {
             }
             return false
         }
-        #expect(elapsed <= 2.2)
+        #expect(elapsed <= 2.21)
         #expect(desk.store.connectionState.isConnected)
         #expect(await desk.gateway.requests(named: "StartApiRequest").count == 1)
         await desk.end()

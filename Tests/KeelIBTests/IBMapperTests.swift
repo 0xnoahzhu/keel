@@ -327,6 +327,59 @@ struct IBMapperTests {
         #expect(byClientOrder?.id == "order-55")
     }
 
+    @Test("A242 P1/P2: sweep ends wholly filled orders on first missing list while partial fills wait, and knownEndAt tracks IBKR terminal messages")
+    func firstSweepFilledAndKnownEndAtA242() throws {
+        var registry = IBOrderRegistry(accountId: "DU0000000")
+        let book = IBContractBook()
+        _ = registry.apply(Self.event(920, orderId: 815), ownClientId: 1, at: Self.now, book: book)
+        _ = registry.apply(Self.event(921, orderId: 816), ownClientId: 1, at: Self.now, book: book)
+        _ = registry.apply(Self.event(922, orderId: 817), ownClientId: 1, at: Self.now, book: book)
+
+        // First missing sweep: 920 is wholly covered by fills (10/10), 921 is partly filled (4/10), 922 is excluded (in doubt).
+        let first = registry.sweep(
+            listed: [], ownClientId: 1, at: Self.now, book: book,
+            fills: { entry in
+                switch entry.permId {
+                case 920: IBOrderRegistry.FillSummary(filled: 10, averagePrice: 210.0, latestAt: Self.now)
+                case 921: IBOrderRegistry.FillSummary(filled: 4, averagePrice: 209.0, latestAt: Self.now)
+                case 922: IBOrderRegistry.FillSummary(filled: 10, averagePrice: 208.0, latestAt: Self.now)
+                default: nil
+                }
+            },
+            excluding: ["perm-922"],
+            endMissing: false
+        )
+        #expect(first.isMissing)
+        #expect(first.gone.map(\.id) == ["perm-920"])
+        #expect(first.gone.first?.outcome == .filled && first.gone.first?.isEndedUnseen == false)
+        #expect(registry["perm-920"]?.knownEndAt == nil)
+        #expect(registry.open.map(\.id) == ["perm-921", "perm-922"])
+
+        // When 921 receives its remaining fills after already missing once, finalizeFilledMissing settles it without a second sweep.
+        let laterFilled = registry.finalizeFilledMissing(excluding: ["perm-922"], at: Self.now.addingTimeInterval(1), book: book) { entry in
+            entry.permId == 921 ? IBOrderRegistry.FillSummary(filled: 10, averagePrice: 209.5, latestAt: Self.now.addingTimeInterval(1)) : nil
+        }
+        #expect(laterFilled.map(\.id) == ["perm-921"] && laterFilled.first?.outcome == .filled)
+        #expect(registry.open.map(\.id) == ["perm-922"])
+
+        // Explicit orderStatus Cancelled sets knownEndAt; 202 note updates statusText before publish; clearKnownEnd clears up to startedAt.
+        let cancelTime = Self.now.addingTimeInterval(2)
+        let cancelStatus = IBOrderStatusEvent(
+            orderId: 817, status: "Cancelled", filled: 0, remaining: 10, avgFillPrice: 0,
+            permId: 922, parentId: 0, lastFillPrice: 0, clientId: 1, whyHeld: nil, mktCapPrice: nil
+        )
+        guard case .finished = registry.apply(cancelStatus, ownClientId: 1, at: cancelTime, book: book) else {
+            Issue.record("Expected explicit cancel to finish perm-922"); return
+        }
+        #expect(registry["perm-922"]?.knownEndAt == cancelTime)
+        registry.note(cancellation: "Canceled by system", on: "perm-922")
+        #expect(registry["perm-922"]?.finished?.statusText == "Canceled by system")
+        registry.clearKnownEnd(atOrBefore: cancelTime.addingTimeInterval(-0.5))
+        #expect(registry["perm-922"]?.knownEndAt == cancelTime)
+        registry.clearKnownEnd(atOrBefore: cancelTime)
+        #expect(registry["perm-922"]?.knownEndAt == nil)
+    }
+
     @Test("A preview answers like an order and is none")
     func previewsAreNoOrders() {
         var registry = IBOrderRegistry(accountId: "DU0000000")
