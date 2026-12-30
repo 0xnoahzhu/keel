@@ -3,6 +3,13 @@
 What changed in each released version of Keel, newest first.
 Release notes in English and Simplified Chinese stay on GitHub.
 
+## 0.0.7 - 2026-12-30
+
+- In Positions the mark of an order always stays on the line of its symbol.
+- A narrowed column leaves its room free at the right, behind the last column.
+- The last column of Positions can be dragged narrower too.
+- A narrow window no longer cuts the last column of Positions.
+
 ## 0.0.6 - 2026-12-30
 
 - A headline in the preview opens its text; Back or Esc returns to the list.

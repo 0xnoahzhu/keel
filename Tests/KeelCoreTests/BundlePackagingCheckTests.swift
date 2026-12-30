@@ -277,7 +277,7 @@ struct BundlePackagingCheckTests {
         #expect(plist["CFBundleDisplayName"] as? String == "Keel")
         #expect(plist["CFBundleExecutable"] as? String == "KeelApp")
         #expect(plist["CFBundlePackageType"] as? String == "APPL")
-        #expect(plist["CFBundleShortVersionString"] as? String == "0.0.6")
+        #expect(plist["CFBundleShortVersionString"] as? String == "0.0.7")
         #expect(plist["CFBundleVersion"] as? String == "1")
         #expect(plist["LSMinimumSystemVersion"] as? String == "27.0")
         #expect(plist["NSHighResolutionCapable"] as? Bool == true)
