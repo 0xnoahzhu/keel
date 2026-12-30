@@ -115,16 +115,29 @@ public final class UpdateInstaller: ReleaseInstalling, Sendable {
             link?.closingInOrder()
             return link != nil
         }
-        // Quit in the middle of a download, or after the person had called the closing off: nothing stays behind.
-        guard !isHandedOver, hasLeavings.withLock({ $0 }) else { return }
-        try? FileManager.default.removeItem(at: downloads)
-        try? places.removeFolder()
+        // Quit in the middle of a download, while ready without confirmation, or after the person had called the closing off: nothing stays behind.
+        guard !isHandedOver else { return }
+        removeLeavings()
     }
 
     public func stayOpen() {
         link.withLock {
             $0?.letGo()
             $0 = nil
+        }
+    }
+
+    public func discard() {
+        let isHandedOver = link.withLock { $0 != nil }
+        guard !isHandedOver else { return }
+        removeLeavings()
+    }
+
+    private func removeLeavings() {
+        guard hasLeavings.withLock({ $0 }) else { return }
+        try? FileManager.default.removeItem(at: downloads)
+        if (try? places.removeFolder()) != nil {
+            hasLeavings.withLock { $0 = false }
         }
     }
 

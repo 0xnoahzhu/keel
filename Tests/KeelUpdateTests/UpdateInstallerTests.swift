@@ -169,6 +169,35 @@ struct UpdateInstallerTests {
         #expect(it.log.entries.contains { $0.event == "update-called-off" })
     }
 
+    @Test("A236: discard and ordinary quit while ready remove .Keel Update without touching Keel.app")
+    func readyDiscardAndOrdinaryQuit() async throws {
+        // 1. Discarding a ready update (e.g. when a newer version is found) removes .Keel Update and lets a newer prepare succeed.
+        let it = try Try()
+        let installer = try it.installer(HandedOver(it.archive))
+        #expect(await it.verdict(installer, try it.release()) == nil)
+        #expect(FileManager.default.fileExists(atPath: it.places.waiting.path(percentEncoded: false)))
+        #expect(!FileManager.default.fileExists(atPath: it.downloads.path(percentEncoded: false)))
+
+        installer.discard()
+        #expect(Try.names(it.places.app.deletingLastPathComponent()) == ["Keel.app"])
+        #expect(!FileManager.default.fileExists(atPath: it.places.folder.path(percentEncoded: false)))
+        #expect(try AppProver.version(of: it.places.app).displayString == "0.0.1")
+        // Idempotent second discard.
+        installer.discard()
+        #expect(Try.names(it.places.app.deletingLastPathComponent()) == ["Keel.app"])
+
+        // 2. Ordinary quit while ready (closingInOrder without handOver) removes .Keel Update and installs nothing.
+        let it2 = try Try()
+        let installer2 = try it2.installer(HandedOver(it2.archive))
+        #expect(await it2.verdict(installer2, try it2.release()) == nil)
+        #expect(FileManager.default.fileExists(atPath: it2.places.waiting.path(percentEncoded: false)))
+        installer2.closingInOrder()
+        #expect(Try.names(it2.places.app.deletingLastPathComponent()) == ["Keel.app"])
+        #expect(!FileManager.default.fileExists(atPath: it2.places.folder.path(percentEncoded: false)))
+        #expect(try AppProver.version(of: it2.places.app).displayString == "0.0.1")
+        #expect(!it2.log.entries.contains { $0.event == "update-handed-over" })
+    }
+
     @Test("The installer of a finished build does not install over a copy that is signed ad hoc")
     func adHoc() async throws {
         let it = try Try()

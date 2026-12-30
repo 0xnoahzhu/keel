@@ -30,13 +30,15 @@ public enum ReleaseUpdateState: Sendable, Hashable {
     case available(ReleaseInfo)
     case offline
     case downloading(ReleaseInfo, percent: Int)
+    /// Downloaded and proved; waits for the user to confirm before Keel restarts (`A236`).
+    case ready(ReleaseInfo)
     case reopening(ReleaseInfo)
     /// Update was pressed and nothing was changed; the exact reason stands in the log (`A193`).
     case refused(ReleaseInfo, ReleaseRefusal)
 
     public var release: ReleaseInfo? {
         switch self {
-        case .available(let info), .downloading(let info, _), .reopening(let info), .refused(let info, _):
+        case .available(let info), .downloading(let info, _), .ready(let info), .reopening(let info), .refused(let info, _):
             return info
         case .idle, .checking, .upToDate, .offline:
             return nil
@@ -52,7 +54,7 @@ public enum ReleaseUpdateState: Sendable, Hashable {
         switch self {
         case .checking, .downloading, .reopening:
             return true
-        case .idle, .upToDate, .available, .offline, .refused:
+        case .idle, .upToDate, .available, .offline, .ready, .refused:
             return false
         }
     }
@@ -63,8 +65,10 @@ public struct AboutPagePresentation: Sendable, Hashable {
     public enum PrimaryAction: Sendable, Hashable {
         case check
         case openRelease(URL)
-        /// Keel puts the new version in place itself (`A193`).
+        /// Downloads and proves the new version (`A193`, `A236`).
         case install
+        /// Hands over the ready version and restarts Keel (`A236`).
+        case restart
     }
 
     public let appName: String
@@ -155,12 +159,19 @@ public struct AboutPagePresentation: Sendable, Hashable {
             isButtonEnabled = false
             primaryAction = .install
 
+        case .ready(let release):
+            statusText = localizer.slotted("about.ready", ["v": release.version.displayString])
+            buttonTitle = localizer.string("about.restart")
+            isButtonPrimary = true
+            isButtonEnabled = true
+            primaryAction = .restart
+
         case .reopening:
             statusText = localizer.string("about.reopening")
-            buttonTitle = localizer.string("about.update")
+            buttonTitle = localizer.string("about.restart")
             isButtonPrimary = false
             isButtonEnabled = false
-            primaryAction = .install
+            primaryAction = .restart
 
         case .refused(let release, let refusal):
             let key = switch refusal {
@@ -180,15 +191,17 @@ public struct AboutPagePresentation: Sendable, Hashable {
         let statusRoom = [
             statusText, localizer.string("about.offline"), localizer.slotted("about.upToDateOn", ["t": anotherDay]),
             localizer.slotted("about.availableSize", ["v": anyVersion, "size": state.release?.formattedSize ?? "88.8 MB"]),
+            localizer.slotted("about.ready", ["v": anyVersion]),
             localizer.slotted("about.notVerified", ["v": anyVersion]), localizer.slotted("about.noSpace", ["v": anyVersion]),
             localizer.string("about.notAllowed")
         ].compactMap(\.self)
-        let buttonRoom = ["about.check", "about.tryAgain", "about.update"].map { localizer.string($0) }
+        let buttonRoom = ["about.check", "about.tryAgain", "about.update", "about.restart"].map { localizer.string($0) }
 
-        // It stays while the new version is downloaded: an order can be begun meanwhile. A button that only opens the browser closes nothing.
+        // Belongs to the button that closes Keel: shown when ready and while downloading as the next step, not in plain available (`A236`).
+        // A button that only opens the browser closes nothing.
         let closesKeel = switch state {
-        case .available, .downloading: willCloseOnUpdate
-        case .idle, .checking, .upToDate, .offline, .reopening, .refused: false
+        case .downloading, .ready: willCloseOnUpdate
+        case .idle, .checking, .upToDate, .available, .offline, .reopening, .refused: false
         }
         let lostOrdersWarning: String?
         if closesKeel, unsentOrderDraftCount > 0 {
@@ -270,6 +283,7 @@ public final class ReleaseUpdateDesk {
     /// Only an ordinary Keel has one (`AppDelegate`); tests hand in theirs.
     var installer: (any ReleaseInstalling)?
     private var updateTask: Task<Void, Never>?
+    private var isDiscardingReady = false
     private var placeToReturnTo: ReleaseCheckCache.PlaceToReturnTo?
     private weak var store: KeelStore?
 
@@ -379,6 +393,10 @@ public final class ReleaseUpdateDesk {
         updateTask?.cancel()
         updateTask = nil
         pendingNoticeRelease = nil
+        if case .ready = updateState {
+            updateState = nil
+            installer?.discard()
+        }
     }
 
     public func willSleep() {
@@ -422,7 +440,7 @@ public final class ReleaseUpdateDesk {
         case .upToDate, .offline:
             checkState = restingState()
             notifyChanged()
-        case .idle, .checking, .available, .downloading, .reopening, .refused:
+        case .idle, .checking, .available, .downloading, .ready, .reopening, .refused:
             break
         }
     }
@@ -453,6 +471,8 @@ public final class ReleaseUpdateDesk {
             } else {
                 openLink(release.pageURL, reason: "update")
             }
+        case .ready(let release):
+            restartToUpdate(release)
         case .refused(let release, _):
             tryAgain(release)
         case .idle, .upToDate, .offline:
@@ -462,9 +482,9 @@ public final class ReleaseUpdateDesk {
         }
     }
 
-    // MARK: Putting a new version in place (`A193`)
+    // MARK: Putting a new version in place (`A193`, `A236`)
 
-    /// Downloads, proves and hands over, then closes Keel in the ordinary way. A second press finds the first one at work.
+    /// Downloads and proves the new version, then waits in `.ready` until the person confirms. A second press finds the first one at work.
     private func update(to release: ReleaseInfo) {
         guard updateTask == nil, let installer else { return }
         updateState = .downloading(release, percent: 0)
@@ -476,7 +496,7 @@ public final class ReleaseUpdateDesk {
             do {
                 try await installer.prepare(release, progress: tell)
                 try Task.checkCancellation()
-                await self?.closeAndHandOver(release)
+                self?.becameReady(release)
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.updateEnded(with: error, release)
@@ -490,17 +510,43 @@ public final class ReleaseUpdateDesk {
         notifyChanged()
     }
 
-    /// The new version lies ready beside this one. From here on Keel only closes.
-    private func closeAndHandOver(_ release: ReleaseInfo) async {
-        guard let installer, let store else { return }
+    private func becameReady(_ release: ReleaseInfo) {
+        updateTask = nil
+        updateState = .ready(release)
+        log.write(.do, "update-ready", ["version": release.version.displayString])
+        notifyChanged()
+    }
+
+    /// The person pressed Restart to Update: hand over the proved version and close Keel (`A236`).
+    private func restartToUpdate(_ release: ReleaseInfo) {
+        guard updateTask == nil, !isDiscardingReady, installer != nil, store != nil else { return }
         updateState = .reopening(release)
         notifyChanged()
+        updateTask = Task { @MainActor [weak self] in
+            await self?.closeAndHandOver(release)
+        }
+    }
+
+    /// The new version lies ready beside this one. From here on Keel only closes.
+    private func closeAndHandOver(_ release: ReleaseInfo) async {
+        guard let installer, let store else {
+            updateTask = nil
+            return
+        }
+        if updateState != .reopening(release) {
+            updateState = .reopening(release)
+            notifyChanged()
+        }
         do {
             try await installer.handOver(release)
         } catch {
             return updateEnded(with: error, release)
         }
-        guard !Task.isCancelled else { return installer.stayOpen() }
+        guard !Task.isCancelled else {
+            updateTask = nil
+            installer.stayOpen()
+            return
+        }
         let place = store.navigation
         cache.placeToReturnTo = .init(page: place.page.rawValue, symbol: place.activeSymbol, tradeSubView: place.tradeSubView.rawValue)
         await cacheStore.save(cache)
@@ -539,8 +585,7 @@ public final class ReleaseUpdateDesk {
     public func quitWasCalledOff() -> ReleaseInfo? {
         guard case .reopening(let release) = updateState else { return nil }
         installer?.stayOpen()
-        updateState = nil
-        checkState = .available(release)
+        updateState = .ready(release)
         cache.placeToReturnTo = nil
         log.write(.do, "update-waits", ["version": release.version.displayString])
         notifyChanged()
@@ -551,11 +596,18 @@ public final class ReleaseUpdateDesk {
     /// The person answered that question with Quit: the version that lay ready is put in place after all.
     public func quitAfterAll(for release: ReleaseInfo) {
         guard updateTask == nil else { return }
-        updateTask = Task { @MainActor [weak self] in await self?.closeAndHandOver(release) }
+        guard case .ready(let ready) = updateState, ready == release else {
+            quitKeel?()
+            return
+        }
+        restartToUpdate(release)
     }
 
-    /// Keel ends now, its files are written: the helper may begin.
+    /// Keel ends now, its files are written: the helper may begin, or a ready unconfirmed copy is thrown away.
     public func keelIsClosing() {
+        if case .ready = updateState {
+            updateState = nil
+        }
         installer?.closingInOrder()
     }
 
@@ -637,13 +689,25 @@ public final class ReleaseUpdateDesk {
         await task.value
     }
 
-    /// Preview/test-only state override (used by snapshots and unit tests to inspect every state, including Downloading and Opening again).
+    /// Preview/test-only state override (used by snapshots and unit tests to inspect every state, including Downloading, Ready and Opening again).
     public func setStateForPreview(_ next: ReleaseUpdateState) {
         switch next {
-        case .downloading, .reopening, .refused: updateState = next
+        case .downloading, .ready, .reopening, .refused: updateState = next
         case .idle, .checking, .upToDate, .available, .offline: (checkState, updateState) = (next, nil)
         }
         notifyChanged()
+    }
+
+    private func discardReadyIfNeeded() async {
+        guard case .ready(let ready) = updateState else { return }
+        isDiscardingReady = true
+        defer { isDiscardingReady = false }
+        if let installer {
+            await Task.detached(priority: .utility) { installer.discard() }.value
+        }
+        if case .ready(let current) = updateState, current == ready {
+            updateState = nil
+        }
     }
 
     // MARK: - Core Check Logic
@@ -664,7 +728,7 @@ public final class ReleaseUpdateDesk {
         switch prior {
         case .upToDate, .offline:
             return true
-        case .idle, .checking, .available, .downloading, .reopening, .refused:
+        case .idle, .checking, .available, .downloading, .ready, .reopening, .refused:
             return false
         }
     }
@@ -778,11 +842,15 @@ public final class ReleaseUpdateDesk {
                 cache.etag = etag
             }
             if let cached = cache.availableRelease, cached.version > currentVersion {
+                if case .ready(let ready) = updateState, ready.version != cached.version {
+                    await discardReadyIfNeeded()
+                }
                 await cacheStore.save(cache)
                 checkState = .available(cached)
                 notifyChanged()
                 await handleAvailableRelease(cached, isManual: wasManual)
             } else {
+                await discardReadyIfNeeded()
                 cache.availableRelease = nil
                 await cacheStore.save(cache)
                 applyNoNewVersion(checkedAt: finishedAt, wasManual: wasManual, stateBeforeCheck: stateBeforeCheck)
@@ -791,6 +859,7 @@ public final class ReleaseUpdateDesk {
 
         case 404:
             // 404 = no release published yet = up to date.
+            await discardReadyIfNeeded()
             rateLimitedUntil = nil
             cache.availableRelease = nil
             cache.lastCheckedAt = finishedAt
@@ -823,18 +892,24 @@ public final class ReleaseUpdateDesk {
                 if release.version > currentVersion {
                     // A refusal was said of the version before it.
                     if case .refused(let refused, _) = updateState, refused.version != release.version { updateState = nil }
+                    // A ready copy of another version is thrown away; the same version stays ready (`A236`).
+                    if case .ready(let ready) = updateState, ready.version != release.version {
+                        await discardReadyIfNeeded()
+                    }
                     cache.availableRelease = release
                     await cacheStore.save(cache)
                     checkState = .available(release)
                     notifyChanged()
                     await handleAvailableRelease(release, isManual: wasManual)
                 } else {
+                    await discardReadyIfNeeded()
                     cache.availableRelease = nil
                     await cacheStore.save(cache)
                     applyNoNewVersion(checkedAt: finishedAt, wasManual: wasManual, stateBeforeCheck: stateBeforeCheck)
                 }
 
             case .ignored(let reason):
+                await discardReadyIfNeeded()
                 log.write(.error, "release-ignored", ["reason": reason])
                 cache.availableRelease = nil
                 cache.lastCheckedAt = finishedAt
@@ -861,6 +936,7 @@ public final class ReleaseUpdateDesk {
 
     private func handleAvailableRelease(_ release: ReleaseInfo, isManual: Bool) async {
         guard cache.notifiedVersion != release.version else { return }
+        if case .ready(let ready) = updateState, ready.version == release.version { return }
         if isManual, let store, store.auxiliaryWindow("settings")?.settingsPane == .about {
             // The user is already looking at Settings › About: record as told without popping a redundant capsule.
             cache.notifiedVersion = release.version

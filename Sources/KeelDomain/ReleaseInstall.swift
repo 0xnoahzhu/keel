@@ -79,4 +79,6 @@ public protocol ReleaseInstalling: Sendable {
     func closingInOrder()
     /// Keel stays open: the helper goes away and changes nothing.
     func stayOpen()
+    /// Removes a downloaded copy that has not been handed over, when a newer version arrives or Keel quits normally (`A236`).
+    func discard()
 }

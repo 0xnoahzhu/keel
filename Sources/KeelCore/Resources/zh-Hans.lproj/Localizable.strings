@@ -6110,3 +6110,7 @@
 "ticket.fact.throughMarketDelayed" = "限价越过延时价格 %@（%@）：实时市价可能已在不同价位。";
 "ticket.fact.throughStop" = "限价越过止损价 %@（%@）：一旦触及止损价便会立即成交。";
 "ticket.fact.throughTrigger" = "限价越过触发价 %@（%@）：一旦触及触发价便会立即成交。";
+
+/* A236 */
+"about.ready" = "{v} 已下载完成";
+"about.restart" = "重新启动以更新";

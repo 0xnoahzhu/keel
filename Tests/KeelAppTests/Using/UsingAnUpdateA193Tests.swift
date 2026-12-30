@@ -26,6 +26,7 @@ private final class SlowInstaller: ReleaseInstalling, Sendable {
     func handOver(_ release: ReleaseInfo) async throws { calls.withLock { $0.append("hand over") } }
     func closingInOrder() { calls.withLock { $0.append("closing") } }
     func stayOpen() { calls.withLock { $0.append("stay open") } }
+    func discard() { calls.withLock { $0.append("discard") } }
 }
 
 @Suite("A193: a person presses Update", .serialized)
@@ -79,6 +80,50 @@ struct UsingAnUpdateA193Tests {
         }
     }
 
+    @Test("A236: clicking Update downloads to ready without closing, in both languages; clicking Restart to Update hands over and closes once")
+    func updateThenRestartConfirmation() async throws {
+        try await AppUser.opensKeel { user in
+            let installer = SlowInstaller(), quits = Mutex(0), desk = user.store.releaseUpdate
+            desk.installer = installer
+            desk.willCloseOnUpdate = true
+            desk.quitKeel = { quits.withLock { $0 += 1 } }
+            try await user.chooses("Keel", "About Keel")
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            desk.setStateForPreview(.available(try Self.release()))
+            await user.settle()
+            let about = try #require(user.controller.settingsWindowController.aboutView)
+            @MainActor func says(_ text: String) -> Bool { user.drawnTexts(in: about).contains { $0.text.contains(text) } }
+
+            try await user.click("Update")
+            #expect(await user.waits { says("Downloading 55%") })
+            #expect(!about.actionButton.isEnabled && about.actionButton.title == "Update")
+            installer.gate.continuation.yield()
+            #expect(await user.waits { says("0.0.2 is ready") })
+            await user.settle()
+            #expect(about.actionButton.title == "Restart to Update" && about.actionButton.role == .primary && about.actionButton.isEnabled)
+            #expect(about.accessibilityLabel() == "Keel Version 0.0.1, 0.0.2 is ready")
+            #expect(quits.withLock { $0 } == 0)
+            #expect(installer.calls.withLock { $0 } == ["prepare"])
+
+            // Switch to Chinese live while ready: status, button, and VoiceOver label translate cleanly with no cut-off text.
+            try await user.store.changeSetting(.language(.simplifiedChinese))
+            await user.settle()
+            #expect(says("0.0.2 \u{5DF2}\u{4E0B}\u{8F7D}\u{5B8C}\u{6210}")) // 0.0.2 is ready
+            #expect(about.actionButton.title == "\u{91CD}\u{65B0}\u{542F}\u{52A8}\u{4EE5}\u{66F4}\u{65B0}") // Restart to Update
+            #expect(about.accessibilityLabel() == "Keel \u{7248}\u{672C} 0.0.1\u{3001}0.0.2 \u{5DF2}\u{4E0B}\u{8F7D}\u{5B8C}\u{6210}")
+            #expect(user.drawnTexts(in: about).filter(\.isCutOff).isEmpty)
+
+            // Switch back to English and confirm Restart to Update.
+            try await user.store.changeSetting(.language(.english))
+            await user.settle()
+            try await user.click("Restart to Update")
+            #expect(await user.waits { quits.withLock { $0 } == 1 })
+            await user.settle()
+            #expect(says("Opening again\u{2026}") && about.actionButton.title == "Restart to Update" && !about.actionButton.isEnabled)
+            #expect(installer.calls.withLock { $0 } == ["prepare", "hand over"])
+        }
+    }
+
     @Test("Pictures of every state of an update, dark and light, in both languages, at both widths, with no text cut off")
     func pictures() async throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -87,10 +132,12 @@ struct UsingAnUpdateA193Tests {
         let release = try Self.release()
         let states: [(String, ReleaseUpdateState, Bool)] = [
             ("available", .available(release), false), ("downloading", .downloading(release, percent: 55), false),
+            ("ready", .ready(release), false),
             ("reopening", .reopening(release), false), ("offline", .offline, false),
             ("not-verified", .refused(release, .notVerified), false), ("no-space", .refused(release, .noSpace), false), ("not-allowed", .refused(release, .notAllowed), false),
-            // The order stays open from here on.
-            ("available-order", .available(release), true), ("downloading-order", .downloading(release, percent: 55), true)
+            // The order stays open from here on: warning shows in downloading and ready, not in plain available.
+            ("available-order", .available(release), true), ("downloading-order", .downloading(release, percent: 55), true),
+            ("ready-order", .ready(release), true)
         ]
         for (code, language) in [("en", AppLanguageChoice.english), ("zh", .simplifiedChinese)] {
             let clock = TestClock(), broker = SimulatedBroker(clock: clock)
@@ -130,7 +177,7 @@ struct UsingAnUpdateA193Tests {
         }
     }
 
-    @Test("A229: lost-orders warning appears live on Settings › About when canInstall finishes after opening")
+    @Test("A229, A236: lost-orders warning stays hidden in plain available and appears live in ready and downloading when canInstall finishes")
     func lostOrdersWarningAppearsWhenCanInstallFinishes() async throws {
         try await AppUser.opensKeel { user in
             let desk = user.store.releaseUpdate
@@ -141,7 +188,8 @@ struct UsingAnUpdateA193Tests {
             changed.quantity = 8
             user.store.updateOrderDraft(changed)
             #expect(user.store.unsentOrderDraftCount == 1)
-            desk.setStateForPreview(.available(try Self.release()))
+            let release = try Self.release()
+            desk.setStateForPreview(.available(release))
 
             try await user.chooses("Keel", "About Keel")
             await user.turns(to: try #require(await user.opensWindow("settings")))
@@ -149,9 +197,16 @@ struct UsingAnUpdateA193Tests {
             let about = try #require(user.controller.settingsWindowController.aboutView)
             #expect(about.model.lostOrdersWarning == nil)
 
-            // Simulate background CodeProof check finishing while Settings › About is already open.
+            // Simulate background CodeProof check finishing while Settings › About is open in plain available:
+            // primaryAction becomes .install, and warning stays hidden because Update only downloads.
             desk.willCloseOnUpdate = true
             user.store.bumpVersion()
+            await user.settle()
+            #expect(about.model.primaryAction == .install)
+            #expect(about.model.lostOrdersWarning == nil)
+
+            // Once downloading or ready, the warning appears live.
+            desk.setStateForPreview(.ready(release))
             await user.settle()
             #expect(about.model.lostOrdersWarning == "The order you were writing will be lost")
             #expect(user.drawnTexts(in: about).contains { $0.text.contains("The order you were writing will be lost") })

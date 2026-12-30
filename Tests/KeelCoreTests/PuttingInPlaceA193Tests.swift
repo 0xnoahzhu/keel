@@ -42,6 +42,7 @@ final class ScriptedInstaller: ReleaseInstalling, Sendable {
 
     func closingInOrder() { note("closing") }
     func stayOpen() { note("stay open") }
+    func discard() { note("discard") }
 }
 
 private final class Answers: ReleaseTransportProtocol, Sendable {
@@ -110,7 +111,7 @@ struct PuttingInPlaceA193Tests {
         store.releaseUpdate.presentation(localizer: Localizer(language: language), unsentOrderDraftCount: store.unsentOrderDraftCount)
     }
 
-    @Test("One press downloads and closes Keel once, however often it is pressed; the percents only rise")
+    @Test("One press downloads into ready without closing; Restart to Update hands over and closes Keel once; percents only rise")
     func oneWay() async throws {
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
         let installer = ScriptedInstaller { $0.prepare = { progress in
@@ -126,6 +127,13 @@ struct PuttingInPlaceA193Tests {
             #expect(!page(store).isButtonEnabled && page(store).releaseNotes == ["One line"])
             store.releaseUpdate.pressPrimaryAction()
             open.yield()
+            #expect(await Self.until { page(store).statusText == "0.0.2 is ready" })
+            #expect(quits.count == 0)
+            #expect(page(store).buttonTitle == "Restart to Update" && page(store).isButtonPrimary && page(store).isButtonEnabled)
+            #expect(page(store).primaryAction == .restart && page(store).releaseNotes == ["One line"])
+            #expect(installer.calls == ["prepare 0.0.2"])
+            store.releaseUpdate.pressPrimaryAction()
+            store.releaseUpdate.pressPrimaryAction()
             #expect(await Self.until { quits.count == 1 })
             #expect(page(store).statusText == "Opening again\u{2026}" && !page(store).isButtonEnabled)
             #expect(installer.calls == ["prepare 0.0.2", "hand over 0.0.2"])
@@ -135,7 +143,7 @@ struct PuttingInPlaceA193Tests {
         }
     }
 
-    @Test("A refusal has one sentence, in both languages, and Try Again asks GitHub anew and goes on", arguments: [
+    @Test("A refusal has one sentence, in both languages, and Try Again asks GitHub anew and downloads to ready", arguments: [
         (ReleaseRefusal.notVerified, "0.0.2 could not be verified", "0.0.2 \u{6CA1}\u{6709}\u{901A}\u{8FC7}\u{9A8C}\u{8BC1}"),
         (.noSpace, "Not enough space for 0.0.2", "\u{7A7A}\u{95F4}\u{4E0D}\u{591F}\u{FF0C}\u{88C5}\u{4E0D}\u{4E0B} 0.0.2"), // Not enough space for 0.0.2
         // No right to replace the Keel in this folder
@@ -150,6 +158,9 @@ struct PuttingInPlaceA193Tests {
             #expect(page(store).buttonTitle == "Try Again" && page(store, .simplifiedChinese).buttonTitle == "\u{91CD}\u{8BD5}")
             #expect(page(store).isButtonEnabled && page(store).lostOrdersWarning == nil && quits.count == 0)
             installer.script.withLock { $0.prepare = nil }
+            store.releaseUpdate.pressPrimaryAction()
+            #expect(await Self.until { page(store).statusText == "0.0.2 is ready" })
+            #expect(quits.count == 0 && installer.calls == ["prepare 0.0.2", "prepare 0.0.2"])
             store.releaseUpdate.pressPrimaryAction()
             #expect(await Self.until { quits.count == 1 })
             #expect(installer.calls == ["prepare 0.0.2", "prepare 0.0.2", "hand over 0.0.2"])
@@ -184,10 +195,13 @@ struct PuttingInPlaceA193Tests {
         }
     }
 
-    @Test("A helper that refuses leaves Keel open")
+    @Test("A helper that refuses after Restart to Update leaves Keel open")
     func helperRefuses() async throws {
         let installer = ScriptedInstaller { $0.handOver = .refused(.notVerified, why: "the helper: refused") }
         try await opens(installer) { store, quits, _ in
+            store.releaseUpdate.pressPrimaryAction()
+            #expect(await Self.until { page(store).statusText == "0.0.2 is ready" })
+            #expect(quits.count == 0)
             store.releaseUpdate.pressPrimaryAction()
             #expect(await Self.until { page(store).statusText == "0.0.2 could not be verified" })
             #expect(quits.count == 0)
@@ -208,26 +222,31 @@ struct PuttingInPlaceA193Tests {
             store.releaseUpdate.pressPrimaryAction()
             #expect((store.effects.urlOpener as? SilentURLOpener)?.openedURLs.map(\.absoluteString) == ["https://github.com/0xnoahzhu/keel/releases/tag/v0.0.2"])
             #expect(installer.calls.isEmpty)
-            // Now it could, and the line is there, also while it downloads.
+            // In plain available, Update only downloads so there is no warning; downloading and ready warn (`A236`).
             store.releaseUpdate.willCloseOnUpdate = true
-            #expect(page(store).lostOrdersWarning == "The order you were writing will be lost")
+            #expect(page(store).lostOrdersWarning == nil)
             let release = try #require(store.releaseUpdate.state.release)
             store.releaseUpdate.setStateForPreview(.downloading(release, percent: 3))
+            #expect(page(store).lostOrdersWarning == "The order you were writing will be lost")
+            store.releaseUpdate.setStateForPreview(.ready(release))
             #expect(page(store).lostOrdersWarning == "The order you were writing will be lost")
             store.releaseUpdate.setStateForPreview(.available(ReleaseInfo(version: release.version, tag: "v0.0.2", sizeBytes: 1, pageURL: release.pageURL, notes: .empty)))
             #expect(page(store).lostOrdersWarning == nil && page(store).primaryAction == .openRelease(release.pageURL))
         }
     }
 
-    @Test("A question before quitting stops the update; Quit after all goes on with it, and staying changes nothing")
+    @Test("A question before quitting stops the update; Quit after all goes on with it, and staying keeps ready")
     func question() async throws {
         let installer = ScriptedInstaller()
         try await opens(installer) { store, quits, _ in
             #expect(store.releaseUpdate.quitWasCalledOff() == nil)
             store.releaseUpdate.pressPrimaryAction()
+            #expect(await Self.until { page(store).statusText == "0.0.2 is ready" })
+            #expect(store.releaseUpdate.quitWasCalledOff() == nil)
+            store.releaseUpdate.pressPrimaryAction()
             #expect(await Self.until { quits.count == 1 })
             let waits = try #require(store.releaseUpdate.quitWasCalledOff())
-            #expect(page(store).buttonTitle == "Update" && page(store).isButtonEnabled)
+            #expect(page(store).buttonTitle == "Restart to Update" && page(store).isButtonEnabled)
             #expect(installer.calls.last == "stay open")
             store.releaseUpdate.quitAfterAll(for: waits)
             #expect(await Self.until { quits.count == 2 })
@@ -282,6 +301,8 @@ struct PuttingInPlaceA193Tests {
         defer { try? FileManager.default.removeItem(at: root) }
         try await opens(ScriptedInstaller(), at: root) { store, quits, _ in
             await store.selectSymbol("MSFT", page: .trade, tradeSubView: .optionChain)
+            store.releaseUpdate.pressPrimaryAction()
+            #expect(await Self.until { page(store).statusText == "0.0.2 is ready" })
             store.releaseUpdate.pressPrimaryAction()
             #expect(await Self.until { quits.count == 1 })
         }
@@ -341,6 +362,8 @@ struct PuttingInPlaceA193Tests {
             await store.releaseUpdate.checkNow(isManual: true)
             _ = await Self.until { store.releaseUpdate.willCloseOnUpdate }
             store.releaseUpdate.pressPrimaryAction()
+            #expect(await Self.until { page(store).statusText == "0.0.2 is ready" })
+            store.releaseUpdate.pressPrimaryAction()
             #expect(await Self.until { quits.count == 1 })
             await store.shutdown()
         }
@@ -378,6 +401,8 @@ struct PuttingInPlaceA193Tests {
             store.openSettings(pane: .about)
             await store.releaseUpdate.checkNow(isManual: true)
             _ = await Self.until { store.releaseUpdate.willCloseOnUpdate }
+            store.releaseUpdate.pressPrimaryAction()
+            #expect(await Self.until { page(store).statusText == "0.0.2 is ready" })
             store.releaseUpdate.pressPrimaryAction()
             #expect(await Self.until { quits.count == 1 })
             await store.shutdown()

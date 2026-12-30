@@ -6110,3 +6110,7 @@
 "ticket.fact.throughMarketDelayed" = "Limit is %@ through the delayed price (%@): the live market may be elsewhere.";
 "ticket.fact.throughStop" = "Limit is %@ through the stop price (%@): once the stop is reached, it fills at once.";
 "ticket.fact.throughTrigger" = "Limit is %@ through the trigger price (%@): once the trigger is reached, it fills at once.";
+
+/* A236 */
+"about.ready" = "{v} is ready";
+"about.restart" = "Restart to Update";

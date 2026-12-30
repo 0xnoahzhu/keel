@@ -196,20 +196,32 @@ struct AboutAndUpdateA192Tests {
         #expect(dlZh.statusText == "\u{6B63}\u{5728}\u{4E0B}\u{8F7D} 55%") // Downloading 55%
         #expect(!dlZh.isButtonPrimary && !dlZh.isButtonEnabled)
 
-        // Opening again (exists in view model, Update button grey/disabled)
+        // Ready (A236: downloaded and proved, waiting for Restart to Update confirmation)
+        let readyEn = AboutPagePresentation.build(currentVersion: v001, state: .ready(release), localizer: en, now: nowDate, willCloseOnUpdate: true)
+        #expect(readyEn.statusText == "0.0.2 is ready")
+        #expect(readyEn.buttonTitle == "Restart to Update" && readyEn.isButtonPrimary && readyEn.isButtonEnabled)
+        #expect(readyEn.primaryAction == .restart && readyEn.releaseNotesTitle == "New in 0.0.2")
+        let readyZh = AboutPagePresentation.build(currentVersion: v001, state: .ready(release), localizer: zh, now: nowDate, willCloseOnUpdate: true)
+        #expect(readyZh.statusText == "0.0.2 \u{5DF2}\u{4E0B}\u{8F7D}\u{5B8C}\u{6210}") // 0.0.2 is ready
+        #expect(readyZh.buttonTitle == "\u{91CD}\u{65B0}\u{542F}\u{52A8}\u{4EE5}\u{66F4}\u{65B0}" && readyZh.isButtonPrimary && readyZh.isButtonEnabled) // Restart to Update
+
+        // Opening again (Restart to Update button grey/disabled)
         let openEn = AboutPagePresentation.build(currentVersion: v001, state: .reopening(release), localizer: en, now: nowDate)
         #expect(openEn.statusText == "Opening again\u{2026}")
-        #expect(openEn.buttonTitle == "Update" && !openEn.isButtonPrimary && !openEn.isButtonEnabled)
+        #expect(openEn.buttonTitle == "Restart to Update" && !openEn.isButtonPrimary && !openEn.isButtonEnabled)
         let openZh = AboutPagePresentation.build(currentVersion: v001, state: .reopening(release), localizer: zh, now: nowDate)
         #expect(openZh.statusText == "\u{6B63}\u{5728}\u{91CD}\u{65B0}\u{6253}\u{5F00}\u{2026}") // Opening again...
 
-        // Unsent-order warning: hidden in A192 (willCloseOnUpdate == false), built and verified when true
+        // Unsent-order warning (A236): hidden in plain available (Update only downloads) and when willCloseOnUpdate == false; shown in ready & downloading
         #expect(AboutPagePresentation.build(currentVersion: v001, state: .available(release), localizer: en, now: nowDate, unsentOrderDraftCount: 2, willCloseOnUpdate: false).lostOrdersWarning == nil)
-        #expect(AboutPagePresentation.build(currentVersion: v001, state: .available(release), localizer: en, now: nowDate, unsentOrderDraftCount: 0, willCloseOnUpdate: true).lostOrdersWarning == nil)
-        #expect(AboutPagePresentation.build(currentVersion: v001, state: .available(release), localizer: en, now: nowDate, unsentOrderDraftCount: 1, willCloseOnUpdate: true).lostOrdersWarning == "The order you were writing will be lost")
-        #expect(AboutPagePresentation.build(currentVersion: v001, state: .available(release), localizer: en, now: nowDate, unsentOrderDraftCount: 3, willCloseOnUpdate: true).lostOrdersWarning == "The 3 orders you were writing will be lost")
-        #expect(AboutPagePresentation.build(currentVersion: v001, state: .available(release), localizer: zh, now: nowDate, unsentOrderDraftCount: 1, willCloseOnUpdate: true).lostOrdersWarning == "\u{6B63}\u{5728}\u{586B}\u{5199}\u{7684}\u{8BA2}\u{5355}\u{5C06}\u{4F1A}\u{4E22}\u{5931}")
-        #expect(AboutPagePresentation.build(currentVersion: v001, state: .available(release), localizer: zh, now: nowDate, unsentOrderDraftCount: 2, willCloseOnUpdate: true).lostOrdersWarning == "\u{6B63}\u{5728}\u{586B}\u{5199}\u{7684} 2 \u{7B14}\u{8BA2}\u{5355}\u{5C06}\u{4F1A}\u{4E22}\u{5931}")
+        #expect(AboutPagePresentation.build(currentVersion: v001, state: .available(release), localizer: en, now: nowDate, unsentOrderDraftCount: 2, willCloseOnUpdate: true).lostOrdersWarning == nil)
+        #expect(AboutPagePresentation.build(currentVersion: v001, state: .ready(release), localizer: en, now: nowDate, unsentOrderDraftCount: 2, willCloseOnUpdate: false).lostOrdersWarning == nil)
+        #expect(AboutPagePresentation.build(currentVersion: v001, state: .ready(release), localizer: en, now: nowDate, unsentOrderDraftCount: 0, willCloseOnUpdate: true).lostOrdersWarning == nil)
+        #expect(AboutPagePresentation.build(currentVersion: v001, state: .ready(release), localizer: en, now: nowDate, unsentOrderDraftCount: 1, willCloseOnUpdate: true).lostOrdersWarning == "The order you were writing will be lost")
+        #expect(AboutPagePresentation.build(currentVersion: v001, state: .ready(release), localizer: en, now: nowDate, unsentOrderDraftCount: 3, willCloseOnUpdate: true).lostOrdersWarning == "The 3 orders you were writing will be lost")
+        #expect(AboutPagePresentation.build(currentVersion: v001, state: .ready(release), localizer: zh, now: nowDate, unsentOrderDraftCount: 1, willCloseOnUpdate: true).lostOrdersWarning == "\u{6B63}\u{5728}\u{586B}\u{5199}\u{7684}\u{8BA2}\u{5355}\u{5C06}\u{4F1A}\u{4E22}\u{5931}")
+        #expect(AboutPagePresentation.build(currentVersion: v001, state: .ready(release), localizer: zh, now: nowDate, unsentOrderDraftCount: 2, willCloseOnUpdate: true).lostOrdersWarning == "\u{6B63}\u{5728}\u{586B}\u{5199}\u{7684} 2 \u{7B14}\u{8BA2}\u{5355}\u{5C06}\u{4F1A}\u{4E22}\u{5931}")
+        #expect(AboutPagePresentation.build(currentVersion: v001, state: .downloading(release, percent: 55), localizer: en, now: nowDate, unsentOrderDraftCount: 1, willCloseOnUpdate: true).lostOrdersWarning == "The order you were writing will be lost")
     }
 
     // MARK: - 2. Clock schedule: 30 s, 4 h, sleep/wake, manual reset, single-flight

@@ -23,7 +23,7 @@ struct AboutTwoLinesA208Tests {
         let states: [ReleaseUpdateState] = [
             .idle(lastCheckedAt: nil), .idle(lastCheckedAt: now), .idle(lastCheckedAt: now.addingTimeInterval(-86_400)), .checking,
             .upToDate(checkedAt: now), .upToDate(checkedAt: now.addingTimeInterval(-86_400)), .offline, .available(release),
-            .downloading(release, percent: 55), .reopening(release),
+            .downloading(release, percent: 55), .ready(release), .reopening(release),
             .refused(release, .notVerified), .refused(release, .noSpace), .refused(release, .notAllowed)
         ]
         for language in [SupportedLanguage.english, .simplifiedChinese] {

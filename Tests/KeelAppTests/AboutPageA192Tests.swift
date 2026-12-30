@@ -120,6 +120,7 @@ struct AboutPageA192Tests {
             ("available-no-notes", .available(noNotesRelease)),
             ("offline", .offline),
             ("downloading", .downloading(release, percent: 55)),
+            ("ready", .ready(release)),
             ("reopening", .reopening(release))
         ]
 
