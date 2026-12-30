@@ -3115,7 +3115,7 @@ extension KeelStore {
                 colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
                 isFrozen: col.isLive && !text.isEmpty && (isFrozen || standing != nil),
                 flashDirection: flash,
-                isEditable: isQtyEditable,
+                isEditable: isQtyEditable && isEditMode,
                 isCellSelected: isQtySelected,
                 isActivelyEditing: isQtyEditing,
                 editingText: isQtyEditing ? portfolioState.activeCellEdit?.text : nil,
@@ -3123,7 +3123,7 @@ extension KeelStore {
                 pendingFromText: nil,
                 pendingToText: nil,
                 extraLegCountBadge: nil,
-                tooltip: isQtyEditable ? localizer.string("portfolio.changeQuantityTip")
+                tooltip: isQtyEditable && isEditMode ? localizer.string("portfolio.changeQuantityTip")
                     : col == .dilutedCost && row.dilutedCost == nil ? dilutedCostViewModel(of: row.position)?.reason
                     : col == .earnings && value != .meaningless && value != .missing ? localizer.string("tradeDetail.tip.earnings")
                     : (col == .last && !row.isOption ? localizer.closeHelp(quote(for: row.contract), symbol: row.underlyingSymbol) : nil) ?? (col.isLive ? standing : nil)

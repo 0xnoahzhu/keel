@@ -5773,13 +5773,13 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 let tr = owner.positionsTracks[fOrd]
                 let cellRect = CGRect(x: tr.x, y: wholeRow.minY, width: tr.width, height: wholeRow.height)
                 guard cellRect.contains(point) else { continue }
-                let editCol = tr.editableColumn ?? (tr.columnId == .quantity ? .quantity : nil)
-                if let editCol {
+                // Only the columns made for editing take a figure: the quantity of a position is not one of them (`A244`).
+                if let editCol = tr.editableColumn {
                     if clickCount == 2 {
                         if owner.onBeginCellEdit?(pid, editCol) == true {
                             return
                         }
-                    } else if tr.editableColumn != nil {
+                    } else {
                         owner.onSelectEditableCell?(pid, editCol)
                         return
                     }

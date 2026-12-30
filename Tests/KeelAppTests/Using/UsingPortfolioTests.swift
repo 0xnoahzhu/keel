@@ -709,35 +709,6 @@ struct UsingPortfolioTests {
 
     // MARK: - A44: the lists of Portfolio say everything they know
 
-    @Test("N44: a double click on the quantity of a position opens a field, and Return parks what is typed as a draft", arguments: [1440.0, 960])
-    func quantityCanBeTyped(width: Double) async throws {
-        try await AppUser.opensKeel(width: width) { user in
-            let page = user.portfolio, table = page.tableView.positionsTableView
-            let row = try #require(page.viewModel.positionsTab.rows.firstIndex { $0.underlyingSymbol == "MSFT" })
-            let column = try #require(table.tableColumns.firstIndex { $0.title == "Position" })
-            let cell = table.rect(ofColumn: column).intersection(table.rect(ofRow: row))
-            let point = table.convert(CGPoint(x: cell.midX, y: cell.midY), to: user.window.contentView)
-            try await user.doubleClick(.at(point.x, point.y))
-            #expect(user.keyboardOwner.text == "120")
-            #expect(user.sees(.kind(NSTextField.self, in: PortfolioTableView.self)))
-            await user.press("a", .command)
-            await user.type("150")
-            #expect(user.keyboardOwner.text == "150")
-            await user.press(.return)
-            #expect(user.store.navigation.page == .portfolio)
-            #expect(!user.sees(.kind(NSTextField.self, in: PortfolioTableView.self)))
-            #expect(user.drawnTexts().contains { $0.text.contains("Buy 30 MSFT") })
-            #expect(!user.drawnTexts().contains { $0.text.contains("Type the quantity") })
-
-            // Add on the row opens the draft, as the note says. Nothing was sent.
-            #expect(user.store.liveOpenOrders.filter(\.status.isWorking).count == 4)
-            try await user.rightClick(.row("MSFT", in: PortfolioTableView.self))
-            try await user.click(.row("Add to Position…"))
-            #expect(await user.waits { user.draft != nil })
-            #expect(user.draft?.quantity == 30 && user.draft?.side == .buy)
-        }
-    }
-
     @Test("N45: a click beside the figures of the account leaves all of them where they are")
     func accountFiguresStay() async throws {
         try await AppUser.opensKeel { user in
