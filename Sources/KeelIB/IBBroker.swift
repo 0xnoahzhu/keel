@@ -23,6 +23,11 @@ public struct IBBrokerConfiguration: Sendable {
     public var optionAnswerSeconds: TimeInterval = 10
     /// How long the first account and positions may take before Keel goes on without them.
     public var loadSeconds: TimeInterval = 15
+    /// How long a start or recovery waits for the finished orders (`reqCompletedOrders`) before going on without them (`A237`).
+    public var finishedOrdersSeconds: TimeInterval = 2
+    /// How long after an order is missing from two complete open-order lists in a row Keel waits for finished orders
+    /// (`reqCompletedOrders`) before ending it from known fills or as unseen (`A240`).
+    public var unseenEndSeconds: TimeInterval = 10
     /// The pauses between the attempts to connect again; the last one repeats.
     public var reconnectPauses: [TimeInterval] = [1, 2, 4, 8, 15, 30]
     public var autoReconnect = true
@@ -66,6 +71,7 @@ public actor IBBroker: KeelBroker {
         case positions
         case openOrders
         case completedOrders
+        case unseenEnds
         case executions
         case fill(String)
         case quoteVenues
@@ -98,6 +104,17 @@ public actor IBBroker: KeelBroker {
         var told: OrderExecution?
     }
 
+    /// Summary execution reported by IB for a combination (`BAG`) order as a whole, used only to reconcile combo order fill totals (`A240`).
+    struct ComboFill {
+        let permId: Int64
+        let clientId: Int32
+        let orderId: Int32
+        let quantity: Decimal
+        let price: Double
+        let timestamp: Date
+        let correction: Int
+    }
+
     /// Somebody who waits for IB's first word on an order.
     struct OrderWaiter {
         /// Only an order that shows the change is an answer to it.
@@ -116,6 +133,8 @@ public actor IBBroker: KeelBroker {
         let ids: [String]
         let change: IBOrderRegistry.Entry.Change?
         let sentAt: Date
+        /// All three lists (fills, open orders, finished orders) must be read at or after this sequence before resolving (`A237`).
+        let afterSequence: Int
     }
 
     /// An exercise or a lapse that left Keel. IB confirms none, and may refuse one after a while.
@@ -136,6 +155,13 @@ public actor IBBroker: KeelBroker {
     struct Sweep {
         let id: UUID
         var hasBegun = false
+        let task: Task<Bool, Never>
+    }
+
+    /// A single in-flight list request (`reqCompletedOrders` or `reqExecutions`), bound to its `loadNumber` (`A237`).
+    struct ListAsk {
+        let id: UUID
+        let loadNumber: Int
         let task: Task<Bool, Never>
     }
 
@@ -208,10 +234,14 @@ public actor IBBroker: KeelBroker {
     var lastPositions: [Position] = []
     var lastFigures: AccountFigures?
     var fills: [String: Fill] = [:]
+    var comboFills: [String: ComboFill] = [:]
     var fillOrder: [String] = []
     var hasReadFills = false
     /// Fills before this moment are no news.
     var firstLoad = Date.distantPast
+    /// Tracks whether account-level live P&L has been published and whether an update arrived while unannounced (`A237`).
+    var hadPublishedAccountPnL = false
+    var pendingAccountPnL = false
 
     // Orders
     var book = IBContractBook()
@@ -233,12 +263,22 @@ public actor IBBroker: KeelBroker {
     /// The option exercises of today, by their number.
     var exercises: [Int32: SentExercise] = [:]
     var lastSweep: Sweep?
+    var finishedOrdersAsk: ListAsk?
+    var fillsAsk: ListAsk?
+    /// Monotonic sequence incremented when an order's answer is lost; list reads capture it at start and publish on completion (`A237`).
+    var listSequence = 0
+    var fillsReadSequence = 0
+    var ordersReadSequence = 0
+    var finishedOrdersReadSequence = 0
     /// `false` when a Gateway in Read-Only mode refused to show orders.
     var canReadOrders = true
     /// Whether IBKR's list of open orders has come to its end on this connection (`A107`).
     var hasReadOrders = false
     /// Whether IBKR's list of finished orders has come to its end on this connection (`A220`).
     var hasReadFinishedOrders = false
+    /// Set when a list read failed/timed out or an unseen end happened while connected, so polling retries once (`A240`).
+    var needsFinishedOrdersRetry = false
+    var needsFillsRetry = false
 
     // Lines
     var quoteLines: [String: QuoteLine] = [:]
@@ -336,6 +376,8 @@ public actor IBBroker: KeelBroker {
         listener?.cancel()
         reconnector?.cancel()
         poller?.cancel()
+        finishedOrdersAsk?.task.cancel()
+        fillsAsk?.task.cancel()
         for flush in flushes.values { flush.cancel() }
         for line in depthLines.values { line.gapRenewalTask?.cancel() }
     }
@@ -347,6 +389,11 @@ public actor IBBroker: KeelBroker {
     public nonisolated func eventFeed() -> BrokerEventFeed { hub.feed() }
 
     public func connectionState() async -> BrokerConnectionState { connection }
+
+    public func hasOpenSession() async -> Bool {
+        if connection.isConnected { return true }
+        return await client.state.isUpstreamHealthy
+    }
 
     public func gatewayInfo() async -> GatewayInfoSnapshot { makeGatewayInfo() }
 
@@ -395,6 +442,8 @@ public actor IBBroker: KeelBroker {
         if wanted == nil, isWaitingForServers { return }
         // IBKR has come back behind this connection, and what it has is being loaded: another connection would end that.
         if wanted == nil, reconnector != nil, let outage, !outage.isTransport { return }
+        // A session is already open and loading at this address: leave it alone (`A237`).
+        if wanted == nil, await client.state.isUpstreamHealthy { return }
         reconnector?.cancel()
         reconnector = nil
         let isRecovery = outage != nil
@@ -465,10 +514,24 @@ public actor IBBroker: KeelBroker {
         reconnector = nil
         poller?.cancel()
         poller = nil
+        finishedOrdersAsk?.task.cancel()
+        finishedOrdersAsk = nil
+        fillsAsk?.task.cancel()
+        fillsAsk = nil
         outage = nil
         isLoaded = false
         isAnnounced = false
         bufferedLineEvents = []
+        hasReadFills = false
+        hasReadOrders = false
+        hasReadFinishedOrders = false
+        needsFinishedOrdersRetry = false
+        needsFillsRetry = false
+        fillsReadSequence = 0
+        ordersReadSequence = 0
+        finishedOrdersReadSequence = 0
+        hadPublishedAccountPnL = false
+        pendingAccountPnL = false
         connection = .disconnected
         accountSummaryReqId = nil
         cancelRefusals = [:]
@@ -557,8 +620,14 @@ public actor IBBroker: KeelBroker {
         isGatewayReadOnly = snapshot.isReadOnlyAPI
         isPausedByCompetingSession = snapshot.isPausedByCompetingSession
         canReadOrders = true
+        hasReadFills = false
         hasReadOrders = false
         hasReadFinishedOrders = false
+        needsFinishedOrdersRetry = false
+        needsFillsRetry = false
+        fillsReadSequence = 0
+        ordersReadSequence = 0
+        finishedOrdersReadSequence = 0
         // Keel gave up in the middle of an outage, and somebody has connected anew: it is the same outage.
         if outage == nil, var unfinished = unfinishedOutage {
             (unfinished.isUnloaded, unfinished.hasNoLines) = (false, true)
@@ -598,7 +667,8 @@ public actor IBBroker: KeelBroker {
             // IBKR can still refuse those of the other accounts of this login. Another login has numbers of its own.
             exercises = exercises.filter { named.contains($0.value.request.accountId) }
             (doubts, changeDoubts) = ([:], [:])
-            (fills, fillOrder, positionLines, lastFigures, lastPositions) = ([:], [], [:], nil, [])
+            (fills, comboFills, fillOrder, positionLines, lastFigures, lastPositions) = ([:], [:], [], [:], nil, [])
+            (hadPublishedAccountPnL, pendingAccountPnL) = (false, false)
         }
         if isNewConnection {
             prepareMarketLinesForNewConnection(isNewLogin: isNewLogin)
@@ -667,7 +737,11 @@ public actor IBBroker: KeelBroker {
         guard number == loadNumber, connection.isConnected else { throw BrokerError.notConnected }
         if isNewConnection {
             await resolveLostAnswers()
-            await openLinesAgain(all: true)
+            let lines = Milestone.mark(UUID())
+            await reach(lines, within: configuration.loadSeconds) {
+                await self.openLinesAgain(all: true)
+                await self.arrive(lines)
+            }
             if outage != nil { await waitForBarHistories() }
             await catchUp()
             guard number == loadNumber, connection.isConnected else { throw BrokerError.notConnected }
@@ -719,11 +793,17 @@ public actor IBBroker: KeelBroker {
     }
 
     /// The fills come first: they name the permanent number of an order whose answer was lost. While IB's servers are away nobody
-    /// answers, so nothing is asked.
+    /// answers, so nothing is asked. Each list is bounded so a silent answer holds up neither start nor recovery (`A116`, `A237`).
     private func readOrdersAndFills() async {
+        let number = loadNumber
         if clientState.isUpstreamHealthy {
-            let areRead = await readFills()
-            outage?.fillsWereRead = areRead
+            outage?.fillsWereRead = false
+            let fillsMark = Milestone.mark(UUID())
+            await reach(fillsMark, within: configuration.loadSeconds) {
+                let areRead = await self.readFills()
+                await self.noteFillsReadForOutage(areRead, number: number)
+                await self.arrive(fillsMark)
+            }
         }
         if clientState.isUpstreamHealthy {
             // A silent list holds the account up for `loadSeconds`, not for the whole patience of a question: it follows when it comes,
@@ -734,7 +814,19 @@ public actor IBBroker: KeelBroker {
                 await self.arrive(orders)
             }
         }
-        if clientState.isUpstreamHealthy { await readFinishedOrders() }
+        if clientState.isUpstreamHealthy {
+            // Finished orders wait at most `finishedOrdersSeconds`, then start/recovery goes on and the list follows when it comes (`A237`).
+            let finished = Milestone.mark(UUID())
+            await reach(finished, within: configuration.finishedOrdersSeconds) {
+                await self.readFinishedOrders()
+                await self.arrive(finished)
+            }
+        }
+    }
+
+    private func noteFillsReadForOutage(_ areRead: Bool, number: Int) {
+        guard number == loadNumber else { return }
+        outage?.fillsWereRead = areRead
     }
 
     private func requireLatest(_ number: Int) throws {
@@ -782,6 +874,12 @@ public actor IBBroker: KeelBroker {
             lastFigures = figures
             events.append(.accountUpdated(figures))
         }
+        if pendingAccountPnL, hadPublishedAccountPnL, let account {
+            pendingAccountPnL = false
+            events.append(.accountPnLUpdated(accountId: account.accountId, pnl: account.livePnL))
+        } else {
+            pendingAccountPnL = false
+        }
         // Until IBKR has named them all, no list is a list without positions.
         if let account, reached.contains(.positions) || !lastPositions.isEmpty {
             events.append(.positionsUpdated(accountId: account.accountId, positions: lastPositions))
@@ -798,6 +896,7 @@ public actor IBBroker: KeelBroker {
                 later(.fill(key), after: configuration.commissionSeconds)
             }
         }
+        scheduleUnseenEnds()
     }
 
     func connectedState() -> BrokerConnectionState? {
@@ -841,17 +940,30 @@ public actor IBBroker: KeelBroker {
             hasNoLines: outage?.hasNoLines ?? false, hadPositions: outage?.hadPositions == true || hasReached(.positions),
             account: outage == nil ? account?.accountId : outage?.account
         )
-        // Behind a connection that holds the lines go on (`1102`): only a new connection waits until it is told.
+        // Hold back line events on a transport loss (A232), and hold back live account/position P&L until connected again (`A237`).
         if isTransport {
             isAnnounced = false
             bufferedLineEvents = []
         }
+        pendingAccountPnL = false
         forget(.positions)
         forget(.account)
         forget(.accountSummary)
         accountSummaryReqId = nil
+        hasReadFills = false
         hasReadOrders = false
         hasReadFinishedOrders = false
+        needsFinishedOrdersRetry = false
+        needsFillsRetry = false
+        fillsReadSequence = 0
+        ordersReadSequence = 0
+        finishedOrdersReadSequence = 0
+        finishedOrdersAsk?.task.cancel()
+        finishedOrdersAsk = nil
+        fillsAsk?.task.cancel()
+        fillsAsk = nil
+        cancelLater(.unseenEnds)
+        registry.resetMissingCounts()
         poller?.cancel()
         poller = nil
         loseOrderAnswers()
@@ -952,6 +1064,14 @@ public actor IBBroker: KeelBroker {
         guard outage?.isTransport == false else { return }
         loadNumber += 1
         let number = loadNumber
+        hasReadFills = false
+        hasReadOrders = false
+        hasReadFinishedOrders = false
+        needsFinishedOrdersRetry = false
+        needsFillsRetry = false
+        fillsReadSequence = 0
+        ordersReadSequence = 0
+        finishedOrdersReadSequence = 0
         if !preserved {
             // The client asked for the positions and the account again.
             for milestone in [Milestone.positions, .account] where clientState.isUpstreamHealthy {
@@ -973,7 +1093,11 @@ public actor IBBroker: KeelBroker {
         publishEverything()
         startPolling()
         await resolveLostAnswers()
-        await openLinesAgain(all: false)
+        let lines = Milestone.mark(UUID())
+        await reach(lines, within: configuration.loadSeconds) {
+            await self.openLinesAgain(all: false)
+            await self.arrive(lines)
+        }
         if preserved {
             await renewSilentQuotes()
             await renewBooks()
@@ -1137,7 +1261,12 @@ public actor IBBroker: KeelBroker {
             account?.endList()
             arrive(.account)
         case .pnl(let pnl):
-            guard let live = account?.apply(pnl), isAnnounced, let number = account?.accountId else { return }
+            guard let live = account?.apply(pnl), let number = account?.accountId else { return }
+            guard isAnnounced, connection.isConnected else {
+                pendingAccountPnL = true
+                return
+            }
+            hadPublishedAccountPnL = true
             hub.publish(.accountPnLUpdated(accountId: number, pnl: live))
         case .position(let position):
             let size = position.contract.conId.flatMap { positionBook.rows[Int($0)]?.size } ?? 0
@@ -1188,7 +1317,8 @@ public actor IBBroker: KeelBroker {
             answerOrder(event.orderId, clientId: event.clientId ?? clientId, status: event.status)
         case .completedOrder(let event):
             guard !isExercise(event.order.orderId ?? 0, clientId: event.order.clientId), !isExercise(permId: event.order.permId) else { return }
-            publish(registry.apply(event, at: now, book: book), isFromFinishedList: true)
+            let summary = fillSummary(forPermId: event.order.permId, clientId: event.order.clientId, orderId: event.order.orderId)
+            publish(registry.apply(event, at: now, book: book, isFirstList: !hasReadFinishedOrders, fills: summary), isFromFinishedList: true)
             publishUnshownIfChanged()
         case .executionDetails(let event): fillCame(event)
         case .commissionAndFeesReport(let event): commissionCame(event.report)
@@ -1261,10 +1391,11 @@ public actor IBBroker: KeelBroker {
         guard isLoaded else { return }
         switch what {
         case .account:
-            guard let figures = makeFigures(), figures != lastFigures else { return }
+            guard isAnnounced, connection.isConnected, let figures = makeFigures(), figures != lastFigures else { return }
             lastFigures = figures
             hub.publish(.accountUpdated(figures))
         case .positions:
+            guard isAnnounced, connection.isConnected else { return }
             if await learnGuessedContracts() {
                 hub.publish(orderLists)
             }
@@ -1272,6 +1403,7 @@ public actor IBBroker: KeelBroker {
             publishPositions()
         case .openOrders: await sweepOpenOrders()
         case .completedOrders: await readFinishedOrders()
+        case .unseenEnds: settleUnseenEnds()
         case .executions: await readFills()
         case .fill(let id): publishFill(id)
         case .quoteVenues: await followQuoteVenues()
@@ -1286,6 +1418,7 @@ public actor IBBroker: KeelBroker {
             while (try? await clock.sleep(seconds: pause)) != nil {
                 guard let self else { return }
                 await self.sweepOpenOrders()
+                await self.askForMissingLists()
                 await self.resolveLostAnswers()
                 await self.askWhetherStillReadOnly()
             }
@@ -1356,7 +1489,7 @@ public actor IBBroker: KeelBroker {
         // While another session has the prices or a price farm is broken nothing under `Frozen since` moves (`PRF-chain-4`).
         guard !arePricesFrozen(of: contract.kind) || row.marketPrice == nil else { return }
         positionBook.apply(event, conId: conId, multiplier: contract.multiplier)
-        guard isAnnounced, let accountId = account?.accountId, let updated = positionBook.rows[conId], updated.size != 0 else { return }
+        guard isAnnounced, connection.isConnected, let accountId = account?.accountId, let updated = positionBook.rows[conId], updated.size != 0 else { return }
         hub.publish(.positionPnLUpdated(
             accountId: accountId, positionId: contract.id, marketPrice: updated.marketPrice, dayPnL: updated.dayPnL, unrealizedPnL: updated.unrealizedPnL,
             realizedPnL: realizedToday(contract)

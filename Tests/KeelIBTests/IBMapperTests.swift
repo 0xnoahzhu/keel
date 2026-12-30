@@ -264,6 +264,69 @@ struct IBMapperTests {
         #expect(unseen.displayStatusText == "Cancelled")
     }
 
+    @Test("A240 P1/P2/P3: sweep and finalizeMissing settle full fills as filled, partial fills as unseen with true quantity, and reconcile late fills")
+    func sweepAndReconcileWithFillsA240() throws {
+        var registry = IBOrderRegistry(accountId: "DU0000000")
+        let book = IBContractBook()
+        _ = registry.apply(Self.event(910, orderId: 10), ownClientId: 7, at: Self.now, book: book)
+        _ = registry.apply(Self.event(911, orderId: 11), ownClientId: 7, at: Self.now, book: book)
+        _ = registry.apply(Self.event(912, orderId: 0), ownClientId: 0, at: Self.now, book: book)
+
+        // Deferred sweep (`endMissing: false`): missing twice records `missingTwiceAt` without finishing until `finalizeMissing`.
+        _ = registry.sweep(listed: [], ownClientId: 7, at: Self.now, book: book, endMissing: false)
+        let secondAt = Self.now.addingTimeInterval(2.5)
+        _ = registry.sweep(listed: [], ownClientId: 7, at: secondAt, book: book, endMissing: false)
+        #expect(registry.open.count == 3)
+        #expect(registry.earliestMissingTwice(excluding: [], keepUnansweredInDoubt: true) == secondAt)
+
+        // Before 10 s cutoff: nothing finalized yet.
+        let early = registry.finalizeMissing(
+            dueBefore: secondAt.addingTimeInterval(-1), excluding: [], keepUnansweredInDoubt: true, at: secondAt.addingTimeInterval(5), book: book
+        ) { _ in nil }
+        #expect(early.isEmpty && registry.open.count == 3)
+
+        // At cutoff: 910 has full fill (10 @ 220.5), 911 has partial fill (4 @ 219.0), 912 has none.
+        let doneAt = secondAt.addingTimeInterval(10)
+        let gone = registry.finalizeMissing(
+            dueBefore: secondAt, excluding: [], keepUnansweredInDoubt: true, at: doneAt, book: book
+        ) { entry in
+            switch entry.permId {
+            case 910: IBOrderRegistry.FillSummary(filled: 10, averagePrice: 220.5, latestAt: secondAt)
+            case 911: IBOrderRegistry.FillSummary(filled: 4, averagePrice: 219.0, latestAt: secondAt)
+            default: nil
+            }
+        }
+        #expect(gone.count == 3 && registry.open.isEmpty)
+        let filled = try #require(registry["perm-910"]?.finished)
+        #expect(filled.outcome == .filled && !filled.isEndedUnseen && filled.order.filledQuantity == 10 && filled.order.averageFillPrice == 220.5)
+        #expect(filled.statusText == "Filled Size: 10")
+        let partial = try #require(registry["perm-911"]?.finished)
+        #expect(partial.outcome == .cancelled && partial.isEndedUnseen && partial.order.filledQuantity == 4 && partial.order.averageFillPrice == 219.0)
+        let none = try #require(registry["perm-912"]?.finished)
+        #expect(none.outcome == .cancelled && none.isEndedUnseen && none.order.filledQuantity == 0)
+
+        // Late fill arrives for 912 (by permId, since orderId == 0): upgrades cleanly to `.filled`.
+        let upgraded = registry.reconcileFills(
+            permId: 912, clientId: 0, orderId: 0,
+            summary: IBOrderRegistry.FillSummary(filled: 10, averagePrice: 221.25, latestAt: doneAt.addingTimeInterval(5)),
+            at: doneAt.addingTimeInterval(5), book: book
+        )
+        #expect(upgraded)
+        let upgradedFinished = try #require(registry["perm-912"]?.finished)
+        #expect(upgradedFinished.outcome == .filled && !upgradedFinished.isEndedUnseen)
+        #expect(upgradedFinished.order.filledQuantity == 10 && upgradedFinished.order.averageFillPrice == 221.25)
+        #expect(upgradedFinished.statusText == "Filled Size: 10")
+
+        // Fallback matching by `(clientId, orderId)` when `permId` is nil (e.g. unacknowledged order that only received fills).
+        _ = try registry.register(
+            orderId: 55, clientId: 7, contract: IBContractMapper.wire(Self.apple),
+            wire: IBWireOrder(action: "BUY", totalQuantity: 10, orderType: "LMT", lmtPrice: 200, tif: "DAY"), book: book
+        )
+        registry.doubtUnanswered([55], book: book)
+        let byClientOrder = registry.entry(permId: nil, clientId: 7, orderId: 55)
+        #expect(byClientOrder?.id == "order-55")
+    }
+
     @Test("A preview answers like an order and is none")
     func previewsAreNoOrders() {
         var registry = IBOrderRegistry(accountId: "DU0000000")

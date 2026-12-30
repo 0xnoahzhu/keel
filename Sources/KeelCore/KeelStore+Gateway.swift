@@ -191,9 +191,14 @@ extension KeelStore {
         if firstConnectionDesk.isAsking {
             firstConnectionDesk.endAttempt()
             await broker.disconnect()
+        } else if areServersAway {
+            await gatewayDesk.control?.leaveConnection()
+        } else if !isAwaitingFirstConnection, await broker.hasOpenSession() {
+            // IB Gateway is loading at the former address: leave it for the typed place (`A237`).
+            await gatewayDesk.control?.leaveConnection()
+        } else if isWithoutServersFromStart {
+            await broker.disconnect()
         }
-        // IB Gateway is there and waits for IBKR: it is left for the other one, or nothing would be tried.
-        if areServersAway { await gatewayDesk.control?.leaveConnection() } else if isWithoutServersFromStart { await broker.disconnect() }
         await takeTypedPlace()
         // What was refused was the other place: nothing of it is said of this one, not for a moment.
         if isAwaitingFirstConnection { firstConnectionDesk.state = .connecting }
@@ -236,6 +241,7 @@ extension KeelStore {
     /// An attempt that is not the first of this run. The broker looks by itself for a connection that it lost; when it has given that up, or
     /// never had one at this address, Keel tries again here.
     func connectAgain(_ act: LoggedAct) async {
+        if !hasOtherPlace, await broker.hasOpenSession() { return }
         gatewayDesk.refusals = 0
         gatewayDesk.endRetry()
         await tryToReconnect { await askAgain(act) }

@@ -377,6 +377,7 @@ extension KeelStore {
             )
         case .cancelled: tell(.info, "xmark", localizer.string("notice.order.cancelled"), what, goal: .orders, key: key, fact: "cancelled")
         case .expired: tell(.info, "clock", localizer.string("notice.order.expired"), what, goal: .orders, key: key, fact: "expired")
+        case .endedUnseen: tell(.info, "info.circle", localizer.string("notice.order.endedUnseen"), what, goal: .orders, key: key, fact: "endedUnseen")
         case .rejected(let reason):
             tell(
                 .error, "xmark.octagon", localizer.string("notice.order.rejected"), reason ?? what, isOfIBKR: reason != nil, goal: .orders,
@@ -528,7 +529,8 @@ extension KeelStore {
                 }
                 return tell(
                     item.needsAction ? .warning : .info, Self.symbol(of: item), head,
-                    pieces(ofSentence: Self.firstSentence(of: body)).joined(separator: " \u{00B7} "), goal: goal, key: key
+                    pieces(ofSentence: Self.firstSentence(of: body)).joined(separator: " \u{00B7} "), goal: goal, key: key,
+                    fact: order.news == .endedUnseen ? "endedUnseen" : nil
                 )
             }
             if order.news == .stopsCoverPart {

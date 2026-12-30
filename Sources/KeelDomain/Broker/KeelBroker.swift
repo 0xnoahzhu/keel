@@ -12,6 +12,9 @@ public protocol KeelBroker: Sendable {
     func eventFeed() -> BrokerEventFeed
 
     func connectionState() async -> BrokerConnectionState
+    /// Whether a Gateway session is open (`managedAccounts` and `nextValidId` have arrived) and healthy,
+    /// including while the broker is still loading the account (`A237`).
+    func hasOpenSession() async -> Bool
     func gatewayInfo() async -> GatewayInfoSnapshot
 
     // What belongs to an account is asked for with its number. Of an account that is not the shown one there is nothing here.
@@ -163,6 +166,7 @@ extension KeelBroker {
     }
 
     public func newsProvidersAnswer() async -> [NewsProvider]? { await newsProviders() }
+    public func hasOpenSession() async -> Bool { false }
 
     /// Of a broker without a `BrokerEventHub` nobody knows how far it was read.
     public func eventFeed() -> BrokerEventFeed {

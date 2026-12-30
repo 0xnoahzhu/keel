@@ -970,6 +970,13 @@ public struct WireOrderBookEngine: Sendable {
         parked = []
     }
 
+    /// Changes a working order's quantity from outside (`A240`).
+    mutating func resize(permId: Int64, quantity: Decimal) {
+        guard let place = working.firstIndex(where: { $0.permId == permId }) else { return }
+        working[place].quantity = quantity
+        working[place].order.set("totalQuantity", quantity)
+    }
+
     /// Positions with nothing left in them are told once and then forgotten.
     mutating func forgetEmptyPositions() {
         positions.removeAll { $0.quantity == 0 }

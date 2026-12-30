@@ -8,6 +8,13 @@ import KeelWire
 /// finished orders read after a restart; an order just sent has no permId yet. So an order is found by its permId first, and by
 /// the pair when there is none.
 struct IBOrderRegistry {
+    /// Known fills for an order, deduplicated by fill id with corrections counted once (`A240`).
+    struct FillSummary: Equatable {
+        let filled: Decimal
+        let averagePrice: Double?
+        let latestAt: Date?
+    }
+
     struct Entry {
         let id: String
         var contract: IBWireContract
@@ -18,6 +25,10 @@ struct IBOrderRegistry {
         var permId: Int64?
         var filled: Decimal?
         var averageFillPrice: Double?
+        /// Filled quantity and average price reported directly by IB order messages (`orderStatus` / `completedOrder`),
+        /// kept separate from fill-derived values so fill corrections can supersede earlier fill totals cleanly (`A240`).
+        var reportedFilled: Decimal?
+        var reportedAverageFillPrice: Double?
         var whyHeld: String?
         /// The price IBKR capped the order at (`mktCapPrice`), as long as it says so.
         var priceCap: Double?
@@ -35,6 +46,8 @@ struct IBOrderRegistry {
         var brokerWords: String?
         /// How often it was missing from a complete list of the open orders.
         var timesMissing = 0
+        /// When this working order was first missing from two complete open-order lists in a row (`A240`).
+        var missingTwiceAt: Date?
         /// Ended by `sweep` because neither open nor finished IBKR lists named it (A220).
         var isEndedUnseen = false
         /// Whether its end was told to the app.
@@ -49,6 +62,8 @@ struct IBOrderRegistry {
         var wasChanged = false
         /// The status before Keel asked for its cancel.
         var statusBeforeCancel: IBOrderStatus?
+
+        var isCombo: Bool { contract.secType.uppercased() == "BAG" }
 
         /// An order before and after a change.
         struct Change: Equatable {
@@ -135,6 +150,11 @@ struct IBOrderRegistry {
 
     func entry(clientId: Int32, orderId: Int32) -> Entry? {
         idByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)].flatMap { entries[$0] }
+    }
+
+    /// Finds an entry by `permId` first, else by `(clientId, orderId)` (`A240`).
+    func entry(permId: Int64?, clientId: Int32?, orderId: Int32?) -> Entry? {
+        find(permId: permId.flatMap { $0 != 0 ? $0 : nil }, clientId: clientId, orderId: orderId)
     }
 
     // MARK: - Orders Keel sends
@@ -299,6 +319,7 @@ struct IBOrderRegistry {
         entry.isAcknowledged = true
         entry.isKnownToIB = true
         entry.timesMissing = 0
+        entry.missingTwiceAt = nil
         entry.isEndedUnseen = false
         if entry.whyHeld == OrderWaitingReason.unconfirmedToken { entry.whyHeld = nil }
         if let status = event.orderState.status.flatMap(IBOrderStatus.init(rawValue:)) { entry.status = status }
@@ -343,18 +364,31 @@ struct IBOrderRegistry {
         }
         if let status = IBOrderStatus(rawValue: event.status) { entry.status = status }
         entry.permId = permId ?? entry.permId
-        if let filled = event.filled { entry.filled = filled }
-        if let price = event.avgFillPrice, price > 0 { entry.averageFillPrice = price }
+        if let filled = event.filled {
+            entry.reportedFilled = filled
+            entry.filled = filled
+        }
+        if let price = event.avgFillPrice, price > 0 {
+            entry.reportedAverageFillPrice = price
+            entry.averageFillPrice = price
+        }
         entry.whyHeld = event.whyHeld
         entry.priceCap = event.mktCapPrice.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         entry.isAcknowledged = true
         entry.isKnownToIB = true
         entry.isEndedUnseen = false
+        if entry.status.isTerminal {
+            entry.timesMissing = 0
+            entry.missingTwiceAt = nil
+        }
         return store(&entry, book: book, now: now)
     }
 
     /// A finished order. It may lack its size, its client and its order id; what Keel knew of it before fills the gaps.
-    mutating func apply(_ event: IBCompletedOrderEvent, at now: Date, book: IBContractBook) -> Change {
+    /// When `isFirstList` is true, an order that Keel never knew before belongs to the initial list and is not news (`A237`).
+    mutating func apply(
+        _ event: IBCompletedOrderEvent, at now: Date, book: IBContractBook, isFirstList: Bool = false, fills: FillSummary? = nil
+    ) -> Change {
         let permId = event.order.permId.flatMap { $0 != 0 ? $0 : nil }
         cause = "completedOrder"
         guard isOfThisAccount(event.order) else {
@@ -372,16 +406,32 @@ struct IBOrderRegistry {
         }
         let known = find(permId: permId, clientId: event.order.clientId, orderId: event.order.orderId)
         var entry = known ?? Entry(id: "perm-\(permId)", contract: event.contract, wire: event.order, status: .cancelled)
+        if known == nil, isFirstList { entry.isEndPublished = true }
         let size = entry.wire.totalQuantity
         entry.contract = event.contract
         entry.wire = event.order
-        if (entry.wire.totalQuantity ?? 0) == 0 { entry.wire.totalQuantity = size }
+        entry.status = event.orderState.status.flatMap(IBOrderStatus.init(rawValue:)) ?? .cancelled
+        if (entry.wire.totalQuantity ?? 0) == 0 {
+            entry.wire.totalQuantity = entry.status == .filled ? (event.order.filledQuantity ?? size) : size
+        }
         entry.permId = permId
         entry.clientId = event.order.clientId ?? entry.clientId
         entry.orderId = event.order.orderId.flatMap { $0 != 0 ? $0 : nil } ?? entry.orderId
-        entry.status = event.orderState.status.flatMap(IBOrderStatus.init(rawValue:)) ?? .cancelled
-        entry.filled = event.order.filledQuantity ?? entry.filled
+        if let filled = event.order.filledQuantity {
+            entry.reportedFilled = filled
+        }
+        let knownFilled = max(entry.reportedFilled ?? 0, fills?.filled ?? 0)
+        if knownFilled > 0 {
+            entry.filled = knownFilled
+        } else if let filled = event.order.filledQuantity {
+            entry.filled = filled
+        }
+        if entry.averageFillPrice == nil, let avg = fills?.averagePrice, avg > 0 {
+            entry.averageFillPrice = avg
+        }
         entry.whyHeld = nil
+        entry.timesMissing = 0
+        entry.missingTwiceAt = nil
         entry.isAcknowledged = true
         entry.isKnownToIB = true
         entry.isEndedUnseen = false
@@ -390,11 +440,12 @@ struct IBOrderRegistry {
         let words = IBContractMapper.text(event.orderState.completedStatus).map { Self.plainWords($0, of: order) }
         let ended = event.orderState.completedTime.flatMap(IBTimeText.moment) ?? entry.finished?.completedAt
         entry.order = order
-        if let old = entry.finished, old.order == order, old.completedAt == ended, entry.brokerWords == words {
+        if let old = entry.finished, !old.isEndedUnseen, old.order == order, old.completedAt == ended, entry.brokerWords == words {
             keep(entry)
             return .none
         }
-        let finished = CompletedOrder(order: order, completedAt: ended, statusText: words ?? entry.finished?.statusText ?? "")
+        let fallbackText = entry.finished.flatMap { $0.isEndedUnseen ? nil : $0.statusText } ?? ""
+        let finished = CompletedOrder(order: order, completedAt: ended, statusText: words ?? fallbackText)
         entry.brokerWords = words
         entry.finished = finished
         say(entry, "ended")
@@ -416,8 +467,8 @@ struct IBOrderRegistry {
     /// too (`GATEWAY-FACTS.md`). Runs after a complete list of the finished orders.
     mutating func explainSiblings() {
         for (id, entry) in entries {
-            guard let finished = entry.finished, finished.outcome == .cancelled, let group = finished.order.ocaGroup,
-                  let ended = finished.completedAt else { continue }
+            guard let finished = entry.finished, finished.outcome == .cancelled, !finished.isEndedUnseen,
+                  let group = finished.order.ocaGroup, let ended = finished.completedAt else { continue }
             let hasFilledSibling = entries.values.contains { other in
                 guard other.id != id, let sibling = other.finished, sibling.outcome == .filled, sibling.order.ocaGroup == group,
                       let filled = sibling.completedAt else { return false }
@@ -433,23 +484,40 @@ struct IBOrderRegistry {
     }
 
     /// Compares what Keel holds with a complete list of the open orders. Returns whether something is missing from it: then the
-    /// finished orders tell what became of it. An order that neither list knows is gone after the second time.
-    mutating func sweep(listed: [IBOpenOrderEvent], ownClientId: Int32, at now: Date, book: IBContractBook) -> (isMissing: Bool, gone: [CompletedOrder]) {
+    /// finished orders tell what became of it. An order missing twice is recorded with `missingTwiceAt`; when `endMissing` is true,
+    /// it ends immediately from known fills or as unseen (`A220`, `A240`).
+    mutating func sweep(
+        listed: [IBOpenOrderEvent],
+        ownClientId: Int32,
+        at now: Date,
+        book: IBContractBook,
+        fills: (Entry) -> FillSummary? = { _ in nil },
+        endMissing: Bool = true
+    ) -> (isMissing: Bool, gone: [CompletedOrder]) {
         let present = Set(listed.compactMap {
             find(permId: $0.order.permId.flatMap { $0 != 0 ? $0 : nil }, clientId: $0.order.clientId ?? ownClientId, orderId: $0.orderId)?.id
         })
         var isMissing = false
         var gone: [CompletedOrder] = []
         for id in arrival {
-            guard var entry = entries[id], entry.finished == nil, entry.isAcknowledged, !present.contains(id) else { continue }
+            guard var entry = entries[id], entry.finished == nil, entry.isAcknowledged else { continue }
+            if present.contains(id) {
+                if entry.timesMissing != 0 || entry.missingTwiceAt != nil {
+                    entry.timesMissing = 0
+                    entry.missingTwiceAt = nil
+                    entries[id] = entry
+                }
+                continue
+            }
             isMissing = true
             entry.timesMissing += 1
+            if entry.timesMissing >= 2, entry.missingTwiceAt == nil {
+                entry.missingTwiceAt = now
+            }
             cause = "missing from the list"
             say(entry, "missing")
-            if entry.timesMissing >= 2 {
-                if entry.status.isWorking { entry.status = .cancelled }
-                entry.isEndedUnseen = true
-                if case .finished(let order) = store(&entry, book: book, now: now) { gone.append(order) }
+            if endMissing, entry.timesMissing >= 2 {
+                if case .finished(let order) = endMissingEntry(&entry, fills: fills(entry), at: now, book: book) { gone.append(order) }
             } else {
                 entries[id] = entry
             }
@@ -478,6 +546,125 @@ struct IBOrderRegistry {
             }
         }
         return (isMissing, gone)
+    }
+
+    /// Earliest `missingTwiceAt` among open orders eligible for unseen-end finalization (`A240`).
+    func earliestMissingTwice(excluding excludedIds: Set<String>, keepUnansweredInDoubt: Bool) -> Date? {
+        entries.values.compactMap { entry -> Date? in
+            guard entry.finished == nil, entry.isAcknowledged, entry.timesMissing >= 2,
+                  let since = entry.missingTwiceAt, !excludedIds.contains(entry.id) else { return nil }
+            if keepUnansweredInDoubt, entry.isUnanswered, !entry.isKnownToIB { return nil }
+            return since
+        }.min()
+    }
+
+    /// Finalizes orders that have been missing from two complete open-order lists in a row and reached `dueBefore`,
+    /// deciding filled vs ended-unseen from known fills (`A240`).
+    @discardableResult
+    mutating func finalizeMissing(
+        dueBefore cutoff: Date,
+        excluding excludedIds: Set<String>,
+        keepUnansweredInDoubt: Bool,
+        at now: Date,
+        book: IBContractBook,
+        fills: (Entry) -> FillSummary?
+    ) -> [CompletedOrder] {
+        var gone: [CompletedOrder] = []
+        for id in arrival {
+            guard var entry = entries[id], entry.finished == nil, entry.isAcknowledged, entry.timesMissing >= 2,
+                  let since = entry.missingTwiceAt, since <= cutoff, !excludedIds.contains(id) else { continue }
+            if keepUnansweredInDoubt, entry.isUnanswered, !entry.isKnownToIB { continue }
+            if case .finished(let order) = endMissingEntry(&entry, fills: fills(entry), at: now, book: book) {
+                gone.append(order)
+            }
+        }
+        return gone
+    }
+
+    /// Clears missing-list counters on open orders when connectivity drops so reconnection always requires two fresh lists (`A240`).
+    mutating func resetMissingCounts() {
+        for id in arrival {
+            guard entries[id]?.finished == nil else { continue }
+            entries[id]?.timesMissing = 0
+            entries[id]?.missingTwiceAt = nil
+        }
+    }
+
+    /// Reconciles late or corrected fills against an already-ended order without re-publishing its end (`A240`).
+    /// Returns `true` when `entry.finished` changed and the updated order list should be published.
+    mutating func reconcileFills(
+        permId: Int64?, clientId: Int32, orderId: Int32, summary: FillSummary, at now: Date, book: IBContractBook
+    ) -> Bool {
+        guard var entry = find(permId: permId.flatMap { $0 != 0 ? $0 : nil }, clientId: clientId, orderId: orderId),
+              let old = entry.finished else { return false }
+        let filled = max(entry.reportedFilled ?? 0, summary.filled)
+        let total = IBOrderMapper.quantity(entry.wire.totalQuantity) ?? entry.order?.totalQuantity ?? 0
+        if entry.isEndedUnseen {
+            if filled > 0 { entry.filled = filled }
+            if let avg = summary.averagePrice, avg > 0 { entry.averageFillPrice = avg }
+            if total > 0, filled >= total {
+                cause = "filled by late fills"
+                entry.status = .filled
+                entry.isEndedUnseen = false
+                entry.whyHeld = nil
+                guard let order = understood(entry, book: book) else { return false }
+                entry.order = order
+                entry.finished = CompletedOrder(
+                    order: order, completedAt: summary.latestAt ?? old.completedAt ?? now, statusText: endWords(of: entry)
+                )
+                say(entry, "ended")
+                keep(entry)
+                return true
+            }
+            guard let order = understood(entry, book: book), order != old.order else { return false }
+            entry.order = order
+            entry.finished = CompletedOrder(
+                order: order, completedAt: old.completedAt ?? now, outcome: .cancelled, statusText: CompletedOrder.endedUnseenText
+            )
+            keep(entry)
+            return true
+        }
+        if old.outcome == .filled {
+            if entry.brokerWords == nil || filled > (entry.filled ?? 0), filled > 0 { entry.filled = filled }
+            if let avg = summary.averagePrice, avg > 0 { entry.averageFillPrice = avg }
+            guard let order = understood(entry, book: book), order != old.order else { return false }
+            entry.order = order
+            let text = entry.brokerWords ?? endWords(of: entry)
+            entry.finished = CompletedOrder(order: order, completedAt: old.completedAt ?? summary.latestAt ?? now, statusText: text)
+            keep(entry)
+            return true
+        }
+        if old.outcome == .cancelled {
+            if filled > (entry.filled ?? 0) { entry.filled = filled }
+            if entry.averageFillPrice == nil, let avg = summary.averagePrice, avg > 0 { entry.averageFillPrice = avg }
+            guard let order = understood(entry, book: book), order != old.order else { return false }
+            entry.order = order
+            entry.finished = CompletedOrder(order: order, completedAt: old.completedAt, outcome: old.outcome, statusText: old.statusText)
+            keep(entry)
+            return true
+        }
+        return false
+    }
+
+    private mutating func endMissingEntry(_ entry: inout Entry, fills: FillSummary?, at now: Date, book: IBContractBook) -> Change {
+        let filled = max(entry.reportedFilled ?? 0, fills?.filled ?? 0)
+        if filled > 0 { entry.filled = filled }
+        if let avg = fills?.averagePrice, avg > 0 { entry.averageFillPrice = avg }
+        let total = IBOrderMapper.quantity(entry.wire.totalQuantity) ?? entry.order?.totalQuantity ?? 0
+        entry.missingTwiceAt = nil
+        if total > 0, filled >= total {
+            cause = "filled by fills"
+            entry.status = .filled
+            entry.isEndedUnseen = false
+            entry.whyHeld = nil
+            return store(&entry, book: book, now: fills?.latestAt ?? now)
+        }
+        cause = "missing from the list"
+        if entry.status.isWorking { entry.status = .cancelled }
+        let isLost = entry.isUnanswered && !entry.isKnownToIB
+        if !isLost { entry.whyHeld = nil }
+        entry.isEndedUnseen = !isLost
+        return store(&entry, book: book, now: now)
     }
 
     // MARK: - Private

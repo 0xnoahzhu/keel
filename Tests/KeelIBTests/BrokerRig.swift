@@ -47,6 +47,7 @@ struct BrokerRig {
         var configuration = IBBrokerConfiguration(host: "gateway.test", port: 9)
         configuration.answerSeconds = 1_000_000
         configuration.loadSeconds = 1_000_000
+        configuration.finishedOrdersSeconds = 1_000_000
         configuration.optionAnswerSeconds = 1_000_000
         configuration.orderAnswerSeconds = 100_000
         configuration.cancelAnswerSeconds = 100_000

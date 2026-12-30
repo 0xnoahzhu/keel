@@ -470,12 +470,21 @@ extension MockGateway {
     }
 
     /// Orders that ended today. A filled one tells what was filled and not what was asked; a cancelled one the other way round.
-    func sendFinishedOrders(to id: Int) {
+    func sendFinishedOrders(to id: Int, isDelayed: Bool = false) {
         guard !isReadOnly else {
             // A real Gateway refuses this with the number -1, not with that of a request.
             refuse(id, -1, 321, Self.readOnlyText)
             return
         }
+        guard !holdsBackFinishedOrders else {
+            waitingForFinishedOrders.insert(id)
+            return
+        }
+        if !isDelayed, finishedOrdersDelay > 0 {
+            later(finishedOrdersDelay, .finishedOrders(session: id))
+            return
+        }
+        waitingForFinishedOrders.remove(id)
         for booked in book.finished {
             var order = booked.order
             order.set("totalQuantity", booked.status == "Filled" ? nil : booked.quantity)
@@ -492,7 +501,15 @@ extension MockGateway {
     }
 
     /// Fills of all clients, each with its commission report. Only today's, whatever the filter asks for.
-    func sendExecutions(_ filter: WireMessage?, _ reqId: Int, to id: Int) {
+    func sendExecutions(_ filter: WireMessage?, _ reqId: Int, to id: Int, isDelayed: Bool = false) {
+        guard !holdsBackFills else {
+            waitingForFills.append((session: id, reqId: reqId, filter: filter))
+            return
+        }
+        if !isDelayed, fillsDelay > 0 {
+            later(fillsDelay, .executions(session: id, reqId: reqId, filter: filter))
+            return
+        }
         for fill in todaysFills {
             if let filter {
                 if let client = filter.integer("clientId"), client != 0, client != fill.clientId { continue }
@@ -551,6 +568,30 @@ extension MockGateway {
         flush()
     }
 
+    /// Repeats the latest fill of `permId` with a higher correction suffix and revised price (`A240`).
+    public func correctFill(permId: Int64, price: Double) {
+        guard let place = book.fills.lastIndex(where: { $0.permId == permId && $0.conId != 0 }) else { return }
+        var parts = book.fills[place].execution.split(separator: ".").map(String.init)
+        guard let last = parts.popLast(), let number = Int(last) else { return }
+        book.fills[place].price = price
+        book.fills[place].execution = (parts + [(number < 9 ? "0" : "") + String(number + 1)]).joined(separator: ".")
+        carryOut([.execution(book.fills[place])])
+        flush()
+    }
+
+    /// Appends an exact duplicate of the latest fill of `permId` so `reqExecutions` sends the same `execId` twice (`A240`).
+    public func duplicateLastFill(permId: Int64) {
+        guard let fill = book.fills.last(where: { $0.permId == permId && $0.conId != 0 }) else { return }
+        book.fills.append(fill)
+        carryOut([.execution(fill)])
+        flush()
+    }
+
+    /// Changes a working order's quantity from outside (e.g. TWS) without pushing to other clients (`A240`).
+    public func resizeFromOutside(permId: Int64, quantity: Decimal) {
+        book.resize(permId: permId, quantity: quantity)
+    }
+
     /// Fills a working order, all of it or `shares`, at a price of the test's choice. A combination fills only this way: the
     /// movements of the market leave it alone.
     public func fill(
@@ -573,7 +614,8 @@ extension MockGateway {
     @discardableResult
     public func addForeignOrder(
         orderId: Int = 0, clientId: Int = 0, _ symbol: String, _ action: String, _ quantity: Decimal, _ type: String, limit: Double? = nil,
-        stop: Double? = nil, tif: String = "DAY", outside: Bool = false, includeEarly: Bool = false, exchange: String = "SMART"
+        stop: Double? = nil, tif: String = "DAY", outside: Bool = false, includeEarly: Bool = false, exchange: String = "SMART",
+        ocaGroup: String? = nil
     ) -> Int64? {
         guard let instrument = market.instrument(symbol) else { return nil }
         let isResting = type != "MKT" && !WireOrderBookEngine.triggered.contains(type)
@@ -583,7 +625,7 @@ extension MockGateway {
             order: WireMessage("Order", [
                 "clientId": clientId, "orderId": orderId, "account": market.accountId, "action": action, "totalQuantity": quantity,
                 "orderType": type, "lmtPrice": limit, "auxPrice": stop, "tif": tif, "outsideRth": outside ? true : nil,
-                "includeEarly": includeEarly ? true : nil
+                "includeEarly": includeEarly ? true : nil, "ocaGroup": ocaGroup, "ocaType": ocaGroup == nil ? nil : 1
             ]),
             status: isResting ? "Submitted" : "PreSubmitted"
         ))

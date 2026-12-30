@@ -50,10 +50,15 @@ extension IBBroker: BrokerGatewayControl {
     }
 
     /// The first whole list of finished orders on this connection (`A220`).
-    func noteFinishedOrdersAreRead() {
-        guard !hasReadFinishedOrders else { return }
+    /// Publishes `orderLists` before `.gatewayInfoUpdated` so the store's completed orders are already populated when
+    /// `areFinishedOrdersKnown` turns true (`A240`).
+    @discardableResult
+    func noteFinishedOrdersAreRead() -> Bool {
+        guard !hasReadFinishedOrders else { return false }
         hasReadFinishedOrders = true
-        if isLoaded, connection.isConnected { hub.publish([.gatewayInfoUpdated(makeGatewayInfo())] + orderLists) }
+        guard isLoaded, connection.isConnected else { return false }
+        hub.publish(orderLists + [.gatewayInfoUpdated(makeGatewayInfo())])
+        return true
     }
 
     // MARK: - The place

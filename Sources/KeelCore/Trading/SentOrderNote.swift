@@ -10,6 +10,8 @@ public struct SentOrderNote: Sendable, Hashable {
         case filled(price: Double?)
         case cancelled
         case expired
+        /// Ended without either IBKR list saying how (`A240`).
+        case endedUnseen
         case rejected(reason: String?)
         /// IBKR never knew it (A95).
         case notArrived
@@ -61,12 +63,17 @@ public struct SentOrderNote: Sendable, Hashable {
 
     /// Takes the order as IBKR has it now. What ended does not start again, but a reason may still come.
     public mutating func follow(open: [Order], completed: [CompletedOrder], update: Order? = nil) {
+        guard fate == .working || fate == .rejected(reason: nil) else { return }
         if let ended = completed.first(where: { $0.order.id == orderId }) {
             isOption = ended.order.contract.kind == .option
             tally = OrderTally(ended.order)
             let words = [reasonSoFar, ended.order.rejectReason, ended.displayStatusText].compactMap(\.self).first { !$0.isEmpty }
             isUnconfirmed = false
             guard !ended.neverArrived else { return fate = .notArrived }
+            if ended.isEndedUnseen {
+                fate = .endedUnseen
+                return
+            }
             switch ended.outcome {
             case .filled: fate = .filled(price: ended.order.averageFillPrice)
             case .cancelled: fate = .cancelled
@@ -107,7 +114,7 @@ public struct SentOrderNote: Sendable, Hashable {
             return phrases.together(
                 [opening ?? localizer.format("review.sent", sentence), gone, waitingWords(localizer)].compactMap(\.self), isFullWidth: isFullWidth
             )
-        case .cancelled, .expired, .rejected, .notArrived:
+        case .cancelled, .expired, .endedUnseen, .rejected, .notArrived:
             // The closing order ended and its stop is gone: the position is still held, without one.
             let gone = stopsGone.map { localizer.format("review.sent.stillNoStop", $0) }
             return phrases.together([textOfEnd(localizer), tally?.hadFilled(localizer), gone].compactMap(\.self), isFullWidth: isFullWidth)
@@ -149,6 +156,8 @@ public struct SentOrderNote: Sendable, Hashable {
         case .filled(nil): return localizer.format("review.sent.filled", sentence)
         case .cancelled: return localizer.format("review.sent.cancelled", sentence)
         case .expired: return localizer.format("review.sent.expired", sentence)
+        case .endedUnseen:
+            return localizer.format("notifications.order.sentence", localizer.format("notifications.fact.sample.endedUnseen", sentence))
         case .rejected(let reason?):
             return localizer.format("review.sent.rejectedBecause", sentence, reason.trimmingCharacters(in: CharacterSet(charactersIn: ". ")))
         case .rejected(nil): return localizer.format("review.sent.rejected", sentence)
@@ -158,7 +167,7 @@ public struct SentOrderNote: Sendable, Hashable {
     public var kind: InlineNoteKind {
         switch fate {
         case .rejected, .notArrived: return .warning
-        case .cancelled, .expired: return stopsGone == nil ? .info : .warning
+        case .cancelled, .expired, .endedUnseen: return stopsGone == nil ? .info : .warning
         case .working: return waiting == nil && !isUnconfirmed ? .info : .warning
         case .filled: return .info
         }

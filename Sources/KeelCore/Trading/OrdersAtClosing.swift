@@ -132,6 +132,9 @@ struct StopOfAFailedClose: Sendable {
 
     /// When a target fills, IBKR cancels the stop beside it, and can say so before it says that the position is gone.
     static let secondsForThePosition = 2.0
+    /// How long `WatchedStops` waits for finished orders (`reqCompletedOrders`) before judging stops missing from the
+    /// open list without guessing why they ended (`A240`).
+    static let secondsWithoutFinishedOrders = 10.0
 }
 
 extension KeelStore {
@@ -191,6 +194,37 @@ extension KeelStore {
         return a.id == b.id
     }
 
+    /// Total quantity of `order` already covered by known executions (deduplicated by `fillId`, matched by `permId` first,
+    /// else `(orderId, clientId, holdingKey)`; for multi-leg combos counts whole combo units via leg ratios, `A240`).
+    func filledQuantityInExecutions(for order: Order) -> Decimal {
+        var seen: Set<String> = []
+        var matched: [OrderExecution] = []
+        for execution in liveExecutions {
+            guard seen.insert(execution.fillId).inserted else { continue }
+            let isMatch: Bool
+            if let p = execution.permId, p != 0, let q = order.permId, q != 0 {
+                isMatch = p == q
+            } else {
+                isMatch = execution.orderId != 0 && execution.orderId == order.orderId
+                    && execution.clientId == order.clientId
+                    && (order.isCombo || execution.contract.holdingKey == order.contract.holdingKey)
+            }
+            if isMatch { matched.append(execution) }
+        }
+        if order.isCombo {
+            guard !order.comboLegs.isEmpty else { return 0 }
+            var counts: [Decimal] = []
+            for leg in order.comboLegs where leg.ratio > 0 {
+                let legQty = matched.filter { exec in
+                    leg.contract.map { $0.id == exec.contract.id } ?? (exec.contract.conId == leg.conId)
+                }.reduce(Decimal.zero) { $0 + $1.quantity }
+                counts.append(Decimal(NSDecimalNumber(decimal: legQty / Decimal(leg.ratio)).intValue))
+            }
+            return counts.min() ?? 0
+        }
+        return matched.reduce(Decimal.zero) { $0 + $1.quantity }
+    }
+
     /// A stop that worked was cancelled, and not by Keel: at TWS, by another program or by IBKR (A220). Its position may have none now
     /// or only a part covered, which is told like the end of a stop that Keel had said to work.
     func followIfCancelledElsewhere(_ ended: CompletedOrder, stopsBefore: Set<String>? = nil) {
@@ -198,6 +232,9 @@ extension KeelStore {
         guard ended.outcome == .cancelled, order.isProtectiveStopOrder,
               !trading.stopsOfFailedClose.values.contains(where: { Self.matchesStop($0.order, order) }),
               !isCancelledByKeel(order), !wentWithAnother(ended) else { return }
+        // A stop whose fills cover its whole size filled, and is no missing stop (`A240`).
+        let filled = max(order.filledQuantity, filledQuantityInExecutions(for: order))
+        if order.totalQuantity > 0, filled >= order.totalQuantity { return }
         // A DAY/GTD stop whose own time ran out overnight (e.g. Mac slept over the close and neither list names it) is no alarm (5a).
         if (ended.isEndedUnseen || ended.statusText == "Cancelled" || ended.statusText.isEmpty), hasStopRunOut(order) { return }
         let existing = stopsBefore ?? workingStopIds(for: order.contract, side: order.side, besides: [order.id])
@@ -218,7 +255,11 @@ extension KeelStore {
     /// Whether IBKR cancelled this stop because another order ended: its entry, which has a word of its own (`followPartsOfAnotherSize`), or
     /// the target beside it, which filled. A stop whose entry has not filled protected nothing yet.
     func wentWithAnother(_ ended: CompletedOrder) -> Bool {
-        let order = ended.order
+        wentWithAnotherOrder(ended.order, completedAt: ended.completedAt)
+    }
+
+    /// Same check usable when finished orders have not arrived yet (`A240`).
+    func wentWithAnotherOrder(_ order: Order, completedAt: Date? = nil) -> Bool {
         if let group = order.ocaGroup, !group.isEmpty,
            liveCompletedOrders.contains(where: { $0.order.id != order.id && $0.outcome == .filled && $0.order.ocaGroup == group }) { return true }
         // A filled sibling sharing the same parent entry (bracket target even without an OCA group name).
@@ -233,7 +274,7 @@ extension KeelStore {
         guard let entry = liveCompletedOrders.first(where: { Self.isPart(order, of: $0.order) }) else { return false }
         guard entry.order.filledQuantity > 0 else { return true }
         // Its parts were looked at already, and the stop worked on.
-        guard entry.outcome != .filled, !trading.judgedEntries.contains(entry.order.id), let its = ended.completedAt, let the = entry.completedAt else { return false }
+        guard entry.outcome != .filled, !trading.judgedEntries.contains(entry.order.id), let its = completedAt, let the = entry.completedAt else { return false }
         return abs(its.timeIntervalSince(the)) <= Self.secondsWithTheEntry
     }
 
@@ -305,10 +346,11 @@ extension KeelStore {
         ].compactMap(\.self).joined(separator: " ")
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
         var notice = OrderNotice(
-            ended.outcome == .expired ? .expired : .cancelled, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract),
+            ended.isEndedUnseen ? .endedUnseen : ended.outcome == .expired ? .expired : .cancelled,
+            OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract),
             detail: detail, orderQuantity: order.totalQuantity
         )
-        notice.take(OrderTally(order))
+        notice.take(OrderTally(total: order.totalQuantity, filled: max(order.filledQuantity, filledQuantityInExecutions(for: order))))
         await deliverCategoryNotification(
             preferenceKind: .reject,
             soundCue: .reject,
@@ -362,7 +404,7 @@ extension KeelStore {
             notice.stopsCover = covered
             notice.positionSize = position
         }
-        notice.take(OrderTally(order))
+        notice.take(OrderTally(total: order.totalQuantity, filled: max(order.filledQuantity, filledQuantityInExecutions(for: order))))
         await deliverCategoryNotification(
             preferenceKind: .reject,
             soundCue: .reject,
@@ -408,12 +450,20 @@ extension KeelStore {
         for id in trading.stopsOfFailedClose.keys.sorted() {
             guard let stop = trading.stopsOfFailedClose[id], stop.isStop else { continue }
             if let end = stop.end {
+                let currentCompleted = liveCompletedOrders.first(where: { Self.matchesStop(stop.order, $0.order) }) ?? end.completed
+                if currentCompleted.outcome == .filled || currentCompleted.outcome == .rejected {
+                    trading.stopsOfFailedClose[id] = nil
+                    continue
+                }
                 guard !stop.wasSaidToWork || clock.now.timeIntervalSince(end.since) >= StopOfAFailedClose.secondsForThePosition else { continue }
-                if await !tellEndAfterFailedClose(end.completed, id: end.entryId) {
-                    let why = stop.isFromElsewhere ? Self.reasonOfEnd(end.completed).map(TradingPhrases.withStop) : nil
-                    await tellEnd(
-                        end.completed.order, as: end.completed.outcome == .expired ? .expired : .cancelled, id: end.entryId, detail: why ?? "", replaced: []
-                    )
+                if await !tellEndAfterFailedClose(currentCompleted, id: end.entryId) {
+                    let news: OrderNotice.News = currentCompleted.isEndedUnseen
+                        ? .endedUnseen
+                        : currentCompleted.outcome == .expired ? .expired : .cancelled
+                    let detail = currentCompleted.isEndedUnseen
+                        ? Localizer.english.string("became.fact.unseen")
+                        : (stop.isFromElsewhere ? Self.reasonOfEnd(currentCompleted).map(TradingPhrases.withStop) : nil) ?? ""
+                    await tellEnd(currentCompleted.order, as: news, id: end.entryId, detail: detail, replaced: [])
                 }
                 continue
             }
@@ -430,6 +480,11 @@ extension KeelStore {
                 }
             } else if let since = stop.missingSince {
                 guard clock.now.timeIntervalSince(since) >= OrderAnswers.patience else { continue }
+                let filled = max(stop.order.filledQuantity, filledQuantityInExecutions(for: stop.order))
+                if stop.order.totalQuantity > 0, filled >= stop.order.totalQuantity {
+                    trading.stopsOfFailedClose[id] = nil
+                    continue
+                }
                 let unseen = CompletedOrder(order: stop.order, completedAt: clock.now, outcome: .cancelled, statusText: CompletedOrder.endedUnseenText)
                 let needsNotice = stop.checksFullCoverage
                     ? stopCoverage(of: stop.order.contract, exit: stop.order.side, besides: [stop.order.id]).map { $0 != .covered } == true

@@ -254,6 +254,14 @@ public actor MockGateway {
     var isHistoryMute = false
     /// Whether the lists of open orders do not come, and what has not traded today (`A116`).
     var holdsBackOrders = false
+    /// Whether `reqCompletedOrders` stays silent, or answers after a delay (`A237`).
+    var holdsBackFinishedOrders = false
+    var finishedOrdersDelay: TimeInterval = 0
+    var waitingForFinishedOrders: Set<Int> = []
+    /// Whether `reqExecutions` stays silent, or answers after a delay (`A237`).
+    var holdsBackFills = false
+    var fillsDelay: TimeInterval = 0
+    var waitingForFills: [(session: Int, reqId: Int, filter: WireMessage?)] = []
     /// In how many messages the prints of before come when a tape is opened; none of them with 0.
     var partsOfEarlierPrints = 1
     var untraded: Set<Int> = []
@@ -323,6 +331,8 @@ public actor MockGateway {
         case commission(WireFill)
         case option(session: Int, request: WireMessage)
         case restOfExpiration(session: Int, request: WireMessage)
+        case finishedOrders(session: Int)
+        case executions(session: Int, reqId: Int, filter: WireMessage?)
     }
 
     /// Until when the questions about the options of a stock hang, by its symbol.
@@ -394,6 +404,8 @@ public actor MockGateway {
     func clientLeft(_ id: Int) {
         sessions[id] = nil
         readers[id] = nil
+        waitingForFinishedOrders.remove(id)
+        waitingForFills.removeAll { $0.session == id }
     }
 
     /// Ends a connection after what was said last.
@@ -401,6 +413,8 @@ public actor MockGateway {
         flush()
         sessions[id]?.transport.closeNow()
         sessions[id] = nil
+        waitingForFinishedOrders.remove(id)
+        waitingForFills.removeAll { $0.session == id }
     }
 
     /// Ends all connections, timers and waiting calls. Call it at the end of a test: nothing is left behind.
@@ -654,6 +668,10 @@ public actor MockGateway {
             answerAtOnce(request, to: session)
         case .restOfExpiration(let session, let request):
             if sessions[session] != nil { contractDetails(request, request.integer("reqId") ?? 0, on: session, from: Self.contractsBeforeItHangs) }
+        case .finishedOrders(let session):
+            if sessions[session] != nil, !holdsBackFinishedOrders { sendFinishedOrders(to: session, isDelayed: true) }
+        case .executions(let session, let reqId, let filter):
+            if sessions[session] != nil, !holdsBackFills { sendExecutions(filter, reqId, to: session, isDelayed: true) }
         }
     }
 
@@ -667,6 +685,17 @@ public actor MockGateway {
             refuse(id, -1, 1100, "Connectivity between IBKR and Trader Workstation has been lost.")
         }
         flush()
+    }
+
+    /// Drops buffered order/fill pushes accumulated while IBKR servers were away, keeping position updates (`A240`).
+    /// Models an outage where Gateway missed live status pushes and only `reqAllOpenOrders`/`reqExecutions`/`reqCompletedOrders` remain.
+    public func discardUntoldOrderUpdates() {
+        untold.removeAll { effect in
+            switch effect {
+            case .order, .status, .execution, .commission, .error: true
+            case .preview, .position, .later: false
+            }
+        }
     }
 
     /// The servers are back: 1102 when the market data lines went through it, 1101 when they are gone and must be asked for again.
@@ -776,6 +805,41 @@ public actor MockGateway {
         holdsBackOrders = isHeld
         if !isHeld { for id in sessions.keys.sorted() { sendAllOrders(to: id) } }
         flush()
+    }
+
+    /// Who asks for finished orders (`reqCompletedOrders`) hears nothing while `isHeld` is true (`A237`).
+    /// When released with `answerWaiting: true`, sessions that asked while held get the list at once; with `false`, only new requests are answered.
+    public func holdBackFinishedOrders(_ isHeld: Bool, answerWaiting: Bool = true) {
+        holdsBackFinishedOrders = isHeld
+        guard !isHeld else { return }
+        let waiting = waitingForFinishedOrders.sorted()
+        waitingForFinishedOrders.removeAll()
+        if answerWaiting {
+            for id in waiting where sessions[id] != nil { sendFinishedOrders(to: id, isDelayed: true) }
+        }
+        flush()
+    }
+
+    /// Answers `reqCompletedOrders` after `seconds` of the clock (`0` answers immediately; `A237`).
+    public func delayFinishedOrders(by seconds: TimeInterval) {
+        finishedOrdersDelay = max(0, seconds)
+    }
+
+    /// Who asks for fills (`reqExecutions`) hears nothing while `isHeld` is true (`A237`).
+    public func holdBackFills(_ isHeld: Bool, answerWaiting: Bool = true) {
+        holdsBackFills = isHeld
+        guard !isHeld else { return }
+        let waiting = waitingForFills
+        waitingForFills.removeAll()
+        if answerWaiting {
+            for item in waiting where sessions[item.session] != nil { sendExecutions(item.filter, item.reqId, to: item.session, isDelayed: true) }
+        }
+        flush()
+    }
+
+    /// Answers `reqExecutions` after `seconds` of the clock (`0` answers immediately; `A237`).
+    public func delayFills(by seconds: TimeInterval) {
+        fillsDelay = max(0, seconds)
     }
 
     public func setPartsOfEarlierPrints(_ count: Int) { partsOfEarlierPrints = count }

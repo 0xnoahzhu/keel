@@ -37,9 +37,6 @@ extension IBBroker {
 
     public func executions(of number: AccountNumber) async -> [OrderExecution] {
         guard number == account?.accountId else { return [] }
-        if connection.isConnected, !hasReadFills { await readFills() }
-        // Another account may be on show by now.
-        guard number == account?.accountId else { return [] }
         let now = clock.now
         return fillOrder.compactMap { fills[$0]?.execution }
             .filter { $0.isOfRunningDay(at: now) }
@@ -73,14 +70,49 @@ extension IBBroker {
 
     @discardableResult
     func readFills() async -> Bool {
+        cancelLater(.executions)
+        guard clientState.isUpstreamHealthy else { return false }
+        let number = loadNumber
+        while let running = fillsAsk {
+            let isRead = await running.task.value
+            if running.loadNumber == number { return isRead }
+            guard number == loadNumber, clientState.isUpstreamHealthy else { return false }
+        }
+        let id = UUID()
+        let started = listSequence
+        let task = Task {
+            let isRead = await self.performFillsRead(for: number, started: started)
+            self.endFillsAsk(id)
+            return isRead
+        }
+        fillsAsk = ListAsk(id: id, loadNumber: number, task: task)
+        return await task.value
+    }
+
+    private func endFillsAsk(_ id: UUID) {
+        if fillsAsk?.id == id { fillsAsk = nil }
+    }
+
+    private func performFillsRead(for number: Int, started: Int) async -> Bool {
+        guard number == loadNumber, clientState.isUpstreamHealthy else { return false }
         let reqId = await client.allocateRequestId()
+        guard number == loadNumber, clientState.isUpstreamHealthy else { return false }
         // Without a filter IB answers with the fills since midnight in New York.
         let answer = try? await ask(.reqExecutions(IBExecutionRequest(reqId: reqId, filter: IBWireExecutionFilter())), reqId: reqId) { event in
             if case .executionDetailsEnd(let end) = event, end.reqId == reqId { return .end }
             return .pass
         }
-        if answer != nil { hasReadFills = true }
+        guard number == loadNumber else { return false }
         await catchUp()
+        guard number == loadNumber else { return false }
+        if answer != nil {
+            needsFillsRetry = false
+            hasReadFills = true
+            fillsReadSequence = max(fillsReadSequence, started)
+            resolveReadyLostAnswers()
+        } else if clientState.isUpstreamHealthy {
+            needsFillsRetry = true
+        }
         return answer != nil
     }
 
@@ -92,11 +124,23 @@ extension IBBroker {
 
     func fillCame(_ event: IBExecutionDetailsEvent) {
         let wire = event.execution
-        // IB reports the fill of a combination once as a whole and once for every leg: the legs are the fills.
-        guard event.contract.secType.uppercased() != "BAG" else { return }
         guard let accountId = account?.accountId, wire.acctNumber == accountId.text else {
             // A Gateway of several accounts tells the fills of all of them.
             log.writeWhenChanged(.order, "fill-of-another-account", of: wire.execId, ["execId": wire.execId, "orderId": wire.orderId])
+            return
+        }
+        // IB reports the fill of a combination once as a whole and once for every leg: the legs are the user-facing fills,
+        // while the BAG execution records the combo's own quantity and net price for order reconciliation (`A240`).
+        if event.contract.secType.uppercased() == "BAG" {
+            guard let moment = IBTimeText.moment(wire.time), let quantity = IBOrderMapper.quantity(wire.shares) else { return }
+            registry.learn(permId: wire.permId, clientId: wire.clientId, orderId: wire.orderId)
+            let (key, correction) = Self.fillKey(wire.execId)
+            if let old = comboFills[key], old.correction > correction { return }
+            comboFills[key] = ComboFill(
+                permId: wire.permId, clientId: wire.clientId, orderId: wire.orderId, quantity: quantity, price: wire.price,
+                timestamp: moment, correction: correction
+            )
+            reconcileFillsWithRegistry(permId: wire.permId, clientId: wire.clientId, orderId: wire.orderId)
             return
         }
         guard let contract = try? book.resolve(event.contract), let moment = IBTimeText.moment(wire.time),
@@ -127,12 +171,108 @@ extension IBBroker {
         // A fill from before the connection opened is no news, and neither is the correction of one the app has. IB counts in seconds.
         let isNews = moment.addingTimeInterval(1) > firstLoad && (isLoaded || outage != nil)
         fills[key] = Fill(execution: execution.withPermId(Int(wire.permId)), correction: correction, isPublished: old?.isPublished ?? !isNews, told: old?.told)
+        reconcileFillsWithRegistry(permId: wire.permId, clientId: wire.clientId, orderId: wire.orderId)
         if fills[key]?.isPublished == false {
             later(.fill(key), after: configuration.commissionSeconds)
-        } else if old != nil {
-            // Corrected: the commission of the correction follows in a report of its own.
-            publishFill(key)
+        } else if old != nil || isAnnounced {
+            // Corrected, or a pre-load fill arriving late after the account was already announced (`A237`).
+            publishFill(key, announceUnseen: old == nil && isAnnounced)
             later(.positions)
+        }
+    }
+
+    /// Whether a fill matches an order identity: by `permId` first, else by `(clientId, orderId)` (`A240`).
+    private static func fillMatches(
+        entryPermId: Int64?, entryClientId: Int32?, entryOrderId: Int32?,
+        fillPermId: Int64?, fillClientId: Int32, fillOrderId: Int32
+    ) -> Bool {
+        if let entryPermId, entryPermId != 0 {
+            if let fillPermId, fillPermId != 0 { return fillPermId == entryPermId }
+        }
+        guard let entryClientId, let entryOrderId, entryOrderId != 0, fillOrderId != 0 else { return false }
+        return entryClientId == fillClientId && entryOrderId == fillOrderId
+    }
+
+    /// Deduplicated known fills for `entry` (`A240`): `BAG` executions (or leg-ratio minimum fallback) for combos, `fills` for single orders.
+    func fillSummary(for entry: IBOrderRegistry.Entry) -> IBOrderRegistry.FillSummary? {
+        if entry.isCombo {
+            let matchedBags = comboFills.values.filter {
+                Self.fillMatches(
+                    entryPermId: entry.permId, entryClientId: entry.clientId, entryOrderId: entry.orderId,
+                    fillPermId: $0.permId, fillClientId: $0.clientId, fillOrderId: $0.orderId
+                )
+            }
+            if !matchedBags.isEmpty {
+                let totalQty = matchedBags.reduce(Decimal.zero) { $0 + $1.quantity }
+                guard totalQty > 0 else { return nil }
+                let notional = matchedBags.reduce(0.0) { $0 + NSDecimalNumber(decimal: $1.quantity).doubleValue * $1.price }
+                let avg = notional / NSDecimalNumber(decimal: totalQty).doubleValue
+                return IBOrderRegistry.FillSummary(
+                    filled: totalQty, averagePrice: avg.isFinite && avg > 0 ? avg : nil, latestAt: matchedBags.map(\.timestamp).max()
+                )
+            }
+            // Fallback when only leg executions were received without a BAG summary fill.
+            guard !entry.contract.comboLegs.isEmpty else { return nil }
+            let matchedLegs = fills.values.map(\.execution).filter {
+                Self.fillMatches(
+                    entryPermId: entry.permId, entryClientId: entry.clientId, entryOrderId: entry.orderId,
+                    fillPermId: $0.permId.map(Int64.init), fillClientId: Int32(clamping: $0.clientId), fillOrderId: Int32(clamping: $0.orderId)
+                )
+            }
+            guard !matchedLegs.isEmpty else { return nil }
+            var perLegCounts: [Decimal] = []
+            for leg in entry.contract.comboLegs where leg.ratio > 0 {
+                let legQty = matchedLegs.filter { $0.contract.conId == Int(leg.conId) }.reduce(Decimal.zero) { $0 + $1.quantity }
+                perLegCounts.append(Decimal(NSDecimalNumber(decimal: legQty / Decimal(leg.ratio)).intValue))
+            }
+            guard let whole = perLegCounts.min(), whole > 0 else { return nil }
+            return IBOrderRegistry.FillSummary(filled: whole, averagePrice: nil, latestAt: matchedLegs.map(\.timestamp).max())
+        }
+        let matched = fills.values.map(\.execution).filter {
+            Self.fillMatches(
+                entryPermId: entry.permId, entryClientId: entry.clientId, entryOrderId: entry.orderId,
+                fillPermId: $0.permId.map(Int64.init), fillClientId: Int32(clamping: $0.clientId), fillOrderId: Int32(clamping: $0.orderId)
+            )
+        }
+        guard !matched.isEmpty else { return nil }
+        let totalQty = matched.reduce(Decimal.zero) { $0 + $1.quantity }
+        guard totalQty > 0 else { return nil }
+        let notional = matched.reduce(0.0) { $0 + NSDecimalNumber(decimal: $1.quantity).doubleValue * $1.price }
+        let avg = notional / NSDecimalNumber(decimal: totalQty).doubleValue
+        return IBOrderRegistry.FillSummary(
+            filled: totalQty, averagePrice: avg.isFinite && avg > 0 ? avg : nil, latestAt: matched.map(\.timestamp).max()
+        )
+    }
+
+    func fillSummary(forPermId permId: Int64?, clientId: Int32?, orderId: Int32?) -> IBOrderRegistry.FillSummary? {
+        if let entry = registry.entry(permId: permId, clientId: clientId, orderId: orderId) {
+            return fillSummary(for: entry)
+        }
+        let matched = fills.values.map(\.execution).filter {
+            Self.fillMatches(
+                entryPermId: permId, entryClientId: clientId, entryOrderId: orderId,
+                fillPermId: $0.permId.map(Int64.init), fillClientId: Int32(clamping: $0.clientId), fillOrderId: Int32(clamping: $0.orderId)
+            )
+        }
+        guard !matched.isEmpty else { return nil }
+        let totalQty = matched.reduce(Decimal.zero) { $0 + $1.quantity }
+        guard totalQty > 0 else { return nil }
+        let notional = matched.reduce(0.0) { $0 + NSDecimalNumber(decimal: $1.quantity).doubleValue * $1.price }
+        let avg = notional / NSDecimalNumber(decimal: totalQty).doubleValue
+        return IBOrderRegistry.FillSummary(
+            filled: totalQty, averagePrice: avg.isFinite && avg > 0 ? avg : nil, latestAt: matched.map(\.timestamp).max()
+        )
+    }
+
+    /// Corrects an order that was already ended unseen (or ended by fills) when late or corrected fills arrive, with no second message (`A240`).
+    private func reconcileFillsWithRegistry(permId: Int64, clientId: Int32, orderId: Int32) {
+        guard let entry = registry.entry(permId: permId, clientId: clientId, orderId: orderId),
+              let summary = fillSummary(for: entry) else { return }
+        guard registry.reconcileFills(
+            permId: permId, clientId: clientId, orderId: orderId, summary: summary, at: clock.now, book: book
+        ) else { return }
+        if isLoaded, isAnnounced, connection.isConnected {
+            hub.publish(orderLists)
         }
     }
 
@@ -155,7 +295,7 @@ extension IBBroker {
         later(.positions)
     }
 
-    func publishFill(_ key: String) {
+    func publishFill(_ key: String, announceUnseen: Bool = false) {
         guard isLoaded, connection.isConnected, let fill = fills[key], fill.told != fill.execution else { return }
         fills[key]?.told = fill.execution
         guard fill.isPublished else {
@@ -164,8 +304,8 @@ extension IBBroker {
             hub.publish(.executionRecorded(fill.execution))
             return
         }
-        // A fill from before the connection was read by the app with the list of the fills.
-        if fill.told != nil { hub.publish(.executionUpdated(fill.execution)) }
+        // A fill from before the connection was read by the app with the list of the fills, unless it arrived late (`A237`).
+        if fill.told != nil || announceUnseen { hub.publish(.executionUpdated(fill.execution)) }
     }
 
     /// What the fills of today earned on a contract, from their commission reports. `nil` without one.
@@ -204,6 +344,8 @@ extension IBBroker {
     private func readOpenOrders() async -> Bool {
         // While IBKR's servers are away nobody answers, and whoever asks next would wait behind this question (A114).
         guard canReadOrders, clientState.isUpstreamHealthy, let clientId = session?.clientId else { return false }
+        let number = loadNumber
+        let started = listSequence
         // Only a list that was asked for after IB's words can settle what they meant.
         let doubtful = Set(doubts.filter { clock.now.timeIntervalSince($0.value.at) >= Self.doubtSeconds }.keys)
         let answer: [IBEvent]
@@ -217,57 +359,193 @@ extension IBBroker {
             }
         } catch BrokerError.readOnlyAPI {
             // A Gateway in Read-Only mode does not show orders. Asking again would only repeat its message.
-            noteOrdersAreHidden()
+            if number == loadNumber { noteOrdersAreHidden() }
             return false
         } catch {
             return false
         }
+        guard number == loadNumber else { return false }
         await catchUp()
+        guard number == loadNumber else { return false }
         let listed = answer.compactMap { event -> IBOpenOrderEvent? in if case .openOrder(let order) = event { order } else { nil } }
-        let result = registry.sweep(listed: listed, ownClientId: clientId, at: clock.now, book: book)
+        let result = registry.sweep(listed: listed, ownClientId: clientId, at: clock.now, book: book, fills: { self.fillSummary(for: $0) }, endMissing: false)
         publishUnshownIfChanged()
         if isLoaded, listed.contains(where: { (try? book.isGuess(book.resolve($0.contract))) == true }) { later(.positions) }
-        if result.isMissing, isLoaded {
-            await readFinishedOrders()
-            await readFills()
+        if result.isMissing, isLoaded, isAnnounced, connection.isConnected {
+            if finishedOrdersAsk == nil {
+                let finishedMark = Milestone.mark(UUID())
+                await reach(finishedMark, within: configuration.finishedOrdersSeconds) {
+                    await self.readFinishedOrders()
+                    await self.arrive(finishedMark)
+                }
+            }
+            if fillsAsk == nil {
+                let fillsMark = Milestone.mark(UUID())
+                await reach(fillsMark, within: configuration.finishedOrdersSeconds) {
+                    await self.readFills()
+                    await self.arrive(fillsMark)
+                }
+            }
         }
+        guard number == loadNumber else { return false }
         settleDoubts(doubtful)
+        ordersReadSequence = max(ordersReadSequence, started)
         noteOrdersAreRead()
+        resolveReadyLostAnswers()
+        settleUnseenEnds()
         return true
     }
 
+    /// Ends orders that have been missing from two complete open-order lists in a row for `unseenEndSeconds` without
+    /// finished orders answering, and schedules the next wakeup when any missing-twice order is still within its window (`A240`).
+    func settleUnseenEnds() {
+        guard isLoaded, isAnnounced, connection.isConnected else {
+            cancelLater(.unseenEnds)
+            return
+        }
+        let inDoubt = Set(lostAnswers.flatMap(\.ids))
+        let cutoff = clock.now.addingTimeInterval(-configuration.unseenEndSeconds + 1e-6)
+        let ended = registry.finalizeMissing(
+            dueBefore: cutoff,
+            excluding: inDoubt,
+            keepUnansweredInDoubt: !hasReadFinishedOrders,
+            at: clock.now,
+            book: book,
+            fills: { self.fillSummary(for: $0) }
+        )
+        if !ended.isEmpty {
+            if !hasReadFinishedOrders || ended.contains(where: \.isEndedUnseen) {
+                needsFinishedOrdersRetry = true
+            }
+            publishEnds()
+        }
+        scheduleUnseenEnds()
+    }
+
+    func scheduleUnseenEnds() {
+        guard isLoaded, isAnnounced, connection.isConnected else {
+            cancelLater(.unseenEnds)
+            return
+        }
+        let inDoubt = Set(lostAnswers.flatMap(\.ids))
+        guard let earliest = registry.earliestMissingTwice(
+            excluding: inDoubt,
+            keepUnansweredInDoubt: !hasReadFinishedOrders
+        ) else {
+            cancelLater(.unseenEnds)
+            return
+        }
+        let remaining = earliest.addingTimeInterval(configuration.unseenEndSeconds).timeIntervalSince(clock.now)
+        if remaining <= 1e-6 {
+            cancelLater(.unseenEnds)
+            settleUnseenEnds()
+            return
+        }
+        later(.unseenEnds, after: remaining)
+    }
+
     /// Reads the finished orders and tells the app about every order whose end it has not heard of.
+    /// Never runs two `reqCompletedOrders` questions at the same moment, and guards against answers from an earlier load (`A237`).
     @discardableResult
     func readFinishedOrders() async -> Bool {
-        var isRead = false
         // This question answers the one that was to follow as well.
         cancelLater(.completedOrders)
-        if canReadOrders, clientState.isUpstreamHealthy {
+        guard canReadOrders, clientState.isUpstreamHealthy else {
+            publishEnds()
+            return false
+        }
+        let number = loadNumber
+        while let running = finishedOrdersAsk {
+            let isRead = await running.task.value
+            if running.loadNumber == number { return isRead }
+            guard number == loadNumber, canReadOrders, clientState.isUpstreamHealthy else { return false }
+        }
+        let id = UUID()
+        let started = listSequence
+        let task = Task {
+            let isRead = await self.performFinishedOrdersRead(for: number, started: started)
+            self.endFinishedOrdersAsk(id)
+            return isRead
+        }
+        finishedOrdersAsk = ListAsk(id: id, loadNumber: number, task: task)
+        return await task.value
+    }
+
+    private func endFinishedOrdersAsk(_ id: UUID) {
+        if finishedOrdersAsk?.id == id { finishedOrdersAsk = nil }
+    }
+
+    private func performFinishedOrdersRead(for number: Int, started: Int) async -> Bool {
+        var isRead = false
+        let finishedBefore = registry.finished
+        var didPublishLists = false
+        if canReadOrders, clientState.isUpstreamHealthy, number == loadNumber {
             do {
                 _ = try await ask(.reqCompletedOrders(IBCompletedOrdersRequest(apiOnly: false)), failsWhenReadOnly: true) { event in
                     if case .completedOrdersEnd = event { .end } else { .pass }
                 }
                 isRead = true
             } catch BrokerError.readOnlyAPI {
-                noteOrdersAreHidden()
+                if number == loadNumber { noteOrdersAreHidden() }
             } catch {}
+            guard number == loadNumber else { return false }
             await catchUp()
-            registry.explainSiblings()
-            if isRead { noteFinishedOrdersAreRead() }
+            guard number == loadNumber else { return false }
+            if isRead {
+                registry.explainSiblings()
+                let inDoubt = Set(lostAnswers.flatMap(\.ids))
+                _ = registry.finalizeMissing(
+                    dueBefore: .distantFuture,
+                    excluding: inDoubt,
+                    keepUnansweredInDoubt: false,
+                    at: clock.now,
+                    book: book,
+                    fills: { self.fillSummary(for: $0) }
+                )
+                needsFinishedOrdersRetry = false
+                finishedOrdersReadSequence = max(finishedOrdersReadSequence, started)
+                didPublishLists = noteFinishedOrdersAreRead()
+            } else if canReadOrders, clientState.isUpstreamHealthy {
+                needsFinishedOrdersRetry = true
+            }
         }
-        publishEnds()
+        guard number == loadNumber else { return false }
+        if isRead { resolveReadyLostAnswers() }
+        if publishEnds() { didPublishLists = true }
+        // A late finished-orders list may upgrade an already-published unseen row: publish updated lists without a second message (`A240`).
+        if isRead, !didPublishLists, isLoaded, isAnnounced, connection.isConnected, registry.finished != finishedBefore {
+            hub.publish(orderLists)
+        }
+        scheduleUnseenEnds()
         return isRead
+    }
+
+    /// Asks again for any initial or needed list that was given up earlier, once with the regular poll and never two at once (`A237`).
+    func askForMissingLists() {
+        guard clientState.isUpstreamHealthy, connection.isConnected else { return }
+        let neededSequence = lostAnswers.map(\.afterSequence).max() ?? 0
+        let needsFinished = !hasReadFinishedOrders || needsFinishedOrdersRetry
+            || (neededSequence > 0 && finishedOrdersReadSequence < neededSequence)
+        if needsFinished, canReadOrders, finishedOrdersAsk == nil {
+            Task { await self.readFinishedOrders() }
+        }
+        let needsFills = !hasReadFills || needsFillsRetry
+            || (neededSequence > 0 && fillsReadSequence < neededSequence)
+        if needsFills, fillsAsk == nil {
+            Task { await self.readFills() }
+        }
     }
 
     /// Orders of which nobody knows yet whether they ever arrived.
     private var lostIds: Set<String> { Set(lostAnswers.filter { $0.change == nil }.flatMap(\.ids)) }
 
-    private func publishEnds() {
-        guard isLoaded else { return }
+    @discardableResult
+    private func publishEnds() -> Bool {
+        guard isLoaded else { return false }
         let now = clock.now
         let lost = lostIds
         let news = registry.finished.filter { finished in
-            guard let entry = registry[finished.id], !entry.isEndPublished, !lost.contains(finished.id) || entry.isKnownToIB,
+            guard let entry = registry[finished.id], !entry.isEndPublished, !lost.contains(finished.id),
                   // What IB said about it is told with its end: `settleDoubts`.
                   entry.isKnownToIB && !(finished.outcome == .rejected && entry.rejectReason == nil)
                     || entry.orderId.map({ doubts[$0] == nil }) ?? true else { return false }
@@ -277,9 +555,10 @@ extension IBBroker {
             later(.completedOrders, after: Self.reasonSeconds)
             return false
         }
-        guard !news.isEmpty else { return }
-        var events: [BrokerEvent] = news.map { .orderUpdated($0.order) }
-        events += orderLists
+        guard !news.isEmpty else { return false }
+        // Publish `orderLists` first so `liveCompletedOrders` has `isEndedUnseen`/outcome before `.orderUpdated` drives `SentOrderNote` (`A240`).
+        var events: [BrokerEvent] = orderLists
+        events += news.map { .orderUpdated($0.order) }
         for finished in news {
             registry.markEndPublished(finished.id)
             switch finished.outcome {
@@ -296,6 +575,7 @@ extension IBBroker {
             }
         }
         hub.publish(events)
+        return true
     }
 
     /// `isFromFinishedList`: the finished orders are being read at this moment, and nothing more is asked about this one.
@@ -447,14 +727,20 @@ extension IBBroker {
     }
 
     /// After a new connection: the lists of IB tell what became of everything whose answer was lost. Nothing is said before all of
-    /// them were read; the next round tries again.
+    /// them were really read, and this never holds up connection startup or recovery (`A237`).
     func resolveLostAnswers() async {
-        guard !lostAnswers.isEmpty, connection.isConnected else { return }
-        let count = lostAnswers.count
-        guard await readFills(), await sweepOpenOrders(), await readFinishedOrders(), connection.isConnected,
-              count <= lostAnswers.count else { return }
-        let answers = Array(lostAnswers.prefix(count))
-        lostAnswers.removeFirst(count)
+        guard !lostAnswers.isEmpty, isLoaded, connection.isConnected else { return }
+        resolveReadyLostAnswers()
+        if !lostAnswers.isEmpty { askForMissingLists() }
+    }
+
+    func resolveReadyLostAnswers() {
+        guard !lostAnswers.isEmpty, isLoaded, connection.isConnected else { return }
+        guard hasReadFills, hasReadOrders, hasReadFinishedOrders else { return }
+        let readySequence = min(fillsReadSequence, ordersReadSequence, finishedOrdersReadSequence)
+        let answers = lostAnswers.filter { $0.afterSequence <= readySequence }
+        guard !answers.isEmpty else { return }
+        lostAnswers.removeAll { $0.afterSequence <= readySequence }
         for lost in answers {
             guard let id = lost.ids.first, let entry = registry[id], let accountId = account?.accountId else { continue }
             if let change = lost.change {
@@ -952,7 +1238,8 @@ extension IBBroker {
                 try await send(requests, awaiting: ids[0], endsNumberTurn: true)
             } catch {
                 if case BrokerError.answerUnknown = error {
-                    lostAnswers.append(LostAnswer(ids: ids.map { "order-\($0)" }, change: nil, sentAt: sentAt))
+                    listSequence += 1
+                    lostAnswers.append(LostAnswer(ids: ids.map { "order-\($0)" }, change: nil, sentAt: sentAt, afterSequence: listSequence))
                     throw BrokerError.answerUnknown(id: "order-\(ids[0])", isChange: false, cancelled: cancelled)
                 }
                 for id in ids.dropFirst() { registry.forget("order-\(id)") }
@@ -980,7 +1267,8 @@ extension IBBroker {
                 // IB said something that can be a refusal or a warning. An order that it has not shown by now is looked for once.
                 doubts[ids[0]]?.at = .distantPast
                 if registry["order-\(ids[0])"]?.isKnownToIB == false, await !sweepOpenOrders() {
-                    lostAnswers.append(LostAnswer(ids: ids.map { "order-\($0)" }, change: nil, sentAt: sentAt))
+                    listSequence += 1
+                    lostAnswers.append(LostAnswer(ids: ids.map { "order-\($0)" }, change: nil, sentAt: sentAt, afterSequence: listSequence))
                     throw BrokerError.answerUnknown(id: "order-\(ids[0])", isChange: false, cancelled: cancelled)
                 }
                 if let entry = registry["order-\(ids[0])"], entry.isKnownToIB {
@@ -1140,7 +1428,8 @@ extension IBBroker {
             let words = changeDoubts.removeValue(forKey: orderId)
             if case BrokerError.answerUnknown = error {
                 if let words { tellNotice(words, about: entry.id) }
-                lostAnswers.append(LostAnswer(ids: [entry.id], change: change, sentAt: sentAt))
+                listSequence += 1
+                lostAnswers.append(LostAnswer(ids: [entry.id], change: change, sentAt: sentAt, afterSequence: listSequence))
                 throw BrokerError.answerUnknown(id: entry.id, isChange: true)
             }
             registry.forgetChange(entry.id)

@@ -80,6 +80,7 @@ public final class SettingsWindowController: NSWindowController {
             let choice: GatewayChoice
             let isChoiceUnsaved: Bool
             let isAtFormerAddress: Bool
+            let isTryingToConnect: Bool
             let firstConnection: FirstConnection?
             // A163
             let highlight: SettingsRowHighlight?
@@ -122,6 +123,7 @@ public final class SettingsWindowController: NSWindowController {
                 choice: s.gatewayChoice,
                 isChoiceUnsaved: s.isGatewayChoiceUnsaved,
                 isAtFormerAddress: s.isConnectedToFormerAddress,
+                isTryingToConnect: s.isTryingToConnect,
                 firstConnection: s.firstConnection,
                 highlight: s.settingsHighlightRequest,
                 releaseUpdateState: s.releaseUpdate.state,

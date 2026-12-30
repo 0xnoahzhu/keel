@@ -35,12 +35,24 @@ struct SentOrderNoteTests {
             == "Filled at 183.98: \(Self.sentence).")
         #expect(text(completed: [CompletedOrder(order: try order(.cancelled), outcome: .cancelled)]) == "Cancelled: \(Self.sentence).")
         #expect(text(completed: [CompletedOrder(order: try order(.cancelled), outcome: .expired)]) == "Expired: \(Self.sentence).")
+        #expect(text(completed: [CompletedOrder(order: try order(.cancelled), outcome: .cancelled, statusText: CompletedOrder.endedUnseenText)])
+            == "\(Self.sentence) no longer works.")
         #expect(text(open: [try order(.inactive, reason: "No margin.")])
             == "Rejected by IBKR: \(Self.sentence). IBKR says: No margin.")
 
         let chinese = Localizer(language: .simplifiedChinese)
         let cancelled = text(completed: [CompletedOrder(order: try order(.cancelled), outcome: .cancelled)], chinese)
         #expect(cancelled.hasPrefix("\u{5DF2}\u{64A4}\u{5355}"))
+        // Simplified Chinese for "No longer works:"
+        let unseenZh = text(completed: [CompletedOrder(order: try order(.cancelled), outcome: .cancelled, statusText: CompletedOrder.endedUnseenText)], chinese)
+        #expect(unseenZh.hasPrefix("\u{4E0D}\u{518D}\u{6709}\u{6548}\u{FF1A}"))
+
+        // Once ended unseen, a late finished-orders update does not change the fate or trigger a second note (`A240`).
+        var late = SentOrderNote(orderId: "o1", sentence: Self.sentence)
+        late.follow(open: [], completed: [CompletedOrder(order: try order(.cancelled), outcome: .cancelled, statusText: CompletedOrder.endedUnseenText)])
+        #expect(late.fate == .endedUnseen)
+        late.follow(open: [], completed: [CompletedOrder(order: try order(.cancelled), outcome: .cancelled, statusText: "Cancelled by Trader")])
+        #expect(late.fate == .endedUnseen)
 
         var refused = SentOrderNote(orderId: "o1", sentence: Self.sentence)
         #expect(refused.kind == .info)

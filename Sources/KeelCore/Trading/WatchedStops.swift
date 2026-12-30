@@ -27,12 +27,19 @@ extension KeelStore {
         await followWatchedStops()
     }
 
-    /// Waits for complete positions, open orders and finished orders of this connection, plus two seconds (A216), before judging what went
-    /// while Keel was closed. Once judged, keeps the disk record aligned with the live working protective stops.
+    /// How long to wait after positions and open orders are known before judging watched stops: 2 s once finished orders
+    /// have answered, or 10 s when finished orders stay silent (`A240`), so silent finished orders neither block forever nor cause early guessing.
+    private var watchedStopsWaitSeconds: Double {
+        areFinishedOrdersKnown ? StopOfAFailedClose.secondsForThePosition : StopOfAFailedClose.secondsWithoutFinishedOrders
+    }
+
+    /// Waits for complete positions and open orders of this connection (plus 2 s when finished orders are known, or 10 s while
+    /// finished orders stay silent; A216, A240) before judging what went while Keel was closed. Once judged, keeps the disk record
+    /// aligned with the live working protective stops.
     func followWatchedStops() async {
         guard let account = shownAccount else { return }
         guard connectionState.isConnected, connectionState.accountId == account,
-              arePositionsKnown, areOrdersKnown, areFinishedOrdersKnown else {
+              arePositionsKnown, areOrdersKnown else {
             trading.watchedStopsReadySince = nil
             trading.watchedStopsTask?.cancel()
             trading.watchedStopsTask = nil
@@ -54,7 +61,7 @@ extension KeelStore {
             let since = trading.watchedStopsReadySince ?? clock.now
             trading.watchedStopsReadySince = since
             let elapsed = clock.now.timeIntervalSince(since)
-            if elapsed < StopOfAFailedClose.secondsForThePosition {
+            if elapsed < watchedStopsWaitSeconds {
                 scheduleWatchedStopsCheck()
                 return
             }
@@ -74,11 +81,11 @@ extension KeelStore {
         let clock = clock
         trading.watchedStopsTask = Task { @MainActor [weak self] in
             while let self, !Task.isCancelled, !trading.hasJudgedWatchedStops, let since = trading.watchedStopsReadySince {
-                let left = StopOfAFailedClose.secondsForThePosition - clock.now.timeIntervalSince(since)
+                let left = watchedStopsWaitSeconds - clock.now.timeIntervalSince(since)
                 let pause = left > 0 ? min(1, max(0.02, left)) : 0.02
                 guard (try? await clock.sleep(for: .seconds(pause))) != nil, !Task.isCancelled else { return }
                 guard account == shownAccount, connectionState.accountId == account, connectionState.isConnected else { break }
-                if clock.now.timeIntervalSince(since) >= StopOfAFailedClose.secondsForThePosition {
+                if clock.now.timeIntervalSince(since) >= watchedStopsWaitSeconds {
                     await followWatchedStops()
                     bumpVersion()
                     return
@@ -94,7 +101,7 @@ extension KeelStore {
     private func judgeWatchedStops(_ kept: [WatchedStop], in account: AccountNumber) async -> Bool {
         let closingQuestions = (try? await accountsDisk.orderQuestions(of: account))?.filter(\.isClosingUnderWay) ?? []
         guard account == shownAccount, connectionState.isConnected, connectionState.accountId == account,
-              arePositionsKnown, areOrdersKnown, areFinishedOrdersKnown else { return false }
+              arePositionsKnown, areOrdersKnown else { return false }
         let ownedByClosing: [Order] = closingQuestions.flatMap { $0.cancelled ?? [] }
             + trading.replacedOrders.values.joined()
             + trading.sentTimes.filter { $0.account == account }.compactMap(\.closing).flatMap(\.replaced)
@@ -134,17 +141,16 @@ extension KeelStore {
             let ended = liveCompletedOrders.first { watched.matches($0.order) }
             if let ended, ended.outcome == .filled || ended.outcome == .rejected || ended.outcome == .expired { continue }
             // Point 5c: only skip as filled when executions make up the stop's whole size (partial fill + cancel still leaves the rest uncovered).
-            let filledByExecutions = liveExecutions.filter { execution in
-                if let p = execution.permId, let q = watched.order.permId { return p == q }
-                return execution.orderId != 0 && execution.orderId == watched.order.orderId
-                    && execution.clientId == watched.order.clientId
-                    && execution.contract.holdingKey == watched.order.contract.holdingKey
-            }.reduce(Decimal.zero) { $0 + $1.quantity }
+            let filledByExecutions = filledQuantityInExecutions(for: watched.order)
             let totalSize = max(ended?.order.totalQuantity ?? 0, watched.order.totalQuantity)
             let filledQty = max(ended?.order.filledQuantity ?? 0, filledByExecutions)
             if totalSize > 0, filledQty >= totalSize { continue }
             if ended == nil, watched.hasRunOut(at: clock.now, schedule: orderSchedule(of: watched.order.contract)) { continue }
-            if let ended, wentWithAnother(ended) { continue }
+            if let ended {
+                if wentWithAnother(ended) { continue }
+            } else if wentWithAnotherOrder(watched.order) {
+                continue
+            }
             guard let coverage = stopCoverage(of: watched.order.contract, exit: watched.order.side), coverage != .covered else { continue }
 
             // Changed and listed under another number while closed: a new working stop not in `kept` that keeps at least the same cover.
@@ -232,7 +238,7 @@ extension KeelStore {
     func syncWatchedStops() async {
         guard let account = shownAccount,
               connectionState.isConnected, connectionState.accountId == account,
-              arePositionsKnown, areOrdersKnown, areFinishedOrdersKnown,
+              arePositionsKnown, areOrdersKnown,
               trading.hasJudgedWatchedStops, !trading.isJudgingWatchedStops else { return }
         // Drop hand-cancel marks once the stop is neither open nor followed nor awaiting a cancel answer.
         trading.handCancelledStops = trading.handCancelledStops.filter { id in

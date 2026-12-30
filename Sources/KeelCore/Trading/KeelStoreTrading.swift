@@ -1305,8 +1305,19 @@ extension KeelStore {
         case .inactive:
             await notify(.rejected, order, id: noticeId, tellsOrder: false, detail: order.rejectReason.map { "IBKR: \($0)." } ?? "", isUnread: true)
         case .cancelled where !lost.cancelled.isEmpty, .apiCancelled where !lost.cancelled.isEmpty:
-            await tellEnd(order, as: .cancelled, id: noticeId, detail: "", replaced: await takeReplaced(by: order.id))
-        case .cancelled, .apiCancelled: await notify(.cancelled, order, id: noticeId, isUnread: true)
+            let isUnseen = liveCompletedOrders.first(where: { $0.order.id == order.id })?.isEndedUnseen == true
+            await tellEnd(
+                order, as: isUnseen ? .endedUnseen : .cancelled, id: noticeId,
+                detail: isUnseen ? Localizer.english.string("became.fact.unseen") : "",
+                replaced: await takeReplaced(by: order.id)
+            )
+        case .cancelled, .apiCancelled:
+            let isUnseen = liveCompletedOrders.first(where: { $0.order.id == order.id })?.isEndedUnseen == true
+            await notify(
+                isUnseen ? .endedUnseen : .cancelled, order, id: noticeId,
+                detail: isUnseen ? Localizer.english.string("became.fact.unseen") : "",
+                isUnread: true
+            )
         default: await notify(isChange ? .changed : .placed, order, id: noticeId, isUnread: true)
         }
     }
@@ -1488,13 +1499,19 @@ extension KeelStore {
         let replaced = await takeReplaced(by: id)
         guard isFirst else { return }
         // "Cancelled by Trader" is what the title says already; internal markers are never shown.
-        let why = ended.isEndedUnseen || ended.statusText == "Cancelled" || ended.statusText == "Cancelled by Trader" || ended.statusText == "Expired"
-            ? ""
-            : ended.statusText
-        let detail = why.isEmpty || why.hasSuffix(".") ? why : why + "."
+        let news: OrderNotice.News = ended.isEndedUnseen ? .endedUnseen : ended.outcome == .expired ? .expired : .cancelled
+        let detail: String
+        if ended.isEndedUnseen {
+            detail = Localizer.english.string("became.fact.unseen")
+        } else {
+            let why = ended.statusText == "Cancelled" || ended.statusText == "Cancelled by Trader" || ended.statusText == "Expired"
+                ? ""
+                : ended.statusText
+            detail = why.isEmpty || why.hasSuffix(".") ? why : why + "."
+        }
         followIfCancelledElsewhere(ended, stopsBefore: stopsBefore)
         if await tellEndAfterFailedClose(ended, id: entryId) { return }
-        await tellEnd(ended.order, as: ended.outcome == .expired ? .expired : .cancelled, id: entryId, detail: detail, replaced: replaced)
+        await tellEnd(ended.order, as: news, id: entryId, detail: detail, replaced: replaced)
     }
 }
 

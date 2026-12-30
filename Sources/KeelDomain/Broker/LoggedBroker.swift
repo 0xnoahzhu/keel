@@ -87,6 +87,7 @@ extension LoggingBroker {
     public func eventFeed() -> BrokerEventFeed { base.eventFeed() }
     // Read from what is known already, many times: not a question.
     public func connectionState() async -> BrokerConnectionState { await base.connectionState() }
+    public func hasOpenSession() async -> Bool { await base.hasOpenSession() }
     public func gatewayInfo() async -> GatewayInfoSnapshot { await base.gatewayInfo() }
 
     // Whose it is stands in every line that is about an account.

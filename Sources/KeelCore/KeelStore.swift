@@ -582,6 +582,8 @@ public final class KeelStore {
     /// Unmet suggested symbols asked of the broker layer once (`PLAN.md` A130).
     internal var suggestedSymbolCache = SuggestedSymbolCache()
     public private(set) var liveQuotesByContractId: [String: Quote] = [:]
+    /// Quotes received while disconnected (e.g. during 1102 recovery) held until the connection is live again (`A237`).
+    private var pendingQuotesWhileDisconnected: [String: Quote] = [:]
     public private(set) var liveBarsBySeries: [AlertBarSeriesKey: [Bar]] = [:]
     public private(set) var liveHeadlines: [NewsHeadline] = []
     public private(set) var liveBulletins: [ExchangeBulletin] = []
@@ -1116,6 +1118,7 @@ public final class KeelStore {
         contractsById = [:]
         equityAndIndexContractIdsBySymbol = [:]
         liveQuotesByContractId = [:]
+        pendingQuotesWhileDisconnected = [:]
         liveBarsBySeries = [:]
         liveHeadlines = []
         liveBulletins = []
@@ -3823,6 +3826,7 @@ public final class KeelStore {
         let isNewLogin = former.map { !accountDesk.login.contains($0) } ?? false
         if isNewLogin, !isDemo {
             liveQuotesByContractId = [:]
+            pendingQuotesWhileDisconnected = [:]
             liveHeadlines = []
             liveBulletins = []
             alertWatch.contractsWithLiveQuote.removeAll()
@@ -4066,6 +4070,17 @@ public final class KeelStore {
                 await tellOfOutage(at: lostDate)
                 await runLiveAlertEvaluation()
             } else if !wasConnected && newState.isConnected {
+                if !pendingQuotesWhileDisconnected.isEmpty {
+                    let held = pendingQuotesWhileDisconnected
+                    pendingQuotesWhileDisconnected = [:]
+                    for (contractId, quote) in held where !quote.leavesPrice(of: liveQuotesByContractId[contractId]) {
+                        liveQuotesByContractId[contractId] = quote
+                        if quote.hasPrice { priceCame() }
+                        alertWatch.contractsWithLiveQuote.insert(contractId)
+                        alertWatch.contractsBeforeOutage.remove(contractId)
+                    }
+                    if liveQuotesByContractId.count > nextQuotesPruneAt { pruneStaleMarketCaches() }
+                }
                 alertWatchCameBack()
                 waitForWordOfRecovery()
                 await findKeptOrders()
@@ -4374,6 +4389,12 @@ public final class KeelStore {
             await notifyEndOfOrder(id: orderId)
 
         case .quoteUpdated(let contractId, let quote):
+            if !connectionState.isConnected {
+                if !quote.leavesPrice(of: pendingQuotesWhileDisconnected[contractId] ?? liveQuotesByContractId[contractId]) {
+                    pendingQuotesWhileDisconnected[contractId] = quote
+                }
+                return
+            }
             if quote.leavesPrice(of: liveQuotesByContractId[contractId]) {
                 // The line has only just been opened: the price of before stays, and says so.
                 recordCollectedNumberChange()

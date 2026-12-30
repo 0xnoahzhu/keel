@@ -66,9 +66,13 @@ extension KeelStore {
     // MARK: - The Connection Afterwards
 
     /// The first connection. Returns when it stands or is refused; after a refusal Keel goes on trying by itself. Pressed once more while one
-    /// is on its way, it begins anew.
+    /// is on its way without an open session, it begins anew; while a session already stands at the same address and is only loading, it is left alone (`A237`).
     public func connect() async {
         guard isStarted, isAwaitingFirstConnection, !firstConnectionDesk.isTakingOver, !lacksGatewayAddress else { return }
+        if firstConnectionDesk.isAsking {
+            if !hasOtherPlace, await broker.hasOpenSession() { return }
+            guard isStarted, isAwaitingFirstConnection, !firstConnectionDesk.isTakingOver, !lacksGatewayAddress else { return }
+        }
         let wasAsking = firstConnectionDesk.isAsking
         firstConnectionDesk.endAttempt()
         let number = firstConnectionDesk.number

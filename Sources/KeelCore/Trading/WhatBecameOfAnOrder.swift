@@ -137,7 +137,7 @@ extension KeelStore {
             news, draftToTell(of: order), quote: quote(for: order.contract), tellsOrder: news != .rejected, detail: detail,
             orderQuantity: order.totalQuantity
         )
-        notice.take(OrderTally(order))
+        notice.take(OrderTally(total: order.totalQuantity, filled: max(order.filledQuantity, filledQuantityInExecutions(for: order))))
         nameGone(replaced, for: notice.draft, besides: order.id, in: &notice)
         await notify(
             notice, id: id, destination: notice.stopsGone == nil ? "none" : "chart", facts: Self.orderIdFacts(order),
