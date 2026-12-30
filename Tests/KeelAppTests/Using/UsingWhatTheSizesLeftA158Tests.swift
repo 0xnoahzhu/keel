@@ -840,7 +840,7 @@ struct UsingWhatTheSizesLeftA158Tests {
 
     // MARK: - Second Round R2: Narrow Notifications category chooser never cut; Mark All Read yields to round icon button
 
-    @Test("R2: Notifications narrow category chooser never cuts any category name in EN/ZH across 1000/1280/1440 docked/undocked, and Mark All Read becomes a round icon button when tight")
+    @Test("R2: Notifications narrow category chooser never cuts any category name in EN/ZH across 1000/1280/1440 with and without the preview, and Mark All Read becomes a round icon button where tight")
     func notificationsNarrowHeaderChooserNeverCut() async throws {
         for language in [AppLanguageChoice.english, .simplifiedChinese] {
             try await AppUser.opensKeel(width: 1440, height: 900, settings: KeelSettings(language: language)) { user in
@@ -918,8 +918,10 @@ struct UsingWhatTheSizesLeftA158Tests {
                     }
                 }
 
-                #expect(sawCompactIcon, "\(language): expected at least one tight narrow state using the round icon button")
                 #expect(sawFullTextInNarrow, "\(language): expected at least one narrow state where both fit with text button")
+                // The preview lies over the page and the list keeps its width beside it (A225): the header is tight only where
+                // the window alone makes it so, which may be nowhere in these sizes. Where it is, the round icon must work.
+                guard sawCompactIcon else { return }
 
                 // Verify action & disabled state on the round icon button at 1000x700 docked.
                 await setDockedPeek(user, open: true)

@@ -47,28 +47,43 @@ struct PeekFrontPageTests {
                         await store.navigate(to: thing.page)
                         if let made = thing.tab { store.selectPortfolioTab(made) }
                         store.setSelection(thing.selection)
-                        if isOpen { store.openPeek() }
+                        if isOpen {
+                            store.openPeek()
+                        }
+                        let openSymbolBeforeSwitch = isOpen ? store.peekPanelViewModel().target.primarySymbol : nil
                         await store.navigate(to: page)
                         if let tab { store.selectPortfolioTab(tab) }
                         if !isOpen { store.openPeek() }
                         let place = "\(thing.selection) on \(page) \(tab.map { "\($0)" } ?? ""), open before: \(isOpen)"
 
-                        let kind = store.peekPanelViewModel().kind
-                        switch page {
-                        case .portfolio:
-                            guard let tab else { continue }
-                            #expect(Self.kinds(of: tab).contains(kind), "\(place): \(kind)")
-                            #expect(store.selection.map(store.currentPortfolioRowsForPeek().contains) == true, "\(place)")
-                        case .history:
-                            #expect(kind == .fill && store.previewSelection.map(store.tradeHistory.rowSelections(localizer: store.localizer).contains) == true, "\(place): \(kind)")
-                        case .notifications:
-                            #expect(kind == .notification, "\(place): \(kind)")
-                            #expect(store.previewSelection == store.shownNotificationEntry.map { .notification(id: $0.id) }, "\(place)")
-                        case .trade:
-                            #expect(store.previewSelection.flatMap(store.symbolOfSelection) == store.navigation.activeSymbol, "\(place)")
-                        case .charts:
-                            let shown = store.chartsGridState.selectedTileSymbol ?? store.navigation.activeSymbol
-                            #expect(store.previewSelection.flatMap(store.symbolOfSelection) == shown, "\(place)")
+                        if isOpen {
+                            // A225 / ROW-BUTTONS.md §5.8: an already-open preview stays open with the same symbol across page/tab switches,
+                            // and no table row is selected on Portfolio or History.
+                            #expect(store.overlays.isPeekOpen, "\(place)")
+                            if let openSymbolBeforeSwitch {
+                                #expect(store.peekPanelViewModel().target.primarySymbol == openSymbolBeforeSwitch, "\(place)")
+                            }
+                            if page == .portfolio || page == .history {
+                                #expect(store.selection?.isRowSelection != true, "\(place): row selection must stay cleared")
+                            }
+                        } else {
+                            let kind = store.peekPanelViewModel().kind
+                            switch page {
+                            case .portfolio:
+                                guard let tab else { continue }
+                                #expect(Self.kinds(of: tab).contains(kind), "\(place): \(kind)")
+                                #expect(store.selection.map(store.currentPortfolioRowsForPeek().contains) == true, "\(place)")
+                            case .history:
+                                #expect(kind == .fill && store.previewSelection.map(store.tradeHistory.rowSelections(localizer: store.localizer).contains) == true, "\(place): \(kind)")
+                            case .notifications:
+                                #expect(kind == .notification, "\(place): \(kind)")
+                                #expect(store.previewSelection == store.shownNotificationEntry.map { .notification(id: $0.id) }, "\(place)")
+                            case .trade:
+                                #expect(store.previewSelection.flatMap(store.symbolOfSelection) == store.navigation.activeSymbol, "\(place)")
+                            case .charts:
+                                let shown = store.chartsGridState.selectedTileSymbol ?? store.navigation.activeSymbol
+                                #expect(store.previewSelection.flatMap(store.symbolOfSelection) == shown, "\(place)")
+                            }
                         }
                     }
                 }

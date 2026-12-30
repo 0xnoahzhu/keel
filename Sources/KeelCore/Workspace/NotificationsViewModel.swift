@@ -1685,8 +1685,9 @@ public final class NotificationsViewModel {
         let act = LoggedAct(store.log, "show-risk-in-portfolio", ["id": id]); defer { act.end() }
         guard let risk = store.positionRisks().first(where: { $0.id == id }) else { act.no("the risk is gone"); return }
         store.closePopover()
-        store.setSelection(.position(id: risk.positionId))
         await store.navigate(to: .portfolio)
+        store.selectPortfolioTab(.positions)
+        store.setSelection(.position(id: risk.positionId))
         changed()
     }
 }

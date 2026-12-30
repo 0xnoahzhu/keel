@@ -232,7 +232,7 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
     private static let table = Dictionary(uniqueKeysWithValues: list.map { ($0.column, $0) })
     private static let list: [Traits] = [
         // Position
-        .init(.symbol, .position, "Symbol", 176, [.text]),
+        .init(.symbol, .position, "Symbol", 162, [.text]),
         .init(.name, .position, "Name", 170, [.text]),
         .init(.type, .position, "Type", 60, [.text]),
         .init(.quantity, .position, "Position", 60),
@@ -275,7 +275,7 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
         .init(.halted, .quote, "Halted", 54, [.text]),
         .init(.dataKind, .quote, "Data", 60, [.text]),
         // Dividends & earnings
-        .init(.earnings, .dividends, "Earnings", 92),
+        .init(.earnings, .dividends, "Earnings", 96),
         .init(.nextDividendDate, .dividends, "Next div. date", 99),
         .init(.nextDividend, .dividends, "Next div.", 70),
         .init(.dividendsNext12Months, .dividends, "Div. next 12m", 93),

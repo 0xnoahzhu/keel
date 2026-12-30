@@ -115,7 +115,8 @@ struct UsingTheOrderWindowAsClickedA212Tests {
         try await AppUser.opensKeel { user in
             user.marketMoves = false
             let nvda = try #require(user.store.knownContract(forSymbol: "NVDA"))
-            let row = Spot.row("NVDA", in: PortfolioTableView.self)
+            // At the left of the row: the preview, once open, lies over its right part (A225).
+            let row = Spot.row("NVDA", in: PortfolioTableView.self).part(0.15, 0.5)
             try await check("menu of a row", nvda, user) { side in
                 try await user.rightClick(row)
                 try await user.click(.named(side == .buy ? "Add to Position\u{2026}" : "Reduce Position\u{2026}", in: KeelMenuView.self))

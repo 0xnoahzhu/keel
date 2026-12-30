@@ -137,7 +137,6 @@ struct PortfolioWideButtonsMockGatewayA199Tests {
 
                         let ordersTV = tv.ordersTableView
                         let ctx = "a199-\(Int(width))-\(langTag)-\(theme.rawValue)"
-                        #expect(!tv.ordersActionsHaveOwnLine, "\(ctx): MockGateway Orders must keep buttons inline in the row")
 
                         let working = tv.portfolioViewModel.ordersTab.workingRows
                         let cap = tv.portfolioViewModel.ordersTab.caption != nil ? 1 : 0
@@ -146,7 +145,8 @@ struct PortfolioWideButtonsMockGatewayA199Tests {
                         let metaRectBefore = ordersTV.rect(ofRow: metaRowIdx)
                         #expect(abs(metaRectBefore.height - 36) <= 0.5, "\(ctx): META row must be 36 pt")
 
-                        // Hover pointer on META without selecting it; verify Cancel appears inline and row does not move.
+                        // A225 final: hovering META shows its 3 buttons inside META at its right end without moving META,
+                        // and hides any drawn text on META that would touch the buttons.
                         let hoverPt = ordersTV.convert(CGPoint(x: metaRectBefore.minX + 60, y: metaRectBefore.midY), to: nil)
                         ordersTV.mouseEntered(with: try mouseEvent(.mouseMoved, at: hoverPt, window: window))
                         ordersTV.mouseMoved(with: try mouseEvent(.mouseMoved, at: hoverPt, window: window))
@@ -156,14 +156,13 @@ struct PortfolioWideButtonsMockGatewayA199Tests {
                         #expect(metaRectAfter == metaRectBefore, "\(ctx): hovering META must not resize or move it")
                         let overlay = ordersTV.rowActionsOverlay
                         let hasCancel = overlay.bodiesById.keys.contains { $0.contains("can") && $0.contains(metaOrderId) }
-                        #expect(hasCancel, "\(ctx): expected inline Cancel button for META, got \(Array(overlay.bodiesById.keys))")
+                        #expect(hasCancel, "\(ctx): expected hover Cancel button for META, got \(Array(overlay.bodiesById.keys))")
 
-                        // Verify no inline button overlaps drawn text on META row.
                         let btnFrames = overlay.bodiesById.values
                             .filter { !$0.isHidden }
                             .map { ordersTV.convert($0.bounds, from: $0) }
                             .filter { $0.intersects(metaRectAfter) }
-                        #expect(btnFrames.count == 3, "\(ctx): expected 3 inline buttons on META row")
+                        #expect(btnFrames.count == 3, "\(ctx): expected 3 in-row hover buttons on META row")
 
                         let wasBtns = overlay.isHidden
                         overlay.isHidden = true

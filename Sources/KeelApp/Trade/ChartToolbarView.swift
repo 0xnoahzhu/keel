@@ -446,17 +446,6 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    public var isDockedPeekOpen: Bool = false {
-        didSet {
-            if isDockedPeekOpen != oldValue {
-                syncButtonsFromViewModel()
-                needsLayout = true
-                superview?.needsLayout = true
-                needsDisplay = true
-            }
-        }
-    }
-
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
@@ -635,12 +624,6 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         } else {
             alertCountButton.isHidden = true
         }
-
-        // Beside the preview panel, which has `Open SPY`, the room goes to the sentence that says why nothing can be bought.
-        if vm.isReadOnlyIndex, isDockedPeekOpen {
-            showProxyButton.isHidden = true
-            alertButton.isHidden = !vm.isAlertEnabled
-        }
     }
 
     private func buttonsWidth() -> CGFloat {
@@ -661,7 +644,6 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
     private struct RowDecisionContext: Equatable {
         let symbol: String
         let width: Int
-        let isDockedPeekOpen: Bool
         let isReadOnlyIndex: Bool
         let buttonsWidth: Int
     }
@@ -676,7 +658,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let lastW = KeelTypography.measureSingleLine(HeadFigures.widest(vm.lastText), font: lastFont).width
         var needed = 12 + symW + 12 + lastW + 12
         let quoteText = vm.isReadOnlyIndex || !vm.hasOrderBookQuote ? nil : vm.bidAskText
-        if !isDockedPeekOpen, let quoteText {
+        if let quoteText {
             let arrFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
             let changeFont = KeelTypography.figures(ofSize: 15, weight: .regular)
             let numberFont = KeelTypography.figures(ofSize: 13, weight: .regular)
@@ -689,9 +671,9 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         return needed
     }
 
-    /// Moves the trailing action buttons onto a second row when the pane (e.g. narrow window beside docked 560 pt Peek)
-    /// cannot hold the 30 pt price and buttons on one line without colliding. Latches while only figures of the same symbol
-    /// tick at the same width and preview state so the header height never bounces back and forth (`A153`).
+    /// Moves the trailing action buttons onto a second row when the pane cannot hold the 30 pt price and buttons
+    /// on one line without colliding. Latches while only figures of the same symbol tick at the same width so the
+    /// header height never bounces back and forth (`A153`).
     private func buttonsOnSecondRow(forWidth width: CGFloat) -> Bool {
         let bWidth = buttonsWidth()
         guard let vm = displayModel, width > 80, bWidth > 0 else {
@@ -701,7 +683,6 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let ctx = RowDecisionContext(
             symbol: vm.symbol,
             width: Int(width.rounded()),
-            isDockedPeekOpen: isDockedPeekOpen,
             isReadOnlyIndex: vm.isReadOnlyIndex,
             buttonsWidth: Int(bWidth.rounded())
         )
@@ -849,11 +830,8 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let quoteRoom = quoteText.map { width(HeadFigures.widest($0), numberFont) } ?? 0
         let priceRoom = width(HeadFigures.widest(vm.lastText), lastFont) + 8 + 16
             + width(HeadFigures.widest("\(vm.changeText) \(vm.changePercentText)"), changeFont) + 12
-        let needsQuote = !isDockedPeekOpen && quoteText != nil
-        let indexExplain = vm.isReadOnlyIndex ? vm.readOnlyIndexExplanation : nil
-        let indexRoom: CGFloat = (isDockedPeekOpen && indexExplain != nil && !(indexExplain?.isEmpty ?? true))
-            ? min(210, width(indexExplain ?? "", KeelTypography.font(.callout, tabularDigits: false))) + 12
-            : 0
+        let needsQuote = quoteText != nil
+        let indexRoom: CGFloat = 0
         // Halted and Delayed always stand, beside the docked preview too: the name gives way first, then the words of the change (A122).
         let stateBadges = [vm.haltedText, vm.isDelayed ? loc.string("trade.delayedBadge") : nil].compactMap(\.self)
         let badgeRoom = stateBadges.isEmpty ? 0 : stateBadges.reduce(6) {
@@ -1026,8 +1004,6 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             }
             return
         }
-
-        guard !isDockedPeekOpen else { return }
 
         // What has no room is left out from the end, and what would come after it too: nothing comes and goes with a tick.
         var isFull = false

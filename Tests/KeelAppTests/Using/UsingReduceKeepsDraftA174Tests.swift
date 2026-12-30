@@ -155,7 +155,7 @@ struct UsingReduceKeepsDraftA174Tests {
     private func clickRowReduceButton(rowName: String, positionId: String, in user: AppUser) async throws {
         try await ensurePortfolioList(in: user)
         let rowSpot = Spot.row(rowName, in: PortfolioTableView.self)
-        try await user.click(rowSpot)
+        try await user.hover(over: rowSpot)
         await user.settle()
         let table = user.controller.portfolioPageViewController.tableView
         let posTV = table.positionsTableView

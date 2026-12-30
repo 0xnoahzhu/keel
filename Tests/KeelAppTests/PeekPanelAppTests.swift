@@ -62,7 +62,7 @@ struct PeekPanelAppTests {
         }
     }
 
-    @Test("Docked R1 zero content overlap across Portfolio, Trade, Charts, and Notifications at 1440×900")
+    @Test("A225 Part 2: Docked preview stands at 560 pt over Portfolio, Trade, Charts, and Notifications at 1440×900 without narrowing any page underneath")
     func dockedZeroContentOverlapAcrossAllFourPages() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         let clock = TestClock()
@@ -74,16 +74,26 @@ struct PeekPanelAppTests {
         winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
 
-        store.openPeek()
-        winCtrl.syncFromStore()
-        winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
-
         let pages: [(WorkspacePageId, NSView)] = [
             (.portfolio, winCtrl.portfolioPageViewController.view),
             (.trade, winCtrl.tradePageViewController.view),
             (.charts, winCtrl.chartsPageViewController.view),
             (.notifications, winCtrl.notificationsPageViewController.view)
         ]
+
+        var undockedPageFrames: [WorkspacePageId: CGRect] = [:]
+        var undockedStripFrames: [WorkspacePageId: CGRect] = [:]
+        for (page, pageView) in pages {
+            await store.navigate(to: page)
+            winCtrl.syncFromStore()
+            winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
+            undockedPageFrames[page] = winCtrl.workspaceRootView.convert(pageView.bounds, from: pageView)
+            undockedStripFrames[page] = winCtrl.workspaceRootView.convert(winCtrl.marketStripView.bounds, from: winCtrl.marketStripView)
+        }
+
+        store.openPeek()
+        winCtrl.syncFromStore()
+        winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
 
         for (page, pageView) in pages {
             await store.navigate(to: page)
@@ -97,8 +107,8 @@ struct PeekPanelAppTests {
 
             #expect(peekFrameInRoot.width == 560.0)
             #expect(peekFrameInRoot.minX == 866.0) // 1440 - 560 - 14
-            #expect(pageFrameInRoot.maxX <= peekFrameInRoot.minX, "Docked Peek overlapped \(page) page content")
-            #expect(stripFrameInRoot.maxX <= peekFrameInRoot.minX, "Docked Peek overlapped Market Strip on \(page)")
+            #expect(pageFrameInRoot == undockedPageFrames[page], "Docked Peek must not narrow or re-layout \(page)")
+            #expect(stripFrameInRoot == undockedStripFrames[page], "Docked Peek must not narrow Market Strip on \(page)")
         }
 
         await store.shutdown()
@@ -295,8 +305,9 @@ struct PeekPanelAppTests {
 
         let peek = winCtrl.peekContainerController
         #expect(peek.viewModel.isDocked)
+        // A225 Part 2: docked preview covers the page directly without narrowing Portfolio (full 1144 pt).
         let dockedW1 = winCtrl.portfolioPageViewController.view.bounds.width
-        #expect(dockedW1 == 570.0, "dockedW1=\(dockedW1) frame=\(winCtrl.portfolioPageViewController.view.frame)")
+        #expect(dockedW1 == 1144.0, "dockedW1=\(dockedW1) frame=\(winCtrl.portfolioPageViewController.view.frame)")
 
         // Sub-threshold drag (< 3 pt) keeps Peek docked.
         peek.headerAndTabsView.onBeginTitleDrag?()
@@ -331,7 +342,7 @@ struct PeekPanelAppTests {
         #expect(peek.viewModel.isDocked)
         #expect(peek.view.frame.minX == 866.0)
         let dockedW2 = winCtrl.portfolioPageViewController.view.bounds.width
-        #expect(dockedW2 == 570.0, "dockedW2=\(dockedW2) frame=\(winCtrl.portfolioPageViewController.view.frame)")
+        #expect(dockedW2 == 1144.0, "dockedW2=\(dockedW2) frame=\(winCtrl.portfolioPageViewController.view.frame)")
 
         // Closing while floating and reopening always starts docked at home (`R2`).
         store.floatPeek(to: PeekPanelPoint(x: 300.0, y: 120.0))

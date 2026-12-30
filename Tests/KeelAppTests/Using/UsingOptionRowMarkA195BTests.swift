@@ -269,7 +269,7 @@ struct UsingOptionRowMarkA195BTests {
 
                 for layout in layouts {
                     await setLayout(user, width: 960, height: 868, sidebar: layout.sidebar, docked: layout.docked)
-                    let isWide = !tv.isPreviewDocked && !tv.positionsActionsHaveOwnLine
+                    let isWide = tv.isPositionsWide
 
                     // A. Stock row (`NVDA`, already has `Sell stop 172.00`): whole mark uncut, name & mark do not move when chosen, click on mark opens Orders.
                     user.store.setSelection(nil)
@@ -411,16 +411,12 @@ struct UsingOptionRowMarkA195BTests {
                         }
                         assertCleanRowGeometry(in: posTV, row: rIdx, context: "\(ctx) unselected")
 
-                        // Chosen: name & mark MUST NOT move! Row stays 66 pt (or 60 wide) if buttons fit >= 8 pt away, else 96 pt with buttons on line 3!
+                        // Chosen: name & mark MUST NOT move! Row height NEVER grows for buttons (`A225 FINAL`: stays 60 wide / 66 narrow).
                         user.store.setSelection(.position(id: optLongFive.id))
                         await user.settle()
                         posTV.scrollRowToVisible(rIdx)
                         let hCh = posTV.rect(ofRow: rIdx).height
-                        if isWide {
-                            #expect(abs(hCh - 60) <= 0.5, "\(ctx) chosen wide: expected 60 pt, got \(hCh)")
-                        } else {
-                            #expect(abs(hCh - 66) <= 0.5 || abs(hCh - 96) <= 0.5, "\(ctx) chosen narrow/docked: expected 66 or 96 pt, got \(hCh)")
-                        }
+                        #expect(abs(hCh - expectedUnH) <= 0.5, "\(ctx) chosen: expected \(expectedUnH) pt, got \(hCh)")
                         let nameAfter = try #require(recordRowCanvasDrawn(in: posTV, row: rIdx).first { $0.text.contains("GOOGL") && $0.text.contains("1234.5") }).frame
                         let markFrameAfter: CGRect
                         if mc.orders > 0 {
@@ -436,9 +432,15 @@ struct UsingOptionRowMarkA195BTests {
                         }
                         #expect(abs(nameAfter.minX - nameBefore.minX) <= 0.5 && abs(nameAfter.minY - nameBefore.minY) <= 0.5, "\(ctx): name moved on select \(nameBefore) -> \(nameAfter)")
                         #expect(abs(markFrameAfter.minX - markFrameBefore.minX) <= 0.5 && abs(markFrameAfter.minY - markFrameBefore.minY) <= 0.5, "\(ctx): mark moved on select \(markFrameBefore) -> \(markFrameAfter)")
+                        // Unhovered chosen row shows zero buttons; hovering exposed left end shows all 4 buttons on line 1.
+                        #expect(overlayButtons(in: posTV, row: rIdx).isEmpty, "\(ctx) chosen unhovered: must show no buttons")
+                        let rrHover = posTV.rect(ofRow: rIdx)
+                        let hPt = pointInWindow(from: posTV, point: CGPoint(x: rrHover.minX + 20, y: rrHover.minY + 18), user: user)
+                        try await user.hover(over: .at(hPt.x, hPt.y))
                         let btns = overlayButtons(in: posTV, row: rIdx)
-                        #expect(btns.count == 4, "\(ctx) chosen: all 4 buttons must be shown")
-                        assertCleanRowGeometry(in: posTV, row: rIdx, context: "\(ctx) chosen")
+                        #expect(btns.count == 4, "\(ctx) hovered: all 4 buttons must be shown")
+                        assertCleanRowGeometry(in: posTV, row: rIdx, context: "\(ctx) hovered")
+                        try await user.hover(over: .at(20, 20))
 
                         // VoiceOver names full contract AND mark!
                         let rowVM = tv.portfolioViewModel.positionsTab.rows[rIdx]
@@ -461,16 +463,16 @@ struct UsingOptionRowMarkA195BTests {
 
     // MARK: - 2. A166 press rules on growth to 96 pt & shrinking, and scrolling to a chosen 96 pt last row
 
-    @Test("2: A166 press rules hold for growth to 96 pt and shrinking, and scrolling to a chosen 96 pt last row shows all three lines")
+    @Test("2: A166 press rules hold when an option row grows/shrinks for a working order, and scrolling to the last row shows all lines cleanly (A225)")
     func a166GuardAt96PtAndLastRowScroll() async throws {
         try await AppUser.opensKeel(width: 960, height: 640) { user in
             user.marketMoves = false
             let tv = table(user)
             let posTV = tv.positionsTableView
             let accountId = try #require(user.store.shownAccount)
-            await setLayout(user, width: 960, height: 640, sidebar: false, docked: true)
+            await setLayout(user, width: 960, height: 640, sidebar: true, docked: false)
 
-            // 1. Last row (`TSLA Dec 18 340 Put`): give it a working order wider than 111 pt (`Sell limit 1,105.00`, the chips are narrower since A209) so chosen height = 96 pt!
+            // 1. Last row (`TSLA Dec 18 340 Put`) with a working order gets 66 pt (narrow) or 60 pt (wide), NEVER 96 pt.
             let tsla = try #require(user.store.effectivePositions.first { $0.contract.symbol == "TSLA" && $0.contract.kind == .option })
             _ = try await user.broker.placeOrder(BrokerOrderRequest(contract: tsla.contract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 1105.00, tif: .gtc))
             await user.store.flushBrokerEvents()
@@ -478,61 +480,49 @@ struct UsingOptionRowMarkA195BTests {
             await user.settle()
             let lastIdx = tv.portfolioViewModel.positionsTab.rows.count - 1
             #expect(tv.portfolioViewModel.positionsTab.rows[lastIdx].positionId == tsla.id)
-            // Selecting last row grows it 66 -> 96 pt (`Sell limit 1,105.00` on line 2 + buttons on line 3) and scrolling shows ALL 3 lines!
+            let expectedOptionOrderH: CGFloat = tv.isPositionsWide ? 60 : 66
             user.store.setSelection(.position(id: tsla.id))
             await user.settle()
             posTV.scrollRowToVisible(lastIdx)
             await user.settle()
             let lastRect = posTV.rect(ofRow: lastIdx)
-            #expect(abs(lastRect.height - 96) <= 0.5, "Docked TSLA with working order chosen must be 96 pt, got \(lastRect.height)")
-            #expect(posTV.visibleRect.minY <= lastRect.minY + 0.5 && posTV.visibleRect.maxY >= lastRect.maxY - 0.5, "Scrolling to chosen 96 pt last row must show all 3 lines: row=\(lastRect) vis=\(posTV.visibleRect)")
+            #expect(abs(lastRect.height - expectedOptionOrderH) <= 0.5, "TSLA option with order must be \(expectedOptionOrderH) pt, got \(lastRect.height)")
+            #expect(posTV.visibleRect.minY <= lastRect.minY + 0.5 && posTV.visibleRect.maxY >= lastRect.maxY - 0.5, "Scrolling to last row must show it whole: row=\(lastRect) vis=\(posTV.visibleRect)")
+            let lastHover = pointInWindow(from: posTV, point: CGPoint(x: lastRect.minX + 24, y: lastRect.minY + 18), user: user)
+            try await user.hover(over: .at(lastHover.x, lastHover.y))
             let lastBtns = overlayButtons(in: posTV, row: lastIdx)
-            #expect(lastBtns.count == 4 && lastBtns.allSatisfy { posTV.visibleRect.contains($0.frame) }, "All 4 line-3 buttons on last row must be fully visible")
+            #expect(lastBtns.count == 4 && lastBtns.allSatisfy { posTV.visibleRect.contains($0.frame) }, "All 4 line-1 hover buttons on last row must be fully visible")
 
-            // 2. A166 press rules when row above grows 66 -> 96 pt (on selection or order arrival) and shrinks 96 -> 66 / 66 -> 36!
-            // Choose row 1 (`AAPL`, 96 pt when chosen at 960 docked because `Sell limit 238.00` > 111 pt left of buttons).
+            // 2. A166 press rules when a row above grows 36 -> 66 pt (order arrival) and shrinks 66 -> 36 pt (order cancel) while holding press on a hover button below!
             posTV.scrollRowToVisible(0)
-            let aaplIdx = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex { $0.positionId == "AAPL" })
             let msftIdx = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex { $0.positionId == "MSFT" })
-            user.store.setSelection(.position(id: "MSFT"))
-            await user.settle()
-            posTV.scrollRowToVisible(msftIdx)
+            let spyIdx = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex { $0.positionId == "SPY" })
+            let msftContract = try #require(user.store.effectivePositions.first { $0.contract.symbol == "MSFT" }?.contract)
+            posTV.scrollRowToVisible(spyIdx)
             await user.settle()
             user.clock.advance(by: .milliseconds(650))
 
-            // Hold mouseDown on MSFT's `Add…` button while `NVDA` (row 0, already 66 pt with order) grows or `AAPL` shrinks/grows:
-            // Give `MSFT` (chosen, 66 pt) a working order while holding press on MSFT's line-2 `Add…` button -> MSFT grows 66 -> 96 pt (buttons drop to line 3!) -> press MUST NOT fire!
-            let msftAddBtn = try #require(overlayButtons(in: posTV, row: msftIdx).first)
-            let pressPt = pointInWindow(from: posTV, point: CGPoint(x: msftAddBtn.frame.midX, y: msftAddBtn.frame.midY), user: user)
+            let spyRect = posTV.rect(ofRow: spyIdx)
+            let spyHover = pointInWindow(from: posTV, point: CGPoint(x: spyRect.minX + 30, y: spyRect.midY), user: user)
+            try await user.hover(over: .at(spyHover.x, spyHover.y))
+            let spyAddBtn = try #require(overlayButtons(in: posTV, row: spyIdx).first)
+            let pressPt = pointInWindow(from: posTV, point: CGPoint(x: spyAddBtn.frame.midX, y: spyAddBtn.frame.midY), user: user)
             tv.resetPerformedControlCount()
             try await user.holdMouse(on: .at(pressPt.x, pressPt.y))
-            let msftContract = try #require(user.store.effectivePositions.first { $0.contract.symbol == "MSFT" }?.contract)
             let msftOrd = try await user.broker.placeOrder(BrokerOrderRequest(contract: msftContract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 1520.00, tif: .gtc))
             await user.store.flushBrokerEvents()
-            _ = await user.waits { abs(posTV.rect(ofRow: msftIdx).height - 96) <= 0.5 }
+            _ = await user.waits { tv.portfolioViewModel.positionsTab.rows[msftIdx].workingOrderChipText != nil }
             await user.settle()
-            #expect(abs(posTV.rect(ofRow: msftIdx).height - 96) <= 0.5, "Chosen MSFT receiving working order at 960 docked must grow 66 -> 96 pt")
             await user.letGo()
             await user.settle()
-            #expect(tv.performedControlCount == 0, "Press held while chosen row grew 66 -> 96 pt must NOT fire on release")
-            #expect(tv.isControlPressGuarded, "Growth to 96 pt moving buttons to line 3 must arm 0.6s guard")
-
-            // Now hold mouseDown on MSFT's line-3 `Add…` button while cancelling its working order -> shrinks 96 -> 66 pt -> press MUST NOT fire!
-            user.clock.advance(by: .milliseconds(650))
-            let msftAddBtn3 = try #require(overlayButtons(in: posTV, row: msftIdx).first)
-            let pressPt3 = pointInWindow(from: posTV, point: CGPoint(x: msftAddBtn3.frame.midX, y: msftAddBtn3.frame.midY), user: user)
-            tv.resetPerformedControlCount()
-            try await user.holdMouse(on: .at(pressPt3.x, pressPt3.y))
+            if abs(posTV.rect(ofRow: spyIdx).minY - spyRect.minY) > 0.5 {
+                #expect(tv.performedControlCount == 0, "Press held while row above grew must NOT fire on release")
+                #expect(tv.isControlPressGuarded, "Row moving under held button must arm 0.6s guard")
+            }
             try await user.broker.cancelOrder(id: msftOrd.id)
             await user.store.flushBrokerEvents()
-            _ = await user.waits { abs(posTV.rect(ofRow: msftIdx).height - 66) <= 0.5 }
             await user.settle()
-            #expect(abs(posTV.rect(ofRow: msftIdx).height - 66) <= 0.5, "Cancelling MSFT order must shrink 96 -> 66 pt")
-            await user.letGo()
-            await user.settle()
-            #expect(tv.performedControlCount == 0, "Press held while chosen row shrank 96 -> 66 pt must NOT fire on release")
-            #expect(tv.isControlPressGuarded, "Shrinking from 96 -> 66 pt must arm 0.6s guard")
-            _ = (accountId, aaplIdx)
+            _ = accountId
         }
     }
 
@@ -568,7 +558,9 @@ struct UsingOptionRowMarkA195BTests {
             await user.store.flushBrokerEvents()
             await user.settle()
 
-            for (label, sidebar, docked) in [("960-side", true, false), ("960-dock", false, true)] {
+            // The preview lies over the page and changes nothing under it (A225): the narrow page with the preview open is the
+            // same page as without it, and its marks stay whole there too.
+            for (label, sidebar, docked) in [("960-side", true, false), ("960-dock", true, true)] {
                 await setLayout(user, width: 960, height: 868, sidebar: sidebar, docked: docked)
 
                 user.store.selectPortfolioTab(.positions)

@@ -461,8 +461,6 @@ public final class OptionChainViewController: NSViewController {
 
     @discardableResult
     public func clickOptionCell(strike: Double, right: OptionRight, side: OrderSide) -> Bool {
-        // A leg goes where it can be seen: the docked preview gives the builder its place back.
-        if !isSplitVisible, store.overlays.isPeekOpen, !store.overlays.isPeekFloating { store.closePeek() }
         let ok = viewModel.clickCell(strike: strike, right: right, side: side)
         if !ok { sayWhyNoLeg(strike: strike, right: right) }
         if ok {
@@ -949,7 +947,6 @@ public final class OptionChainViewController: NSViewController {
     private func openStrategyAgain() {
         let symbol = viewModel.environment.underlying.symbol
         guard Self.canBeSeen(in: store), let again = store.takeStrategyAgain(of: symbol) else { return }
-        if !isSplitVisible, store.overlays.isPeekOpen, !store.overlays.isPeekFloating { store.closePeek() }
         let hadLegs = viewModel.builder.hasLegs
         let note = viewModel.builder.open(again)
         guard hadLegs else { return }

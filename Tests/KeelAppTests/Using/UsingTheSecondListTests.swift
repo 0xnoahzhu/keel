@@ -131,27 +131,37 @@ struct UsingTheSecondListTests {
         }
     }
 
-    @Test("17: beside the docked preview the buttons of the selected row cover none of its figures", arguments: [1440.0, 1320.0, 1100.0])
+    @Test("17: hovered row buttons stand inside the row at its right end, and clicking one opens the order window (A225)", arguments: [1440.0, 1320.0, 1100.0])
     func buttonsBesideThePreview(width: Double) async throws {
         let settings = KeelSettings()
         try await AppUser.opensKeel(width: width, settings: settings) { user in
             let table = user.controller.portfolioPageViewController.tableView
+            let posTV = table.positionsTableView
+            let colsBefore = table.visiblePositionColumns
             try await user.click(.row("AAPL", in: PortfolioTableView.self))
             await user.press(.space)
             #expect(await user.waits { user.store.overlays.isPeekOpen })
             await user.settle()
+            // Part 2: docked preview covers the page directly without dropping columns.
+            #expect(table.visiblePositionColumns == colsBefore)
+            // Close preview so the right-end hover buttons are uncovered and clickable.
+            await user.press(.escape)
+            #expect(await user.waits { !user.store.overlays.isPeekOpen })
+            await user.settle()
             let index = try #require(table.portfolioViewModel.positionsTab.rows.firstIndex { $0.isSelected })
+            let rowRect = posTV.rect(ofRow: index)
+            let hoverWin = posTV.convert(CGPoint(x: rowRect.minX + 40, y: rowRect.midY), to: nil)
+            let height = try #require(user.window.contentView?.bounds.height)
+            try await user.hover(over: .at(hoverWin.x, height - hoverWin.y))
             let shown = table.shownActionRects(ofRow: index)
-            let unrealized = try #require(table.positionHeaderRect(for: .unrealized))
+            #expect(shown.buttons.count == 4)
             for button in shown.buttons {
                 #expect(shown.row.contains(button), "\(button) \(shown.row)")
-                // Behind the last figure, or under all of them.
-                #expect(button.minX >= unrealized.maxX - 0.5 || button.minY >= shown.row.minY + 24, "\(button) \(unrealized)")
+                #expect(abs(button.height - 24) <= 0.5)
             }
             let first = try #require(shown.buttons.first)
             // The button is where it is drawn: a click on it opens the order window.
-            let place = table.positionsTableView.convert(first, to: nil)
-            let height = try #require(user.window.contentView?.bounds.height)
+            let place = posTV.convert(first, to: nil)
             try await user.click(.at(place.midX, height - place.midY))
             #expect(await user.nowSees(.kind(OrderFormView.self)))
         }

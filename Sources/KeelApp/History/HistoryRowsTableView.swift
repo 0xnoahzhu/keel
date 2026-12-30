@@ -308,6 +308,15 @@ class HistoryRowsTableView: NSTableView, NSTableViewDataSource, NSTableViewDeleg
     }
 
     override func mouseMoved(with event: NSEvent) {
+        if let contentView = window?.contentView {
+            let hitPoint = contentView.superview.map { $0.convert(event.locationInWindow, from: nil) }
+                ?? contentView.convert(event.locationInWindow, from: nil)
+            guard let hit = contentView.hitTest(hitPoint), hit === self || hit.isDescendant(of: self) else {
+                toolTip = nil
+                hover(-1)
+                return
+            }
+        }
         let row = row(under: event), x = convert(event.locationInWindow, from: nil).x
         let column = columns.first { x >= $0.x && x < $0.x + $0.width }
         toolTip = row.flatMap { row in refusal(row) ?? column.flatMap { help(row, $0.id) } }

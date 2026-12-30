@@ -61,7 +61,7 @@ struct UsingPositionsPreviewsAndHistoryTests {
 
     // MARK: - 5. Orders
 
-    @Test("Beside the docked preview every order is read with its price, and both buttons of the selected row are there whole", arguments: Look.all)
+    @Test("With docked preview open every order keeps its full layout and hovered row buttons draw whole (A225)", arguments: Look.all)
     func ordersBesideThePreview(look: Look) async throws {
         try await AppUser.opensKeel(settings: look.settings) { user in
             let loc = user.store.localizer
@@ -72,43 +72,43 @@ struct UsingPositionsPreviewsAndHistoryTests {
             await user.settle()
             let first = try #require(user.store.liveOpenOrders.first { $0.contract.symbol == "NVDA" })
             user.store.setSelection(.order(id: first.id))
+            let page = try Self.view(PortfolioTableView.self, user), table = page.ordersTableView
+            let widthsBefore = page.ordersTrackWidths.map(\.width)
             await user.press(.space)
             await Self.waitsForPreview(user)
             #expect(user.store.peekPanelViewModel().isDocked)
-            let page = try Self.view(PortfolioTableView.self, user), table = page.ordersTableView
+            // Part 2: docked preview covers the page directly without narrowing Orders columns.
+            #expect(page.ordersTrackWidths.map(\.width) == widthsBefore)
+
+            // Hover exposed left end of the selected working order row -> buttons appear inside the hovered row.
+            let selIdx = try #require(table.selectedRow >= 0 ? table.selectedRow : nil)
+            let rowRect = table.rect(ofRow: selIdx)
+            let hoverWin = table.convert(CGPoint(x: rowRect.minX + 24, y: rowRect.midY), to: nil)
+            try await user.hover(over: .at(hoverWin.x, user.window.frame.height - hoverWin.y))
             let texts = try Self.drawn(by: table), modify = loc.string("portfolio.action.modify"), cancel = loc.string("portfolio.action.cancel")
             for button in [modify, cancel] {
                 #expect(texts.contains { $0.text == button && !$0.isCutOff }, "\(button) in \(texts.map(\.text))")
             }
             #expect(texts.filter(\.isCutOff).map(\.text).isEmpty)
-            // The table is not wider than its place: nothing stands behind the preview.
-            #expect(table.frame.width <= table.enclosingScrollView?.contentView.bounds.width ?? 0)
             for order in user.store.liveOpenOrders {
                 guard let price = order.limitPrice ?? order.auxPrice else { continue }
                 let words = KeelFormat.price(price, isOption: order.contract.kind == .option)
                 #expect(texts.contains { $0.text.contains(words) && !$0.isCutOff }, "\(words)")
             }
-            // In the narrowest window nothing is written under the buttons.
-            user.window.setContentSize(NSSize(width: 1000, height: 640))
-            await user.settle()
-            let narrow = try Self.drawn(by: table)
-            #expect(narrow.contains { $0.text == cancel && !$0.isCutOff } && narrow.filter(\.isCutOff).map(\.text).isEmpty, "\(narrow.filter(\.isCutOff))")
-            // Nor half a price: beside the 560 pt preview at 960 wide, the separate Price cell drops when every order's own words
-            // already name its price whole (both English and Chinese). Verify every working order's price is still read whole.
-            user.window.setContentSize(NSSize(width: 960, height: 640))
-            await user.settle()
-            let narrowest = try Self.drawn(by: table), price = KeelFormat.price(first.limitPrice ?? first.auxPrice)
-            #expect(narrowest.contains { $0.text.contains(price) && $0.text != price && !$0.isCutOff })
-            for order in user.store.liveOpenOrders {
-                guard let orderPrice = order.limitPrice ?? order.auxPrice else { continue }
-                let words = KeelFormat.price(orderPrice, isOption: order.contract.kind == .option)
-                #expect(narrowest.contains { $0.text.contains(words) && !$0.isCutOff }, "\(words) missing in \(narrowest.map(\.text).sorted())")
+            // In narrow windows (1000 & 960), hover buttons draw whole with zero cut text.
+            for w in [CGFloat(1000), 960] {
+                user.window.setContentSize(NSSize(width: w, height: 640))
+                await user.settle()
+                let rRect = table.rect(ofRow: selIdx)
+                let hw = table.convert(CGPoint(x: rRect.minX + 24, y: rRect.midY), to: nil)
+                try await user.hover(over: .at(hw.x, user.window.frame.height - hw.y))
+                let narrow = try Self.drawn(by: table)
+                #expect(narrow.contains { $0.text == cancel && !$0.isCutOff } && narrow.filter(\.isCutOff).map(\.text).isEmpty, "\(narrow.filter(\.isCutOff))")
             }
-            #expect(narrowest.filter(\.isCutOff).map(\.text).isEmpty)
         }
     }
 
-    @Test("In a selected fill of Orders the time stays, and the button beside it says that it replays the moment (A190)", arguments: Look.all)
+    @Test("In a done fill of Orders, hovering shows Replay This Moment at its right end and clicking it enters replay (A225)", arguments: Look.all)
     func timeOfAFill(look: Look) async throws {
         try await AppUser.opensKeel(settings: look.settings) { user in
             user.store.selectPortfolioTab(.orders)
@@ -117,12 +117,20 @@ struct UsingPositionsPreviewsAndHistoryTests {
             user.store.setSelection(.fill(id: fill.id))
             await user.settle()
             let page = try Self.view(PortfolioTableView.self, user)
-            let texts = try Self.drawn(by: page.ordersTableView), name = user.store.localizer.string("portfolio.action.replayThisMoment")
-            #expect(texts.contains { $0.text == name && !$0.isCutOff })
+            let ordTV = page.ordersTableView
+            let row = try #require(ordTV.selectedRowIndexes.first), rect = ordTV.rect(ofRow: row)
             let time = try #require(page.portfolioViewModel.ordersTab.doneTodayRows.first { $0.entityId == fill.id }?.timeLabel)
-            #expect(texts.contains { $0.text == time && !$0.isCutOff })
-            let row = try #require(page.ordersTableView.selectedRowIndexes.first), rect = page.ordersTableView.rect(ofRow: row)
-            try await user.click(Spot.view(page.ordersTableView).part((rect.maxX - 18) / page.ordersTableView.bounds.width, rect.midY / page.ordersTableView.bounds.height))
+            // Unhovered selected row shows time cleanly and zero buttons.
+            let unhovered = try Self.drawn(by: ordTV)
+            #expect(unhovered.contains { $0.text == time && !$0.isCutOff })
+            #expect(ordTV.rowActionsOverlay.bodiesById.isEmpty)
+            // Hovering shows Replay This Moment inside the row; clicking it enters replay.
+            let hoverWin = ordTV.convert(CGPoint(x: rect.minX + 40, y: rect.midY), to: nil)
+            try await user.hover(over: .at(hoverWin.x, user.window.frame.height - hoverWin.y))
+            let texts = try Self.drawn(by: ordTV), name = user.store.localizer.string("portfolio.action.replayThisMoment")
+            #expect(texts.contains { $0.text == name && !$0.isCutOff })
+            let btn = try #require(ordTV.rowActionsOverlay.bodiesById.values.first)
+            try await user.click(.at(user.place(of: btn).midX, user.place(of: btn).midY))
             #expect(await user.waits { user.store.replayEngine.isReplaying })
         }
     }

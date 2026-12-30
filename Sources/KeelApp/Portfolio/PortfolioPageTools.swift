@@ -81,7 +81,8 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
     /// Exact width of the visible tools controls (without the leading gap).
     var toolsWidth: CGFloat { isHidden ? 0 : width }
 
-    private var width: CGFloat { modes.intrinsicContentSize.width + (eye.isHidden ? 0 : 8 + eye.intrinsicContentSize.width) }
+    /// Eye button hides while the preview is open, keeping its room reserved so nothing in the bar moves (`ROW-BUTTONS.md` §8).
+    private var width: CGFloat { modes.intrinsicContentSize.width + 8 + eye.intrinsicContentSize.width }
 
     func place(endingAt end: CGFloat, y: CGFloat) {
         let next = CGRect(x: end - width, y: y, width: width, height: Self.rowHeight)

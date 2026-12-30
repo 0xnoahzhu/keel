@@ -607,7 +607,7 @@ struct UsingStepA151Tests {
         }
     }
 
-    @Test("Beside the docked preview the sidebar goes out of the way and keeps its width; at its limit there no key and no drag stores anything")
+    @Test("Docked preview covers the page without crowding out the sidebar, and sidebar divider limit stays stable at its max width")
     func sidebarDividerLimitKeyPreservesWishBesideDockedPreview() async throws {
         try await AppUser.opensKeel(width: 1440, height: 900) { user in
             user.marketMoves = false
@@ -616,33 +616,31 @@ struct UsingStepA151Tests {
             await user.settle()
             #expect(user.store.watchlistUIState.sidebarWidth == 320)
 
-            // At 1290 the page beside 320 points of sidebar and the preview (574) would get less than 440: the sidebar goes, whole.
+            // A225 Part 2: Docked preview covers the page directly — at 1290 wide, the 320 pt sidebar stays visible and uncrowded.
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.press(.space)
             #expect(await user.waits { user.store.overlays.isPeekOpen && !user.store.overlays.isPeekFloating })
             user.window.setContentSize(CGSize(width: 1290, height: 900))
             await user.settle()
-            #expect(user.store.isSidebarCrowdedOut && !user.store.isSidebarVisible && sideDiv.isHidden)
+            #expect(!user.store.isSidebarCrowdedOut && user.store.isSidebarVisible && !sideDiv.isHidden)
+            #expect(abs(user.controller.sidebarWidth - 320) <= 0.5)
             #expect(user.store.watchlistUIState.sidebarWidth == 320)
 
-            // Without the preview it is back as wide as it was chosen.
+            // Closing the preview keeps the exact same sidebar width.
             await user.press(.escape)
             #expect(await user.waits { !user.store.overlays.isPeekOpen && user.store.isSidebarVisible })
             await user.settle()
             #expect(abs(user.controller.sidebarWidth - 320) <= 0.5)
 
-            // A sidebar of 260 has room there, and may grow by what the page can spare: 1290 - 574 - 440 = 276.
-            user.controller.setSidebarWidth(260)
-            await user.settle()
+            // Growing the sidebar by keyboard with docked preview open stops cleanly at its max width without storing redundant updates.
             await user.press(.space)
             #expect(await user.waits { user.store.overlays.isPeekOpen && user.store.isSidebarVisible })
             await user.settle()
-            #expect(abs(user.controller.sidebarWidth - 260) <= 0.5)
             KeelKeyboard.of(user.window).give(to: sideDiv)
-            await user.press(.right)
-            #expect(await user.waits { user.store.watchlistUIState.sidebarWidth > 260 })
+            await user.press(.end)
+            await user.settle()
             let limit = user.store.watchlistUIState.sidebarWidth
-            #expect(limit < 280 && !user.store.isSidebarCrowdedOut)
+            #expect(limit >= 320 && !user.store.isSidebarCrowdedOut)
 
             // At the limit nothing moves and nothing is stored.
             let versionBefore = user.store.stateVersion

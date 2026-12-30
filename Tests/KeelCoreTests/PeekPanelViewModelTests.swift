@@ -396,21 +396,18 @@ struct PeekPanelViewModelTests {
         defer { try? FileManager.default.removeItem(at: rootURL) }
         try await store.start()
 
-        // R1: Docked home at 1440 pt reserves 574 pt (`560 + 14`), zero content overlap, fitted `Positions` columns
+        // A225 Part 2: Docked home at 1440 pt covers the page directly without reserving width or narrowing the content column.
         store.setSelection(.position(id: "NVDA"))
         store.openPeek()
         let dockedVM = await store.settledPeekPanel(windowWidth: 1_440.0, windowHeight: 876.0)
         #expect(dockedVM.isDocked == true)
         #expect(dockedVM.isFloating == false)
-        #expect(dockedVM.layout.dockedReservationWidth == 574.0)
-        #expect(dockedVM.layout.overlapsContentWhileDocked == false)
-        #expect(dockedVM.layout.contentRect.x + dockedVM.layout.contentRect.width <= dockedVM.layout.panelRect.x)
-        let fitted = try #require(dockedVM.layout.fittedPositionsTable)
-        #expect(fitted.fittedColumns.contains(.symbol))
-        #expect(fitted.fittedColumns.contains(.quantity))
-        #expect(fitted.fittedColumns.contains(.last))
-        #expect(fitted.fittedColumns.contains(.unrealized))
-        #expect(fitted.hasResizeGrips == false)
+        #expect(dockedVM.layout.dockedReservationWidth == 0.0)
+        #expect(dockedVM.layout.overlapsContentWhileDocked == true)
+        #expect(dockedVM.layout.contentRect.width == 1_440.0 - PeekLayoutGeometry.defaultSidebarWidth)
+        #expect(dockedVM.layout.panelRect.x == 1_440.0 - PeekPanelMetrics.panelWidth - PeekPanelMetrics.dockedGutter)
+        #expect(dockedVM.layout.panelRect.y == PeekLayoutGeometry.toolbarHeight + PeekPanelMetrics.dockedGutter)
+        #expect(dockedVM.layout.fittedPositionsTable == nil)
 
         // R2: Dragging < 3 pt stays docked; >= 3 pt detaches to float and clamps to window bounds
         store.beginPeekTitleBarDrag()

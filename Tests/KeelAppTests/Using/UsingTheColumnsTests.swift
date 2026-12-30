@@ -20,11 +20,13 @@ struct UsingTheColumnsTests {
     func start() async throws {
         let all = ["Symbol", "Position", "Avg cost", "Diluted cost", "Last", "Day P&L", "Unrl. P&L", "Value", "% of net liq", "Earnings"]
         try await AppUser.opensKeel(width: 1_700) { user in #expect(heads(user) == all) }
-        try await AppUser.opensKeel(width: 1_440) { user in
-            #expect(heads(user) == all.filter { $0 != "% of net liq" && $0 != "Earnings" })
+        // No room is kept for the buttons of a row any more: the columns alone decide (A225, `ROW-BUTTONS.md` §6).
+        try await AppUser.opensKeel(width: 1_440) { user in #expect(heads(user) == all, "\(heads(user))") }
+        try await AppUser.opensKeel(width: 1_280) { user in
+            #expect(heads(user) == all.filter { $0 != "Earnings" }, "\(heads(user))")
         }
-        try await AppUser.opensKeel(width: 1_240) { user in
-            #expect(heads(user) == all.filter { !["Earnings", "% of net liq", "Value", "Diluted cost"].contains($0) })
+        try await AppUser.opensKeel(width: 1_000) { user in
+            #expect(heads(user) == all.filter { !["Earnings", "% of net liq", "Value", "Diluted cost"].contains($0) }, "\(heads(user))")
             // Somebody who chooses gets what was chosen, whatever the width: the table scrolls sideways.
             await user.store.setPortfolioColumnVisible(.beta, isVisible: true)
             #expect(await user.waits { heads(user) == all + ["Beta"] })

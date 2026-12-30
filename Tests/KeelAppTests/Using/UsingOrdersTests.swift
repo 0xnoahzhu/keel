@@ -634,7 +634,7 @@ struct UsingOrdersTests {
         }
     }
 
-    @Test("N43: the x of a parked change drops it, and its words open the review", arguments: [1440.0, 960])
+    @Test("N43: the x of a parked change drops it, and its words open the review; under the pointer both end left of the buttons, the words cut with an ellipsis", arguments: [1440.0, 960])
     func parkedChangeCanBeDropped(width: Double) async throws {
         try await AppUser.opensKeel(width: width) { user in
             try await user.clicksTab("orders")
@@ -664,22 +664,50 @@ struct UsingOrdersTests {
                     .first { $0.underlyingSymbol == "NVDA" }?.pendingModification?.summaryChipText
             }
             let words = try #require(parked())
-            #expect(user.drawnTexts().contains { $0.text == words && !$0.isCutOff }, "\(words)")
-            let column = try #require(table.tableColumns.firstIndex { $0.title == "State" })
-            let start = table.rect(ofColumn: column).minX + 5
-            let end = start + KeelTypography.measureSingleLine(words, font: KeelTypography.systemFont(ofSize: 13, weight: .semibold)).width
-            let middle = table.rect(ofRow: 0).minY + 18
-            @MainActor func place(_ x: CGFloat) -> Spot {
-                let point = table.convert(CGPoint(x: x, y: middle), to: user.window.contentView)
+            let ordId = try #require(user.controller.portfolioPageViewController.viewModel.ordersTab.workingRows.first { $0.underlyingSymbol == "NVDA" }?.orderId)
+            @MainActor func place(_ rect: CGRect) -> Spot {
+                let point = table.convert(CGPoint(x: rect.midX, y: rect.midY), to: user.window.contentView)
                 return .at(point.x, point.y)
             }
-            try await user.click(place((start + end) / 2))
-            #expect(await user.nowSees(.kind(OrderReviewView.self)))
-            await user.press(.escape)
-            #expect(await user.nowMisses(.kind(OrderReviewView.self)))
-            #expect(parked() == words)
-            // The x stands right behind the words.
-            try await user.click(place(end + 11))
+            // Away from the row the words stand whole.
+            try await user.hover(over: .kind(KeelTabBar.self))
+            await user.settle()
+            #expect(user.drawnTexts().contains { $0.text == words && !$0.isCutOff }, "\(words)")
+            let wholeWidth = KeelTypography.measureSingleLine(words, font: KeelTypography.systemFont(ofSize: 13, weight: .semibold)).width
+
+            // Under the pointer the change ends left of the row's buttons (A225): the words are cut with "…" where they have
+            // no room, the × stands right behind them, and nothing of it lies under a button.
+            @MainActor func hoversRow() async throws -> (words: CGRect?, drop: CGRect, buttons: [CGRect]) {
+                try await user.hover(over: row.part(0.15, 0.5))
+                await user.settle()
+                let shown = try #require(table.shownParkedChange(forOrderId: ordId), "The × of the parked change must be shown at \(width)")
+                #expect(!shown.buttons.isEmpty, "The row under the pointer has its buttons at \(width)")
+                let firstButton = shown.buttons.map(\.minX).min() ?? .infinity
+                #expect(shown.drop.maxX <= firstButton - 4 + 0.5, "× \(shown.drop) must end left of the buttons at \(width)")
+                for button in shown.buttons {
+                    #expect(!shown.drop.intersects(button), "× \(shown.drop) under button \(button) at \(width)")
+                    if let w = shown.words { #expect(!w.intersects(button), "words \(w) under button \(button) at \(width)") }
+                }
+                if let w = shown.words { #expect(abs(w.maxX - shown.drop.minX) <= 0.5, "The × stands right behind the words") }
+                let dropInWindow = table.convert(CGPoint(x: shown.drop.midX, y: shown.drop.midY), to: nil)
+                #expect(user.controller.portfolioPageViewController.tableView.hasShownControl(atWindowPoint: dropInWindow),
+                        "The × must be hittable at \(width)")
+                return shown
+            }
+            let shown = try await hoversRow()
+            if width < 1_000 {
+                // At 960 the words and the × do not stand whole left of the buttons: the words are cut, or only the × is left.
+                #expect(shown.words.map { $0.width < wholeWidth } ?? true, "\(String(describing: shown.words)) of \(wholeWidth)")
+            }
+            if let w = shown.words {
+                try await user.click(place(w))
+                #expect(await user.nowSees(.kind(OrderReviewView.self)))
+                await user.press(.escape)
+                #expect(await user.nowMisses(.kind(OrderReviewView.self)))
+                #expect(parked() == words)
+            }
+            let drop = try await hoversRow().drop
+            try await user.click(place(drop))
             #expect(await user.waits { parked() == nil })
             #expect(!user.sees(.kind(OrderReviewView.self)))
         }

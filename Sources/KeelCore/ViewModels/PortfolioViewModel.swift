@@ -417,6 +417,7 @@ public struct PortfolioPositionsHeaderCellViewModel: Sendable, Hashable, Codable
     public let editableColumn: PortfolioEditableCellColumn?
     public let label: String
     public let width: Double
+    public let hasCustomWidth: Bool
     public let isNumeric: Bool
     public let isPinnedFirst: Bool
     public let isMovable: Bool
@@ -424,6 +425,36 @@ public struct PortfolioPositionsHeaderCellViewModel: Sendable, Hashable, Codable
     public let sortDirection: SortDirection?
     public let isDragSource: Bool
     public let tooltip: String
+
+    public init(
+        id: String,
+        columnId: PortfolioColumnId?,
+        editableColumn: PortfolioEditableCellColumn?,
+        label: String,
+        width: Double,
+        hasCustomWidth: Bool = false,
+        isNumeric: Bool,
+        isPinnedFirst: Bool,
+        isMovable: Bool,
+        hasResizeGrip: Bool,
+        sortDirection: SortDirection?,
+        isDragSource: Bool,
+        tooltip: String
+    ) {
+        self.id = id
+        self.columnId = columnId
+        self.editableColumn = editableColumn
+        self.label = label
+        self.width = width
+        self.hasCustomWidth = hasCustomWidth
+        self.isNumeric = isNumeric
+        self.isPinnedFirst = isPinnedFirst
+        self.isMovable = isMovable
+        self.hasResizeGrip = hasResizeGrip
+        self.sortDirection = sortDirection
+        self.isDragSource = isDragSource
+        self.tooltip = tooltip
+    }
 }
 
 /// Individual cell in a `Positions` row (supporting live `Last` tick flash, What-If scenario values, and inline pencil-editing).
@@ -1077,6 +1108,10 @@ extension KeelStore {
         let act = LoggedAct(log, "select-portfolio-tab",
             ["tab": String(describing: tab), "symbolFilter": symbolFilter]
         ); defer { act.end() }
+        let tabChanged = portfolioState.activeTab != tab
+        if tabChanged {
+            clearRowSelectionIfNeeded()
+        }
         portfolioState.activeTab = tab
         if let symbolFilter {
             portfolioState.orderSymbolFilter = symbolFilter
@@ -1089,6 +1124,9 @@ extension KeelStore {
     public func setPortfolioAssetFilter(_ filter: PortfolioAssetFilter) {
         let act = LoggedAct(log, "set-portfolio-asset-filter", ["filter": String(describing: filter)]); defer { act.end() }
         portfolioState.assetFilter = filter
+        if let sel = selection, sel.isRowSelection, isHiddenRow(sel) {
+            clearRowSelectionIfNeeded()
+        }
         settlePreviewSelection()
         notifyT16StateChanged()
     }
@@ -1100,6 +1138,9 @@ extension KeelStore {
                 ?? symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         } else {
             portfolioState.orderSymbolFilter = nil
+        }
+        if let sel = selection, sel.isRowSelection, isHiddenRow(sel) {
+            clearRowSelectionIfNeeded()
         }
         settlePreviewSelection()
         notifyT16StateChanged()
@@ -2319,6 +2360,7 @@ extension KeelStore {
                         editableColumn: col == .quantity && editMode ? .quantity : nil,
                         label: colLabel,
                         width: portfolioState.columnLayout.width(for: col) + (col == .symbol ? contractNameRoom : 0),
+                        hasCustomWidth: portfolioState.columnLayout.customWidths[col] != nil,
                         isNumeric: col.isNumeric,
                         isPinnedFirst: idx == 0,
                         isMovable: !col.isPinnedFirst,

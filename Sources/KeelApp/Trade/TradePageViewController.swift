@@ -159,7 +159,6 @@ public final class TradePageViewController: NSViewController {
         let isGallery: Bool
         let showInPageList: Bool
         let showDetails: Bool
-        let isDockedPeekOpen: Bool
         let isReplayCollapsed: Bool
         let detailHeight: Int
     }
@@ -172,7 +171,6 @@ public final class TradePageViewController: NSViewController {
         let isChartList = (!isOptions && !isGallery)
         let showInPageList = isChartList && !store.settings.showSidebar && !store.isSidebarCrowdedOut
         let showDetails = isChartList && store.settings.showTradeDetails
-        let isDockedPeek = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
 
         optionChainViewController.view.hide(!isOptions)
         galleryView.hide(!isGallery)
@@ -191,7 +189,6 @@ public final class TradePageViewController: NSViewController {
             _ = detailResizeDividerView.cancelDrag()
             detailResizeDividerView.hide(true)
         }
-        quoteHeaderView.isDockedPeekOpen = isDockedPeek
 
         if !isChartList {
             store.setTradeChartVisible(nil)
@@ -207,7 +204,6 @@ public final class TradePageViewController: NSViewController {
             isGallery: isGallery,
             showInPageList: showInPageList,
             showDetails: showDetails,
-            isDockedPeekOpen: isDockedPeek,
             isReplayCollapsed: store.replayEngine.isCollapsed,
             detailHeight: store.tradeDetailHeight
         )

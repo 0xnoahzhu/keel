@@ -218,16 +218,16 @@ public final class PortfolioPageViewController: NSViewController {
             && abs(accountSummaryView.preferredHeight(forWidth: pageW) - accountSummaryView.frame.height) > 0.5
         let whatIfHeightChanged = !whatIfHidden && pageW > 0
             && abs(whatIfStressView.preferredHeight(forWidth: Self.whatIfWidth(inPage: pageW)) - whatIfStressView.frame.height) > 0.5
-        let isPreviewDocked = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
-        let dockedChanged = tableView.isPreviewDocked != isPreviewDocked
-        tableView.isPreviewDocked = isPreviewDocked
+        let hasMenuOrPopover = store.overlays.popover != nil
+            || store.overlays.contextMenu != nil
+            || store.overlays.openMenuId != nil
+        tableView.isOverlayMenuOrPopoverOpen = hasMenuOrPopover
         let toolsRoomChanged = tableView.roomForTools != tools.room || tableView.toolsWidth != tools.toolsWidth
         let structureChanged = wasWhatIfHidden != whatIfHidden
             || wasAccountHidden != accountSummaryView.isHidden
             || summaryHeightChanged
             || whatIfHeightChanged
             || toolsRoomChanged
-            || dockedChanged
             || modeChanged
             || hasMessage
             || previousVM.accountHeader.isDetailsExpanded != nextVM.accountHeader.isDetailsExpanded
@@ -894,7 +894,6 @@ public final class PortfolioPageViewController: NSViewController {
             width: bounds.width,
             height: max(80, bounds.height - yCursor)
         )
-        tableView.isPreviewDocked = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
         tableView.roomForTools = tools.room
         tableView.toolsWidth = tools.toolsWidth
         galleryView.roomForTools = tools.room

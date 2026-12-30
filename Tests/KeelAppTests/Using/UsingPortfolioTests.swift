@@ -433,7 +433,7 @@ struct UsingPortfolioTests {
         }
     }
 
-    @Test("P18: the buttons of a row stand on its second line where they have no room behind the numbers, with added columns too (A165, A190)", arguments: [false, true], [true, false])
+    @Test("P18: in-row hover buttons stay inside the hovered row at the visible right edge without growing row height or reserving column room, with added columns and narrow windows too (A225)", arguments: [false, true], [true, false])
     func roomForButtons(isLarge: Bool, showsScrollBars: Bool) async throws {
         try await AppUser.opensKeel(width: isLarge ? 1440 : 960, height: isLarge ? 900 : 600) { user in
             let page = user.portfolio, table = page.tableView.positionsTableView
@@ -444,32 +444,26 @@ struct UsingPortfolioTests {
             }
             if showsScrollBars { await user.showsScrollBarsAlways() }
             let scroll = try #require(table.enclosingScrollView)
+            let aaplRow = try #require(page.viewModel.positionsTab.rows.firstIndex { $0.underlyingSymbol == "AAPL" })
             if isLarge {
-                // A190: with added columns that scroll sideways, the buttons lay over the figures in sight and only the far end was free of them.
-                // Now they stand on a second line of the chosen row, in sight wherever the table is, and the end keeps no empty room for them.
-                #expect(page.tableView.positionsActionsHaveOwnLine)
                 #expect(table.frame.width > scroll.contentSize.width && table.frame.width <= page.tableView.lastPositionTrackMaxX + 8)
-                let aaplRow = try #require(page.viewModel.positionsTab.rows.firstIndex { $0.underlyingSymbol == "AAPL" })
-                try await user.hover(over: .row("AAPL", in: PortfolioTableView.self))
-                #expect(page.tableView.shownActionRects(ofRow: aaplRow).buttons.isEmpty)
-                try await user.click(.row("AAPL", in: PortfolioTableView.self))
                 for right in [CGFloat(0), 2_000] {
                     try await user.scroll(over: .row("AAPL", in: PortfolioTableView.self), right: right)
                     if right > 0 { #expect(await user.waits { scroll.contentView.bounds.maxX >= table.frame.width - 1 }) }
-                    let shown = page.tableView.shownActionRects(ofRow: aaplRow), seen = scroll.contentView.bounds
-                    #expect(shown.row.height == 66 && shown.buttons.count == 4)
-                    #expect(shown.buttons.allSatisfy { $0.minY >= shown.row.minY + 36 && $0.minX >= seen.minX && $0.maxX <= seen.maxX })
+                    let rowRect = table.rect(ofRow: aaplRow), seen = scroll.contentView.bounds
+                    let ptWin = table.convert(CGPoint(x: seen.minX + 60, y: rowRect.midY), to: nil)
+                    try await user.hover(over: .at(ptWin.x, user.window.frame.height - ptWin.y))
+                    let shown = page.tableView.shownActionRects(ofRow: aaplRow)
+                    #expect(shown.row.height == 36 && shown.buttons.count == 4)
+                    #expect(shown.buttons.allSatisfy { abs($0.minY - (shown.row.minY + 6)) <= 0.5 && $0.minX >= seen.minX && $0.maxX <= seen.maxX })
                 }
             } else {
-                // Under A165 at 960 wide with sidebar, columns stay without regard to buttons and the chosen row puts buttons on line 2 (66 pt).
-                #expect(page.tableView.positionsActionsHaveOwnLine)
                 #expect(table.frame.width <= scroll.contentSize.width + 0.5)
-                try await user.click(.row("AAPL", in: PortfolioTableView.self))
-                let aaplRow = try #require(page.viewModel.positionsTab.rows.firstIndex { $0.underlyingSymbol == "AAPL" })
+                try await user.hover(over: .row("AAPL", in: PortfolioTableView.self))
                 let shown = page.tableView.shownActionRects(ofRow: aaplRow)
-                #expect(abs(shown.row.height - 66) <= 0.5)
-                #expect(!shown.buttons.isEmpty)
-                #expect(shown.buttons.allSatisfy { $0.minY >= shown.row.minY + 36 && $0.maxX <= scroll.contentSize.width + 0.5 })
+                #expect(abs(shown.row.height - 36) <= 0.5)
+                #expect(shown.buttons.count == 4)
+                #expect(shown.buttons.allSatisfy { abs($0.minY - (shown.row.minY + 6)) <= 0.5 && $0.maxX <= scroll.contentSize.width + 0.5 })
             }
         }
     }

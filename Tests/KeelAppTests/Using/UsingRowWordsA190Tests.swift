@@ -80,7 +80,7 @@ struct UsingRowWordsA190Tests {
         return .at(place.x, user.window.frame.height - place.y)
     }
 
-    @Test("At 1440 a done order says Replay This Moment beside its time, and only letting go on the button replays", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    @Test("At 1440 a hovered done order shows Replay This Moment inside the row at the right end (leaving selection unchanged), and only letting go on the button replays", arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func wordsInAWideWindow(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(width: 1440, settings: KeelSettings(language: language)) { user in
             user.marketMoves = false
@@ -88,22 +88,19 @@ struct UsingRowWordsA190Tests {
             user.store.selectPortfolioTab(.orders)
             await user.settle()
             let widths = tv.ordersTrackWidths.map(\.width)
-            let done = try doneRow(tv), place = canvas.rect(ofRow: done.index), time = try #require(done.row.timeLabel)
+            let done = try doneRow(tv), place = canvas.rect(ofRow: done.index)
             #expect(replayButton(tv) == nil)
+            // Hovering brings Replay This Moment inside the row at height 24, centred vertically (6 pt top/bottom).
             try await user.hover(over: spot(user, canvas, CGPoint(x: place.minX + 60, y: place.midY)))
             #expect(tv.ordersTrackWidths.map(\.width) == widths && canvas.rect(ofRow: done.index) == place)
-
             let button = try #require(replayButton(tv)), name = user.store.localizer.string("portfolio.action.replayThisMoment")
-            #expect(button.height == 22, "as high as Clear and the buttons of Positions")
-            let texts = try drawn(by: canvas)
-            let words = try #require(texts.first { $0.text == name })
+            #expect(abs(button.height - 24) <= 0.5)
+            #expect(abs(button.minY - (place.minY + 6)) <= 0.5)
+            let overlayTexts = try drawn(by: canvas.rowActionsOverlay)
+            let words = try #require(overlayTexts.first { $0.text == name })
             #expect(!words.isCutOff)
-            for text in texts where text.text != name && text.frame.midY > place.minY && text.frame.midY < place.maxY {
-                #expect(text.frame.minX + text.neededSize.width <= button.minX || text.frame.minX >= button.maxX, "\(text.text)")
-            }
-            #expect(texts.contains { $0.text == time && !$0.isCutOff })
 
-            // Pulled away before letting go it does nothing; let go on the button it replays.
+            // Pulled away before letting go it does nothing; let go on the button it replays and leaves selection unchanged.
             user.clock.advance(by: .milliseconds(650))
             let middle = spot(user, canvas, CGPoint(x: button.midX, y: button.midY))
             try await user.holdMouse(on: middle)
@@ -111,67 +108,73 @@ struct UsingRowWordsA190Tests {
             await user.dragPointer(by: CGVector(dx: -300, dy: 0))
             await user.letGo()
             #expect(!user.store.replayEngine.isReplaying)
+            try await user.hover(over: middle)
             try await user.click(middle)
             #expect(await user.waits { user.store.replayEngine.isReplaying })
+            #expect(user.store.navigation.page == .trade)
+            #expect(user.store.selection?.isRowSelection != true, "ROW-BUTTONS.md §2: Replay This Moment never selects the hovered row")
         }
     }
 
-    @Test("From 960 to 1600 the words stand on the second line and wherever they fit on one line, and neither they nor the clock cover a text", arguments: [AppLanguageChoice.english, .simplifiedChinese], [false, true])
+    @Test("From 960 to 1600 Replay This Moment always stands inside the hovered done row with full words and hides covered figures on that row", arguments: [AppLanguageChoice.english, .simplifiedChinese], [false, true])
     func wordsWhereTheyFit(language: AppLanguageChoice, hasLongOrder: Bool) async throws {
         try await AppUser.opensKeel(width: 1440, settings: KeelSettings(language: language)) { user in
             user.marketMoves = false
             let tv = table(user), canvas = tv.ordersTableView
-            // A long order takes the room: Distance, TIF and Hours go and come back while the window grows, and the words with them.
             if hasLongOrder { try await placesLongOrder(user) }
             user.store.selectPortfolioTab(.orders)
             await user.settle()
-            let name = user.store.localizer.string("portfolio.action.replayThisMoment"), fill = try #require(user.store.liveExecutions.first)
-            user.store.setSelection(.fill(id: fill.id))
+            let name = user.store.localizer.string("portfolio.action.replayThisMoment")
+            let done = try doneRow(tv)
             for side in Self.sides {
-                var shows: [Bool] = []
-                for width in stride(from: CGFloat(960), through: 1600, by: 20) {
+                for width in stride(from: CGFloat(960), through: 1600, by: 80) {
                     await arrange(user, width: width, side: side.width)
                     let what = "side \(side.name), window \(Int(width))"
-                    let index = try #require(canvas.selectedRowIndexes.first), place = canvas.rect(ofRow: index)
+                    let place = canvas.rect(ofRow: done.index)
+                    try await user.hover(over: spot(user, canvas, CGPoint(x: place.minX + 60, y: place.midY)))
                     let button = try #require(replayButton(tv), "\(what)")
-                    #expect(button.minY >= place.minY && button.maxY <= place.maxY, "\(what)")
+                    #expect(abs(place.height - 36) <= 0.5, "\(what): row stays 36 pt")
+                    #expect(abs(button.minY - (place.minY + 6)) <= 0.5, "\(what)")
+                    #expect(abs(button.height - 24) <= 0.5, "\(what)")
                     #expect(abs(button.maxX - (canvas.visibleRect.maxX - 8)) <= 1, "\(what)")
-                    let texts = try drawn(by: canvas)
-                    let hasWords = texts.contains { $0.text == name }
-                    #expect(hasWords == (button.width > 40), "\(what)")
-                    for text in texts where text.text != name && text.frame.midY > button.minY && text.frame.midY < button.maxY {
-                        #expect(text.frame.maxX - (text.frame.width - min(text.frame.width, text.neededSize.width)) <= button.minX, "\(what): \(text.text)")
+                    let overlayTexts = try drawn(by: canvas.rowActionsOverlay)
+                    #expect(overlayTexts.contains { $0.text == name && !$0.isCutOff }, "\(what)")
+                    let wasHidden = canvas.rowActionsOverlay.isHidden
+                    canvas.rowActionsOverlay.isHidden = true
+                    let canvasTexts = try drawn(by: canvas)
+                    canvas.rowActionsOverlay.isHidden = wasHidden
+                    for text in canvasTexts where text.frame.midY > place.minY && text.frame.midY < place.maxY {
+                        let drawnMaxX = text.frame.minX + min(text.frame.width, text.neededSize.width)
+                        #expect(drawnMaxX <= button.minX - 3, "\(what): \(text.text)")
                     }
-                    let room = roomForWords(tv, user.store.localizer)
-                    if tv.ordersActionsHaveOwnLine {
-                        #expect(hasWords && place.height == 66 && button.minY >= place.minY + 36, "\(what): on the second line")
-                    } else if abs(room) > 9 {
-                        #expect(hasWords == (room > 0), "\(what): \(room)")
-                    }
-                    shows.append(hasWords)
                 }
-                if !hasLongOrder { #expect(shows.last == true, "side \(side.name): the words stand in a wide window") }
             }
         }
     }
 
-    @Test("Beside the docked preview the button has the second line of the chosen row for itself and says its words at every width")
+    @Test("Opening the docked preview never changes row height or column widths of a done order on Orders")
     func wordsBesideThePreview() async throws {
         try await AppUser.opensKeel(width: 1440) { user in
             user.marketMoves = false
             let tv = table(user), canvas = tv.ordersTableView
             user.store.selectPortfolioTab(.orders)
-            user.store.setSelection(.fill(id: try #require(user.store.liveExecutions.first).id))
             await user.settle()
+            let done = try doneRow(tv)
+            let widthsBefore = tv.ordersTrackWidths.map(\.width)
             user.store.openPeek()
-            #expect(await user.waits { tv.isPreviewDocked })
+            #expect(await user.waits { user.store.overlays.isPeekOpen })
+            await user.settle()
+            #expect(tv.ordersTrackWidths.map(\.width) == widthsBefore, "A225 Part 2: docked preview never narrows Orders columns")
             let name = user.store.localizer.string("portfolio.action.replayThisMoment")
-            for width in stride(from: CGFloat(960), through: 1600, by: 80) {
+            for width in stride(from: CGFloat(960), through: 1600, by: 160) {
                 await arrange(user, width: width, side: KeelMetrics.sidebarDefaultWidth)
-                let index = try #require(canvas.selectedRowIndexes.first), place = canvas.rect(ofRow: index), button = try #require(replayButton(tv))
-                #expect(place.height == 66 && button.minY >= place.minY + 36, "\(Int(width))")
+                let place = canvas.rect(ofRow: done.index)
+                // Hover at the exposed left end of the row (clear of the 560 pt preview panel).
+                try await user.hover(over: spot(user, canvas, CGPoint(x: place.minX + 20, y: place.midY)))
+                let button = try #require(replayButton(tv))
+                #expect(abs(place.height - 36) <= 0.5 && abs(button.minY - (place.minY + 6)) <= 0.5, "\(Int(width))")
                 #expect(button.minX >= canvas.visibleRect.minX && button.maxX <= canvas.visibleRect.maxX, "\(Int(width))")
-                #expect(try drawn(by: canvas).contains { $0.text == name && !$0.isCutOff }, "\(Int(width))")
+                #expect(try drawn(by: canvas.rowActionsOverlay).contains { $0.text == name && !$0.isCutOff }, "\(Int(width))")
             }
         }
     }
@@ -213,7 +216,7 @@ struct UsingRowWordsA190Tests {
                         out += "\(language.rawValue) long=\(isLong) side=\(side.name):"
                         for width in stride(from: CGFloat(960), through: 1600, by: 20) {
                             await arrange(user, width: width, side: side.width)
-                            out += " \(Int(width))[\(Int(tv.bounds.width))]\(tv.ordersActionsHaveOwnLine ? "L2" : "L1")\(tv.ordersReplayHasWords ? "W" : "s"):\(Int(roomForWords(tv, localizer).rounded(.down)))"
+                            out += " \(Int(width))[\(Int(tv.bounds.width))]:\(Int(roomForWords(tv, localizer).rounded(.down)))"
                         }
                         out += "\n"
                     }

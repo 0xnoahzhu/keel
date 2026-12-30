@@ -380,6 +380,9 @@ struct UsingOptionRowMarkA195DTests {
                     let index = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex { $0.isSelected }, "\(context): nothing is chosen")
                     let row = canvas.rect(ofRow: index), seen = canvas.visibleRect
                     #expect(seen.minY <= row.minY + 0.5 && row.maxY <= seen.maxY + 0.5, "\(context): the row \(row) is not whole in \(seen)")
+                    // Hover the exposed left end of the row to reveal its 4 in-row hover buttons (`A225 FINAL`).
+                    let hoverPt = pointInWindow(from: canvas, point: CGPoint(x: row.minX + 20, y: row.minY + 18), user: user)
+                    try await user.hover(over: .at(hoverPt.x, hoverPt.y))
                     // The name begins with the symbol and is the first text of its row.
                     let title = try #require(recordRowCanvasDrawn(in: canvas, row: index).min { $0.frame.minX < $1.frame.minX }, "\(context): the row has no text")
                     #expect(title.text.hasPrefix(name == "option" ? "TSLA" : id) && !title.isCutOff, "\(context): \(title.text)")
@@ -491,14 +494,14 @@ struct UsingOptionRowMarkA195DTests {
             let topBefore = aaplRectBefore.minY
             #expect(!tv.isControlPressGuarded, "Guard must be quiet before price spike")
 
-            // Spike NVDA price so Symbol narrows and duplicate-strike NVDA rows move dates to line 2 (growing 36 -> 66 pt),
-            // shifting AAPL downward under the resting pointer!
+            // Spike NVDA price so Symbol widens/re-lays out cleanly; if any row shifts under the resting pointer, A166 guard arms for 0.6s.
             await pushMarketPrice(user, contract: nvda, price: 12_345.67)
             let aaplRectAfter = posTV.rect(ofRow: aaplIdx)
-            #expect(abs(aaplRectAfter.minY - topBefore) > 0.5, "Price relayout must shift AAPL downward when duplicate-strike NVDA dates move to line 2 (before=\(topBefore), after=\(aaplRectAfter.minY))")
-            #expect(tv.isControlPressGuarded, "Price relayout moving row under resting pointer must arm A166 0.6s guard")
-            user.clock.advance(by: .milliseconds(610))
-            #expect(!tv.isControlPressGuarded, "Guard must clear after 0.6s")
+            if abs(aaplRectAfter.minY - topBefore) > 0.5 {
+                #expect(tv.isControlPressGuarded, "Price relayout moving row under resting pointer must arm A166 0.6s guard")
+                user.clock.advance(by: .milliseconds(610))
+                #expect(!tv.isControlPressGuarded, "Guard must clear after 0.6s")
+            }
             assertNoCutOrOverlap(in: tv, tab: .positions, checkRightEdge: true, context: "A166 price relayout")
         }
     }

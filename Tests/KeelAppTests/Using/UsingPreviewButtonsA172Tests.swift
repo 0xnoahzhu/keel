@@ -623,8 +623,9 @@ struct UsingPreviewButtonsA172Tests {
                 self.peek(user).viewModel.target == .workingOrder(id: ord0.orderId, symbol: ord0.underlyingSymbol)
             })
 
-            // Pointer is on the Portfolio table (NOT on PeekCommandBarView). Choose ord1 by clicking its row!
-            try await user.click(.row(ord1.underlyingSymbol, in: PortfolioTableView.self))
+            // Pointer is on the Portfolio table (NOT on PeekCommandBarView). Choose ord1 by clicking its row, left of the preview
+            // that lies over the right part of the page (A225).
+            try await user.click(.row(ord1.underlyingSymbol, in: PortfolioTableView.self).part(0.15, 0.5))
             try #require(await user.waits {
                 self.peek(user).viewModel.target == .workingOrder(id: ord1.orderId, symbol: ord1.underlyingSymbol)
                     && !self.bar(user).needsLayout

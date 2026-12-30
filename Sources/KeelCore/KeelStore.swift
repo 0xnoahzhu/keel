@@ -80,6 +80,16 @@ public enum WorkspaceSelection: Sendable, Hashable, Codable {
     /// A trade of an imported statement.
     case trade(RecordedTrade.ID)
     case timelineEvent(id: String)
+
+    /// True when this selection is a row in a Portfolio or History table (`A225`).
+    public var isRowSelection: Bool {
+        switch self {
+        case .position, .order, .fill, .cancelledOrder, .trade, .tradeDay:
+            return true
+        case .alert, .notification, .symbol, .index, .timelineEvent:
+            return false
+        }
+    }
 }
 
 /// Anchor rectangle in window coordinates for popovers and tooltips.
@@ -2037,7 +2047,7 @@ public final class KeelStore {
             isReplayPlaying: replayEngine.isPlaying,
             isPeekMoreMenuOpen: overlays.isPeekMoreMenuOpen,
             isPeekOpen: overlays.isPeekOpen,
-            hasSelection: selection != nil
+            hasSelection: selection?.isRowSelection == true || !multiSelectedPositionIds.isEmpty
         )
 
         let outcome = CommandRouter.evaluateEscape(stack)
@@ -2098,7 +2108,11 @@ public final class KeelStore {
             closeQuickLook()
             return outcome
         case .clearedSelection:
-            selection = nil
+            if selection?.isRowSelection == true {
+                selection = nil
+                departedSelection = nil
+                followedSelection = nil
+            }
             multiSelectedPositionIds.removeAll()
         }
         bumpVersion()
@@ -2106,6 +2120,22 @@ public final class KeelStore {
     }
 
     // MARK: - Navigation, Selection, Overlays, & Quick Look Actions
+
+    /// Clears any active table row selection (`A225`), preserving page symbols (`.symbol`, `navigation.activeSymbol`)
+    /// and keeping an open Space preview pinned to its current symbol without selecting a row on the destination page/tab.
+    func clearRowSelectionIfNeeded() {
+        if overlays.isPeekOpen, peekState.pinnedPreviewSelection == nil, let shown = previewSelection {
+            peekState.pinnedPreviewSelection = shown
+        }
+        if let current = selection, current.isRowSelection {
+            selection = nil
+            departedSelection = nil
+            followedSelection = nil
+        }
+        if !multiSelectedPositionIds.isEmpty {
+            multiSelectedPositionIds.removeAll()
+        }
+    }
 
     public func navigate(to page: WorkspacePageId) async {
         let act = LoggedAct(log, "navigate", ["page": String(describing: page)]); defer { act.end() }
@@ -2120,6 +2150,7 @@ public final class KeelStore {
             navigation.backStack.removeFirst(navigation.backStack.count - NavigationState.maxHistoryDepth)
         }
         navigation.forwardStack.removeAll()
+        clearRowSelectionIfNeeded()
         navigation.page = page
         bellPreviewContext = nil
         settlePreviewSelection()
@@ -2142,6 +2173,10 @@ public final class KeelStore {
         if let draft = activeOrderDraft, draft.contract.symbol != norm {
             closeOrderWindowParkingDraft()
         }
+        multiSelectedPositionIds.removeAll()
+        departedSelection = nil
+        followedSelection = nil
+        peekState.pinnedPreviewSelection = nil
         if knownContract(forSymbol: norm)?.kind == .index {
             selection = .index(norm)
         } else {
@@ -2179,6 +2214,7 @@ public final class KeelStore {
             tradeSubView: navigation.tradeSubView
         )
         navigation.forwardStack.append(current)
+        if previous.page != navigation.page { clearRowSelectionIfNeeded() }
         navigation.page = previous.page
         navigation.activeSymbol = previous.activeSymbol
         navigation.tradeSubView = previous.tradeSubView
@@ -2199,6 +2235,7 @@ public final class KeelStore {
             tradeSubView: navigation.tradeSubView
         )
         navigation.backStack.append(current)
+        if next.page != navigation.page { clearRowSelectionIfNeeded() }
         navigation.page = next.page
         navigation.activeSymbol = next.activeSymbol
         navigation.tradeSubView = next.tradeSubView
@@ -2232,6 +2269,7 @@ public final class KeelStore {
 
     public func setSelection(_ newSelection: WorkspaceSelection?) {
         clearAlertPreviewIntervalOverrideIfSelectionChanged(to: newSelection)
+        peekState.pinnedPreviewSelection = nil
         selection = newSelection
         if newSelection == nil {
             multiSelectedPositionIds.removeAll()
@@ -2285,6 +2323,7 @@ public final class KeelStore {
     public func closeQuickLook() {
         let act = LoggedAct(log, "close-quick-look"); defer { act.end() }
         alertPreviewIntervalOverride = nil
+        peekState.pinnedPreviewSelection = nil
         overlays.isPeekOpen = false
         overlays.isPeekFloating = false
         overlays.isPeekMoreMenuOpen = false
@@ -4775,13 +4814,16 @@ public final class KeelStore {
         firstConnectionDesk.place = nil
         navigation.page = WorkspacePageId(rawValue: place.page) ?? navigation.page
         navigation.tradeSubView = TradeSubView(rawValue: place.tradeSubView) ?? navigation.tradeSubView
+        if selection?.isRowSelection == true { selection = nil }
         guard let symbol = try? Contract.normalizeUSSymbol(place.symbol), symbol != navigation.activeSymbol else { return }
         navigation.activeSymbol = symbol
-        selection = knownContract(forSymbol: symbol)?.kind == .index ? .index(symbol) : .symbol(symbol)
+        if navigation.page == .trade || navigation.page == .charts {
+            selection = knownContract(forSymbol: symbol)?.kind == .index ? .index(symbol) : .symbol(symbol)
+        }
     }
 
     /// What the workspace opens on when nothing was saved: the symbol of the demo content, a held one, the first of the
-    /// lists, or the first of the market strip.
+    /// lists, or the first of the market strip. At start no table row is selected (`A225`).
     private func chooseFirstSymbol() {
         let symbol = firstStart.activeSymbol
             ?? livePositions.first?.contract.symbol
@@ -4790,12 +4832,12 @@ public final class KeelStore {
             ?? "SPX"
         navigation.activeSymbol = symbol
         guard selection == nil else { return }
-        if let held = livePositions.first(where: { $0.contract.symbol == symbol }) {
-            selection = .position(id: held.id)
-        } else if knownContract(forSymbol: symbol)?.kind == .index {
-            selection = .index(symbol)
-        } else {
-            selection = .symbol(symbol)
+        if navigation.page == .trade || navigation.page == .charts {
+            if knownContract(forSymbol: symbol)?.kind == .index {
+                selection = .index(symbol)
+            } else {
+                selection = .symbol(symbol)
+            }
         }
     }
 
@@ -6265,6 +6307,7 @@ public final class KeelStore {
         multiIds: [String]
     ) {
         clearAlertPreviewIntervalOverrideIfSelectionChanged(to: newSelection)
+        peekState.pinnedPreviewSelection = nil
         selection = newSelection
         multiSelectedPositionIds = multiIds
         bumpVersion()

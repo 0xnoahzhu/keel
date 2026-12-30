@@ -125,7 +125,8 @@ struct UsingKeysTests {
         try await AppUser.opensKeel { user in
             try await user.click(.row("AAPL", in: PortfolioTableView.self))
             await user.press(.space)
-            try await user.rightClick(.row("AAPL", in: PortfolioTableView.self))
+            // Left of the preview, which lies over the right part of the page (A225).
+            try await user.rightClick(.row("AAPL", in: PortfolioTableView.self).part(0.15, 0.5))
             #expect(await user.nowSees(.kind(KeelMenuView.self)))
             await user.press(.down)
             await user.press("x")

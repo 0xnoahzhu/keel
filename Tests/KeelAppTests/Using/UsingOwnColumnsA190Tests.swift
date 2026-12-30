@@ -34,10 +34,14 @@ struct UsingOwnColumnsA190Tests {
         (0..<tv.positionsTableView.numberOfRows).map { tv.positionsTableView.rect(ofRow: $0).height }
     }
 
-    /// The glass of the buttons as it stands in the row, in the coordinates of the table.
+    /// The glass of the in-row hover buttons as they stand inside `row`, in the coordinates of the table.
     private func bodies(_ tv: PortfolioTableView, row: Int) -> [CGRect] {
         let canvas = tv.positionsTableView, rect = canvas.rect(ofRow: row)
-        return canvas.rowActionsOverlay.bodiesById.values.filter { !$0.isHidden }.map { canvas.convert($0.bounds, from: $0) }.filter { $0.intersects(rect) }
+        return canvas.rowActionsOverlay.bodiesById.values
+            .filter { !$0.isHidden }
+            .map { canvas.convert($0.bounds, from: $0) }
+            .filter { $0.intersects(rect) }
+            .sorted { $0.minX < $1.minX }
     }
 
     private func spot(_ user: AppUser, _ canvas: NSView, _ point: CGPoint) -> Spot {
@@ -71,24 +75,27 @@ struct UsingOwnColumnsA190Tests {
             for part in [CGFloat(0), 0.5, 1] {
                 try await scrollsTo(part, user, tv)
                 #expect(heights(tv) == calm, "scrolled to \(part)")
-                // The pointer alone lets no row grow and brings no button over a figure.
+                // Hovering a row shows its 4 buttons inside the row without growing height, anchored to the visible right edge.
                 try await user.hover(over: spot(user, canvas, CGPoint(x: clip.bounds.midX, y: canvas.rect(ofRow: msft).midY)))
-                #expect(bodies(tv, row: msft).isEmpty, "scrolled to \(part)")
+                let msftBtns = bodies(tv, row: msft)
+                #expect(msftBtns.count == 4, "scrolled to \(part)")
+                #expect(abs((msftBtns.map(\.maxX).max() ?? 0) - (clip.bounds.maxX - 8)) <= 1)
                 #expect(heights(tv) == calm)
             }
 
             try await scrollsTo(0, user, tv)
             try await user.click(.row("AAPL", in: PortfolioTableView.self))
             #expect(canvas.tableColumns.map(\.width) == widths, "no column goes and none changes its width")
-            var grown = calm
-            grown[aapl] = 66
             for part in [CGFloat(0), 0.25, 0.5, 0.75, 1] {
                 try await scrollsTo(part, user, tv)
-                #expect(heights(tv) == grown, "scrolled to \(part)")
-                let place = canvas.rect(ofRow: aapl), buttons = bodies(tv, row: aapl)
+                #expect(heights(tv) == calm, "A225: selecting never grows any row height (scrolled to \(part))")
+                let place = canvas.rect(ofRow: aapl)
+                try await user.hover(over: spot(user, canvas, CGPoint(x: clip.bounds.minX + 60, y: place.midY)))
+                let buttons = bodies(tv, row: aapl)
                 #expect(buttons.count == 4, "scrolled to \(part)")
                 for button in buttons {
-                    #expect(button.minY >= place.minY + 36 && button.maxY <= place.maxY, "\(button) in \(place)")
+                    #expect(abs(button.minY - (place.minY + 6)) <= 0.5, "\(button) inside \(place)")
+                    #expect(abs(button.height - 24) <= 0.5)
                     #expect(button.minX >= clip.bounds.minX && button.maxX <= clip.bounds.maxX, "\(button) in \(clip.bounds)")
                 }
                 #expect(abs((buttons.map(\.maxX).max() ?? 0) - (clip.bounds.maxX - 8)) <= 1)
@@ -103,7 +110,7 @@ struct UsingOwnColumnsA190Tests {
         }
     }
 
-    @Test("One line or two hangs on the widths: with few columns of one's own the buttons stay behind the last figure", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    @Test("Columns of one's own fill the full table width and hovered row buttons sit inside at the right edge", arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func oneLineWhereTheyFit(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(width: 1440, settings: KeelSettings(language: language)) { user in
             user.marketMoves = false
@@ -113,16 +120,19 @@ struct UsingOwnColumnsA190Tests {
             }
             await user.settle()
             #expect(!tv.portfolioViewModel.positionsTab.hasDefaultColumns)
-            try await user.click(.row("AAPL", in: PortfolioTableView.self))
             let aapl = try row("AAPL", tv), place = canvas.rect(ofRow: aapl)
+            try await user.hover(over: spot(user, canvas, CGPoint(x: place.minX + 60, y: place.midY)))
             #expect(place.height == 36)
-            #expect(!tv.positionsActionsHaveOwnLine)
-            #expect(bodies(tv, row: aapl).count == 4)
-            #expect(bodies(tv, row: aapl).allSatisfy { $0.minX >= tv.lastPositionTrackMaxX })
+            let visibleW = canvas.enclosingScrollView?.contentSize.width ?? canvas.bounds.width
+            #expect(abs(tv.lastPositionTrackMaxX - (visibleW - 4)) <= 1.5)
+            let buttons = bodies(tv, row: aapl)
+            #expect(buttons.count == 4)
+            #expect(buttons.allSatisfy { abs($0.minY - (place.minY + 6)) <= 0.5 && abs($0.height - 24) <= 0.5 })
+            #expect(abs((buttons.map(\.maxX).max() ?? 0) - (visibleW - 8)) <= 1.5)
         }
     }
 
-    @Test("A row that has a second line for the order on an option keeps its 60 points and its mark, and takes 66 when it is chosen", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    @Test("A row that has a second line for the order on an option keeps its 60 points and its mark when hovered, with buttons centred on line 1", arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func optionWithAMark(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(width: 1440, settings: KeelSettings(language: language)) { user in
             user.marketMoves = false
@@ -151,17 +161,19 @@ struct UsingOwnColumnsA190Tests {
             let markBefore = try #require(mark())
             user.store.setSelection(.position(id: option.id))
             await user.settle()
-            #expect(canvas.rect(ofRow: place).height == 66)
+            #expect(canvas.rect(ofRow: place).height == 60, "A225: selecting never grows row height")
+            let rowRect = canvas.rect(ofRow: place)
+            try await user.hover(over: spot(user, canvas, CGPoint(x: rowRect.minX + 60, y: rowRect.minY + 18)))
             let markAfter = try #require(mark()), buttons = bodies(tv, row: place)
             #expect(markAfter == markBefore)
-            #expect(!buttons.isEmpty && buttons.allSatisfy { $0.minY >= canvas.rect(ofRow: place).minY + 36 && $0.minX >= markAfter.maxX + 8 })
+            #expect(buttons.count == 4 && buttons.allSatisfy { abs($0.minY - (rowRect.minY + 6)) <= 0.5 })
             if ProcessInfo.processInfo.environment["KEEL_A190_PICTURES"] != nil {
                 try user.takesPicture(to: UsingRowWordsA190Tests.pictures.appendingPathComponent("a190-mark-1440-\(language == .english ? "en" : "zh").png"))
             }
         }
     }
 
-    @Test("A double click below the chosen row presses none of the buttons that come under the pointer, with columns of one's own too", arguments: [CGFloat(1440), 1000])
+    @Test("With columns of one's own, hovering any row keeps buttons inside the 36 pt row and double-clicking row body never triggers a button (A225)", arguments: [CGFloat(1440), 1000])
     func doubleClickBelow(width: CGFloat) async throws {
         try await AppUser.opensKeel(width: width) { user in
             user.marketMoves = false
@@ -170,29 +182,32 @@ struct UsingOwnColumnsA190Tests {
             let rows = tv.portfolioViewModel.positionsTab.rows
             let places = rows.indices.filter { rows[$0].kind == .position && rows[$0].positionId != nil }
             let chosen = places[0], below = places[1]
-            var guarded = 0
+            var hoveredWithButtons = 0
             for part in [CGFloat(0), 0.5, 1] {
                 for height in [CGFloat(6), 18, 30] {
-                    for offset in stride(from: CGFloat(12), through: 180, by: 28) {
-                        user.store.setSelection(.position(id: try #require(rows[chosen].positionId)))
+                    user.store.setSelection(.position(id: try #require(rows[chosen].positionId)))
+                    await user.settle()
+                    try await scrollsTo(part, user, tv)
+                    user.clock.advance(by: .milliseconds(650))
+                    // A225 FINAL: rows stay 36 pt tall (no row slide on selection); hover buttons anchor to visible right edge.
+                    let place = canvas.rect(ofRow: below)
+                    #expect(abs(place.height - 36) <= 0.5)
+                    let leftPt = CGPoint(x: canvas.visibleRect.minX + 24, y: place.minY + height)
+                    try await user.hover(over: spot(user, canvas, leftPt))
+                    let btns = bodies(tv, row: below)
+                    if btns.count == 4 { hoveredWithButtons += 1 }
+                    // Double-clicking the row body (clear of the right-end hover buttons) never fires a row button.
+                    tv.resetPerformedControlCount()
+                    try await user.doubleClick(spot(user, canvas, leftPt))
+                    #expect(tv.performedControlCount == 0, "part \(part) height \(height)")
+                    #expect(user.draft == nil && user.store.overlays.confirmationAlert == nil)
+                    if user.store.navigation.page != .portfolio {
+                        await user.store.navigate(to: .portfolio)
                         await user.settle()
-                        try await scrollsTo(part, user, tv)
-                        user.clock.advance(by: .milliseconds(650))
-                        let place = canvas.rect(ofRow: below), point = CGPoint(x: canvas.visibleRect.maxX - offset, y: place.minY + height)
-                        let target = spot(user, canvas, point), inWindow = canvas.convert(point, to: nil)
-                        tv.resetPerformedControlCount()
-                        try await user.doubleClick(target)
-                        #expect(tv.performedControlCount == 0, "part \(part) height \(height) offset \(offset)")
-                        #expect(user.draft == nil && user.store.overlays.confirmationAlert == nil)
-                        if tv.hasShownControl(atWindowPoint: inWindow) { guarded += 1 }
-                        if user.store.navigation.page != .portfolio {
-                            await user.store.navigate(to: .portfolio)
-                            await user.settle()
-                        }
                     }
                 }
             }
-            #expect(guarded > 0, "the buttons do come under the pointer")
+            #expect(hoveredWithButtons > 0, "hover buttons must appear at every scroll position")
         }
     }
 

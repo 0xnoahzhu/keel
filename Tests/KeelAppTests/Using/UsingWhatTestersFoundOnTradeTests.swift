@@ -237,18 +237,25 @@ struct UsingWhatTestersFoundOnTradeTests {
         for text in sizes { #expect(KeelTypography.measureSingleLine(text, font: font).width <= room, "\(text)") }
     }
 
-    @Test("PRF-trade-10 / A157: beside the docked preview Tools folds into one menu while Extended Hours stays in sight")
+    @Test("PRF-trade-10 / A157: in a narrow window Tools folds into one menu while Extended Hours stays in sight, and the preview changes nothing of it")
     func toolsInTheMenu() async throws {
         try await AppUser.opensKeel(width: 960) { user in
             await user.press("2", .command)
-            await user.press(.space)
-            #expect(await user.waits { user.store.overlays.isPeekOpen })
             await user.settle()
             let bar = try #require(user.sight.views(of: ChartToolbarView.self).first as? ChartToolbarView)
             for frame in bar.visibleGroupFrames {
                 #expect(frame.maxX <= bar.bounds.width, "\(frame) in \(bar.bounds.width)")
             }
             #expect(bar.toolsGroupView.isCollapsed && !bar.extendedHoursButton.isHidden)
+            // The preview lies over the page and changes nothing under it (A225).
+            let framesBefore = bar.visibleGroupFrames
+            await user.press(.space)
+            #expect(await user.waits { user.store.overlays.isPeekOpen })
+            await user.settle()
+            #expect(bar.visibleGroupFrames == framesBefore && bar.toolsGroupView.isCollapsed)
+            user.store.closePeek()
+            #expect(await user.waits { !user.store.overlays.isPeekOpen })
+            await user.settle()
             let before = user.store.tradeChartState.showExtendedHours
             try await user.click(.named("Extended Hours", in: ChartToolbarView.self))
             #expect(await user.waits { user.store.tradeChartState.showExtendedHours != before })
@@ -268,8 +275,7 @@ struct UsingWhatTestersFoundOnTradeTests {
                 try await user.click(.row("Ruler"))
             }
             #expect(await user.waits { bar.displayModel?.activeTool == nil })
-            await user.press(.space)
-            #expect(await user.waits { !user.store.overlays.isPeekOpen })
+            #expect(!user.store.overlays.isPeekOpen)
             // At 1020 wide without docked preview: Tools stays folded and Clear has room behind Extended Hours.
             user.window.setContentSize(NSSize(width: 1_020, height: 900))
             await user.settle()

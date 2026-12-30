@@ -202,7 +202,7 @@ struct UsingThePreviewTests {
         }
     }
 
-    @Test("N36: after a change of tab Space previews a row of the tab in front, and the row is marked")
+    @Test("N36: after a change of tab Space previews a row of the tab in front, and the row is marked; an open preview keeps its symbol across a change of tab")
     func anotherTab() async throws {
         try await AppUser.opensKeel { user in
             try await user.click("Orders 4")
@@ -212,10 +212,13 @@ struct UsingThePreviewTests {
             await user.settle()
             #expect(user.controller.peekContainerController.viewModel.kind == .fill)
             #expect(user.store.selection.map(user.store.currentPortfolioRowsForPeek().contains) == true)
-            // With the preview open the next tab takes it along.
+            // With the preview open a change of tab keeps it open on the same symbol, and no row is chosen (A225).
+            let shown = user.controller.peekContainerController.viewModel.target.primarySymbol
             try await user.click("Cancelled 2")
             await user.settle()
-            #expect(user.controller.peekContainerController.viewModel.kind == .cancelledOrder)
+            #expect(user.store.overlays.isPeekOpen)
+            #expect(user.store.selection?.isRowSelection != true, "\(String(describing: user.store.selection))")
+            #expect(user.controller.peekContainerController.viewModel.target.primarySymbol == shown)
         }
     }
 

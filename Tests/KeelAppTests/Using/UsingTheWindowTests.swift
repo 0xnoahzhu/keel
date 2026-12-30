@@ -37,19 +37,21 @@ struct UsingTheWindowTests {
         }
     }
 
-    @Test("A47 point 6: beside the docked preview a narrow window gives the room of the sidebar to the page, and stores nothing of it")
+    @Test("A225 Part 2: at 960 wide opening the docked preview covers the page directly without crowding out the sidebar or narrowing the page")
     func sidebarMakesRoom() async throws {
         try await AppUser.opensKeel(width: 960, height: 600) { user in
             @MainActor func pageWidth() -> CGFloat { user.controller.portfolioPageViewController.view.frame.width }
             let list = Spot.kind(ListPaneView.self)
             #expect(user.sees(list))
+            let widthBefore = pageWidth()
             // Below the edge of the smallest window.
             try await user.scroll(over: .row("MSFT", in: PortfolioTableView.self), down: 200)
             try await user.click(.row("AMD", in: PortfolioTableView.self))
             await user.press(.space)
             #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
-            #expect(await user.nowMisses(list))
-            #expect(pageWidth() >= 380)
+            // Part 2: preview covers the page directly; sidebar stays visible and page width never shrinks.
+            #expect(user.sees(list))
+            #expect(pageWidth() == widthBefore)
             #expect(user.store.settings.showSidebar)
 
             // All tabs of Portfolio stand whole in what is left.
@@ -59,22 +61,11 @@ struct UsingTheWindowTests {
             #expect(tabs.minX >= 0 && tabs.maxX <= room.maxX, "\(tabs) \(room)")
             #expect(!user.drawnTexts(in: bar).contains { $0.isCutOff })
 
-            // Called back it lies over the page, and a click beside it sends it away and does nothing else.
-            let width = pageWidth()
-            await user.press("s", [.command, .control])
-            #expect(await user.nowSees(list))
-            #expect(pageWidth() == width)
-            let selection = user.store.selection
-            try await user.click(.at(380, 300))
-            #expect(await user.nowMisses(list))
-            #expect(user.store.selection == selection)
-            #expect(user.store.settings.showSidebar)
-
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(PeekCommandBarView.self)))
-            #expect(await user.nowSees(list))
+            #expect(user.sees(list))
 
-            // A sidebar that the person has hidden stays hidden.
+            // A sidebar that the person has hidden stays hidden when preview opens and closes.
             await user.press("s", [.command, .control])
             #expect(await user.waits { !user.store.settings.showSidebar })
             await user.press(.space)
@@ -454,6 +445,9 @@ struct UsingTheWindowTests {
         try await AppUser.opensKeel { user in
             try await user.click("Show as a gallery of tiles")
             #expect(await user.nowSees(.kind(PortfolioGalleryView.self)))
+            // A225: nothing is selected at start, so first arrow selects tile 0 (NVDA) and second walks to AAPL.
+            await user.press(.right)
+            #expect(user.store.selection == .position(id: "NVDA"))
             await user.press(.right)
             #expect(user.store.selection == .position(id: "AAPL"))
             try await user.chooses("View", "Trade")

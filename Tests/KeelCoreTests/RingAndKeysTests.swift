@@ -99,7 +99,8 @@ struct RingAndKeysTests {
                 }
             }
         }
-        #expect(marked > 200, "\(marked)")
+        // A225 clears table row selections across page and Portfolio tab changes, leaving ~127 marked combinations across pages.
+        #expect(marked > 100, "\(marked)")
     }
 
     @Test("PRF-trade-1: a symbol that the list does not have gives no tile a ring; the preview chooses one, and then the keys act on it")

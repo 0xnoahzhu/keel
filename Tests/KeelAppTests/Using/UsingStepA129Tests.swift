@@ -181,27 +181,29 @@ struct UsingStepA129Tests {
         }
     }
 
-    // MARK: 3b — What If ends where the docked preview begins
+    // MARK: 3b — What If keeps its place under the preview
 
-    @Test("3b: What If ends where the docked preview begins and nothing overflows behind it", arguments: [960.0, 1080.0, 1200.0, 1440.0])
+    @Test("3b: What If keeps its place when the preview opens over it and nothing overflows its own width", arguments: [960.0, 1080.0, 1200.0, 1440.0])
     func whatIfEndsAtDockedPreview(width: Double) async throws {
         try await AppUser.opensKeel(width: width, height: 900) { user in
             _ = await user.store.dispatchCommand(.whatIf)
             await user.settle()
             user.store.setSelection(.position(id: "NVDA"))
-            await user.press(.space)
-            #expect(await user.waits { user.store.overlays.isPeekOpen && !user.store.overlays.isPeekFloating })
             await user.settle()
-
             let portfolio = user.controller.portfolioPageViewController
             let whatIf = portfolio.whatIfStressView
             let peek = user.controller.peekContainerController.view
             let root = user.controller.workspaceRootView
+            let whatIfBefore = root.convert(whatIf.bounds, from: whatIf)
+            await user.press(.space)
+            #expect(await user.waits { user.store.overlays.isPeekOpen && !user.store.overlays.isPeekFloating })
+            await user.settle()
 
             #expect(!whatIf.isHidden)
             let whatIfInRoot = root.convert(whatIf.bounds, from: whatIf)
             let peekInRoot = root.convert(peek.bounds, from: peek)
-            #expect(whatIfInRoot.maxX <= peekInRoot.minX + 0.5, "What If (\(whatIfInRoot)) must end before Peek (\(peekInRoot)) at \(width)")
+            // The preview lies over the page (A225): What If keeps the place and the width it has without it.
+            #expect(whatIfInRoot == whatIfBefore, "What If (\(whatIfInRoot)) moved under the preview (\(peekInRoot)) at \(width), was \(whatIfBefore)")
 
             // Every visible subview inside WhatIfStressView stays strictly within its bounds.
             for sub in whatIf.subviews where !sub.isHidden {

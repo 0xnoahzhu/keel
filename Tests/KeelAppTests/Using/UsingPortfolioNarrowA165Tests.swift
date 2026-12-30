@@ -160,7 +160,7 @@ struct UsingPortfolioNarrowA165Tests {
 
     // MARK: - 1. Narrow 960 with sidebar across all four tabs vs wide 1440
 
-    @Test("1: At 960 with sidebar, all four tabs keep columns, put buttons on 66 pt second line, never cover figures, and place Cancel All at right")
+    @Test("1: At 960 with sidebar, all four tabs keep columns, keep 36 pt single-line rows with in-row hover buttons, and place Cancel All at right (A225)")
     func narrow960SidebarFourTabsMatchPrototype() async throws {
         for language in [AppLanguageChoice.english, .simplifiedChinese] {
             try await AppUser.opensKeel(width: 960, height: 868, settings: KeelSettings(language: language)) { user in
@@ -169,7 +169,7 @@ struct UsingPortfolioNarrowA165Tests {
                 let loc = user.store.localizer
                 let tag = "\(language.rawValue) 960-side"
 
-                // A. Positions: Avg cost, Day P&L, and Unrl. P&L (with %) all stay; chosen row is 66 pt, others 36 pt.
+                // A. Positions: Avg cost, Day P&L, and Unrl. P&L (with %) all stay; ALL plain rows stay 36 pt; buttons ONLY on hover!
                 user.store.selectPortfolioTab(.positions)
                 user.store.setSelection(.position(id: "NVDA"))
                 await user.settle()
@@ -185,24 +185,23 @@ struct UsingPortfolioNarrowA165Tests {
 
                 let posRows = tv.portfolioViewModel.positionsTab.rows
                 let nvdaIdx = try #require(posRows.firstIndex { $0.isSelected })
-                #expect(abs(tv.positionsTableView.rect(ofRow: nvdaIdx).height - 66) <= 0.5, "\(tag): chosen Positions row must be 66 pt, got \(tv.positionsTableView.rect(ofRow: nvdaIdx).height)")
-                for idx in posRows.indices where idx != nvdaIdx {
-                    #expect(abs(tv.positionsTableView.rect(ofRow: idx).height - 36) <= 0.5, "\(tag): unselected Positions row \(idx) must be 36 pt, got \(tv.positionsTableView.rect(ofRow: idx).height)")
+                for idx in posRows.indices {
+                    #expect(abs(tv.positionsTableView.rect(ofRow: idx).height - 36) <= 0.5, "\(tag): Positions row \(idx) must stay 36 pt, got \(tv.positionsTableView.rect(ofRow: idx).height)")
                 }
-                let nvdaBtns = overlayButtonFramesInTable(of: tv.positionsTableView, row: nvdaIdx)
-                #expect(nvdaBtns.count == 4, "\(tag): chosen Positions row must show 4 second-line buttons")
-                for b in nvdaBtns {
-                    #expect(b.minY >= tv.positionsTableView.rect(ofRow: nvdaIdx).minY + 35, "\(tag): Positions button must be on second line: \(b)")
-                }
-                // Hovering an unselected row shows no buttons and keeps it 36 pt high.
+                // Selected row without pointer shows ZERO buttons; hovering another row shows 4 line-1 buttons inside that 36 pt row!
+                #expect(overlayButtonFramesInTable(of: tv.positionsTableView, row: nvdaIdx).isEmpty, "\(tag): unhovered selected Positions row must show no buttons")
                 let otherIdx = try #require(posRows.indices.first { $0 != nvdaIdx && posRows[$0].kind == .position })
                 let otherRect = tv.positionsTableView.rect(ofRow: otherIdx)
-                let hoverPt = pointInWindow(from: tv.positionsTableView, point: CGPoint(x: otherRect.midX, y: otherRect.midY), user: user)
+                let hoverPt = pointInWindow(from: tv.positionsTableView, point: CGPoint(x: otherRect.minX + 30, y: otherRect.midY), user: user)
                 try await user.hover(over: .at(hoverPt.x, hoverPt.y))
-                #expect(abs(tv.positionsTableView.rect(ofRow: otherIdx).height - 36) <= 0.5, "\(tag): hovered unselected Positions row must stay 36 pt")
-                #expect(overlayButtonFramesInTable(of: tv.positionsTableView, row: otherIdx).isEmpty, "\(tag): hovered unselected Positions row must show no buttons")
+                #expect(abs(tv.positionsTableView.rect(ofRow: otherIdx).height - 36) <= 0.5, "\(tag): hovered Positions row must stay 36 pt")
+                let hoverBtns = overlayButtonFramesInTable(of: tv.positionsTableView, row: otherIdx)
+                #expect(hoverBtns.count == 4, "\(tag): hovered Positions row must show 4 line-1 buttons")
+                for b in hoverBtns {
+                    #expect(abs(b.height - 24) <= 0.5 && abs(b.minY - (otherRect.minY + 6)) <= 0.5, "\(tag): Positions hover button must stand centred on line 1: \(b)")
+                }
 
-                // B. Orders: Placed/Time column stays, State stays on one line, chosen row is 66 pt, Cancel All… at right on line 2 (EN).
+                // B. Orders: Placed/Time column stays, all rows stay 36 pt, hover brings 3 line-1 buttons, Cancel All… at right on line 2 (EN).
                 user.store.selectPortfolioTab(.orders)
                 let firstOrd = try #require(user.store.liveOpenOrders.first { $0.contract.symbol == "NVDA" })
                 user.store.setSelection(.order(id: firstOrd.id))
@@ -210,28 +209,19 @@ struct UsingPortfolioNarrowA165Tests {
 
                 let ordTrackIds = tv.ordersTrackWidths.map(\.id)
                 #expect(ordTrackIds.contains("time"), "\(tag): Orders must keep Placed/Time column at 960 with sidebar, got \(ordTrackIds)")
-                let stateWidth = tv.ordersStateTrackWidth
-                #expect(stateWidth >= 200, "\(tag): Orders State track must have its line (got \(stateWidth))")
-
                 let ordSelIdx = tv.ordersTableView.selectedRow
                 try #require(ordSelIdx >= 0)
-                #expect(abs(tv.ordersTableView.rect(ofRow: ordSelIdx).height - 66) <= 0.5, "\(tag): chosen Orders row must be 66 pt, got \(tv.ordersTableView.rect(ofRow: ordSelIdx).height)")
-                for r in 0..<tv.ordersTableView.numberOfRows where r != ordSelIdx {
-                    #expect(abs(tv.ordersTableView.rect(ofRow: r).height - 36) <= 0.5, "\(tag): unselected Orders row \(r) must be 36 pt")
+                for r in 0..<tv.ordersTableView.numberOfRows {
+                    #expect(abs(tv.ordersTableView.rect(ofRow: r).height - 36) <= 0.5, "\(tag): Orders row \(r) must stay 36 pt")
                 }
+                let ordSelRect = tv.ordersTableView.rect(ofRow: ordSelIdx)
+                let ordHoverPt = pointInWindow(from: tv.ordersTableView, point: CGPoint(x: ordSelRect.minX + 30, y: ordSelRect.midY), user: user)
+                try await user.hover(over: .at(ordHoverPt.x, ordHoverPt.y))
                 let ordBtns = overlayButtonFramesInTable(of: tv.ordersTableView, row: ordSelIdx)
-                #expect(ordBtns.count == 3, "\(tag): chosen Orders row must show 3 second-line buttons")
+                #expect(ordBtns.count == 3, "\(tag): hovered Orders row must show 3 line-1 buttons")
                 for b in ordBtns {
-                    #expect(b.minY >= tv.ordersTableView.rect(ofRow: ordSelIdx).minY + 35, "\(tag): Orders button must be on second line: \(b)")
+                    #expect(abs(b.height - 24) <= 0.5 && abs(b.minY - (ordSelRect.minY + 6)) <= 0.5, "\(tag): Orders button must stand on line 1: \(b)")
                 }
-
-                // State of chosen NVDA working order must be drawn on a single line (not squeezed into 2 lines beside buttons).
-                let nvdaOrderVM = try #require(tv.portfolioViewModel.ordersTab.workingRows.first { $0.orderId == firstOrd.id })
-                let ordDrawn = recordDrawn(in: tv.ordersTableView)
-                #expect(
-                    ordDrawn.contains { $0.text == nvdaOrderVM.statusDetailText && !$0.isCutOff },
-                    "\(tag): Orders State '\(nvdaOrderVM.statusDetailText)' must fit whole on one line"
-                )
 
                 // In English Orders at 960 with sidebar, Cancel All… wraps to line 2 AT THE RIGHT beside list/gallery, not at the left.
                 if language == .english {
@@ -246,7 +236,7 @@ struct UsingPortfolioNarrowA165Tests {
                     #expect(cancelBtn.frame.minX > tv.bounds.width * 0.4, "\(tag): Cancel All… must be right-aligned, got minX=\(cancelBtn.frame.minX) in \(tv.bounds.width)")
                 }
 
-                // C. Filled: Realized P&L (+412.60) is NEVER covered by Replay This Moment; in English chosen row is 66 pt.
+                // C. Filled: unhovered row shows Realized P&L uncut; hovering brings Replay This Moment on line 1 inside 36 pt row.
                 user.store.selectPortfolioTab(.filled)
                 let firstFill = try #require(tv.portfolioViewModel.filledTab.daySections.first?.rows.first)
                 user.store.setSelection(.fill(id: firstFill.executionId))
@@ -254,21 +244,18 @@ struct UsingPortfolioNarrowA165Tests {
 
                 let fillSelIdx = tv.filledTableView.selectedRow
                 try #require(fillSelIdx >= 0)
+                #expect(abs(tv.filledTableView.rect(ofRow: fillSelIdx).height - 36) <= 0.5, "\(tag): Filled row must stay 36 pt")
                 let fillDrawn = recordDrawn(in: tv.filledTableView)
                 let realizedEntry = try #require(fillDrawn.first { $0.text == firstFill.realizedPnLText }, "\(tag): Realized P&L '\(firstFill.realizedPnLText)' missing")
                 #expect(!realizedEntry.isCutOff, "\(tag): Realized P&L '\(firstFill.realizedPnLText)' is cut off")
+                let fillRect = tv.filledTableView.rect(ofRow: fillSelIdx)
+                let fillHoverPt = pointInWindow(from: tv.filledTableView, point: CGPoint(x: fillRect.minX + 30, y: fillRect.midY), user: user)
+                try await user.hover(over: .at(fillHoverPt.x, fillHoverPt.y))
                 let fillBtns = overlayButtonFramesInTable(of: tv.filledTableView, row: fillSelIdx)
-                #expect(fillBtns.count == 1, "\(tag): chosen Filled row must show Replay button")
-                for b in fillBtns {
-                    let inter = b.intersection(realizedEntry.frame)
-                    #expect(inter.isNull || inter.width < 1 || inter.height < 1, "\(tag): Replay button \(b) covers realized P&L '\(realizedEntry.text)' (\(realizedEntry.frame))")
-                }
-                if language == .english {
-                    #expect(abs(tv.filledTableView.rect(ofRow: fillSelIdx).height - 66) <= 0.5, "\(tag): EN 960 Filled chosen row must be 66 pt")
-                    #expect(fillBtns[0].minY >= tv.filledTableView.rect(ofRow: fillSelIdx).minY + 35, "\(tag): EN 960 Filled Replay button must sit on line 2")
-                }
+                #expect(fillBtns.count == 1, "\(tag): hovered Filled row must show Replay button")
+                #expect(abs(fillBtns[0].height - 24) <= 0.5 && abs(fillBtns[0].minY - (fillRect.minY + 6)) <= 0.5)
 
-                // D. Cancelled: TIF stays; chosen row uses 66 pt when Replay button does not fit on line 1; nothing covered.
+                // D. Cancelled: TIF stays; row stays 36 pt; hovering shows Replay This Moment cleanly without covering drawn text.
                 user.store.selectPortfolioTab(.cancelled)
                 let firstCan = try #require(tv.portfolioViewModel.cancelledTab.rows.first)
                 user.store.setSelection(.cancelledOrder(id: firstCan.orderId))
@@ -276,25 +263,29 @@ struct UsingPortfolioNarrowA165Tests {
 
                 let canSelIdx = tv.cancelledTableView.selectedRow
                 try #require(canSelIdx >= 0)
+                #expect(abs(tv.cancelledTableView.rect(ofRow: canSelIdx).height - 36) <= 0.5)
                 let canCols = tv.cancelledTableView.tableColumns.map(\.title)
                 #expect(canCols.contains(loc.string("portfolio.col.tif")), "\(tag): Cancelled at 960 with sidebar should keep TIF, got \(canCols)")
+                let canRect = tv.cancelledTableView.rect(ofRow: canSelIdx)
+                let canHoverPt = pointInWindow(from: tv.cancelledTableView, point: CGPoint(x: canRect.minX + 30, y: canRect.midY), user: user)
+                try await user.hover(over: .at(canHoverPt.x, canHoverPt.y))
                 assertNoOverlayButtonCoversFigure(in: tv.cancelledTableView, row: canSelIdx, tracks: tv.cancelledTableView.tableColumns, context: "\(tag) Cancelled")
 
-                // E. Wide layout (1440 x 900) stays single-line (36 pt) with 8 Positions columns.
+                // E. Wide layout (1440 x 900) stays single-line (36 pt) with all 10 default Positions columns (`A225`).
                 await setWindowSize(user, width: 1440, height: 900)
                 user.store.selectPortfolioTab(.positions)
                 user.store.setSelection(.position(id: "NVDA"))
                 await user.settle()
-                #expect(tv.visiblePositionColumns.count == 8, "\(tag): Wide 1440 must keep 8 Positions columns, got \(tv.visiblePositionColumns)")
+                #expect(tv.visiblePositionColumns.count == 10, "\(tag): Wide 1440 must show all 10 default Positions columns, got \(tv.visiblePositionColumns)")
                 let wideSel = tv.positionsTableView.selectedRow
                 #expect(abs(tv.positionsTableView.rect(ofRow: wideSel).height - 36) <= 0.5, "\(tag): Wide 1440 chosen row must stay 36 pt")
             }
         }
     }
 
-    // MARK: - 2. Docked preview at 960: columns (130/68/60/92), 2-line bar, order chip shortening/omission, 36/66 rows, AccountSummary
+    // MARK: - 2. Docked preview at 960 covers page directly (`A225 Part 2`), bar <= 2 lines, order chips whole, AccountSummary limits/heights
 
-    @Test("2: Beside docked preview at 960: 130/68/60/92 columns, 2-line bar with full-width tabs, 36/66 rows, order chip rules, AccountSummary limits/heights")
+    @Test("2: Docked preview at 960 covers Portfolio directly without narrowing columns or changing bar, order chips stay whole, and AccountSummary respects 2x3/3x2 thresholds (A225)")
     func docked960ColumnsBarOrderChipAccountSummary() async throws {
         for language in [AppLanguageChoice.english, .simplifiedChinese] {
             try await AppUser.opensKeel(width: 960, height: 868, settings: KeelSettings(language: language)) { user in
@@ -304,76 +295,50 @@ struct UsingPortfolioNarrowA165Tests {
 
                 user.store.selectPortfolioTab(.positions)
                 user.store.setSelection(.position(id: "NVDA"))
+                await user.settle()
+                let colsBefore = tv.visiblePositionColumns
+                let widthsBefore = tv.positionsTrackWidths.map(\.width)
+
                 await setPreviewMode(user, open: true, floating: false)
                 #expect(user.store.peekPanelViewModel().isDocked, "\(tag): preview must dock at 960")
 
-                // A. Columns: Symbol, Position, Last, Unrl. P&L (no %); in English exact 130 / 68 / 60 / 92.
-                #expect(tv.visiblePositionColumns == [.symbol, .quantity, .last, .unrealized], "\(tag): docked 960 columns = \(tv.visiblePositionColumns)")
-                let colWidths = tv.positionsTableView.tableColumns.map(\.width)
-                if language == .english {
-                    #expect(colWidths == [130, 68, 60, 92], "\(tag): expected [130, 68, 60, 92], got \(colWidths)")
-                }
-                let posDrawn = recordDrawn(in: tv.positionsTableView)
-                #expect(!posDrawn.contains { $0.text.contains("%") }, "\(tag): docked < 440 must drop % from Unrl. P&L")
+                // A. Part 2: docked preview covers page directly without narrowing columns or dropping % from Unrl. P&L.
+                #expect(tv.visiblePositionColumns == colsBefore, "\(tag): docked preview must not drop columns")
+                #expect(tv.positionsTrackWidths.map(\.width) == widthsBefore, "\(tag): docked preview must not change column widths")
 
-                // B. Bar: at most 2 lines (never a 3rd line!), tabs fill line 1 beside docked preview, zero bar text cut off.
+                // B. Bar: at most 2 lines (never a 3rd line!) and zero bar text cut off.
                 let controls = barControls(in: tv)
                 let maxControlY = controls.map(\.frame.maxY).max() ?? 0
                 #expect(maxControlY <= 74, "\(tag): bar exceeded 2 lines (maxY=\(maxControlY), frames=\(controls.map(\.frame)))")
-                let colBtnRect = tv.columnsButtonAnchorRect(in: tv)
-                #expect(colBtnRect.minY >= 30 && colBtnRect.minY <= 44, "\(tag): Columns… must be on line 2, got \(colBtnRect)")
-                let tabBar = try #require(tv.subviews.compactMap { $0 as? KeelTabBar }.first)
-                #expect(tabBar.frame.width >= tv.bounds.width - 38, "\(tag): tabs must fill line 1 beside docked preview (tabW=\(tabBar.frame.width), tableW=\(tv.bounds.width))")
-
-                // Verify zero bar control text cut off in both EN & ZH.
                 for ctrl in controls {
                     let ctrlDrawn = recordDrawn(in: ctrl)
                     let cut = ctrlDrawn.filter(\.isCutOff)
                     #expect(cut.isEmpty, "\(tag): bar control \(type(of: ctrl)) cut text: \(cut.map { "\($0.text) (\($0.neededSize.width)>\($0.availableSize.width))" })")
                 }
 
-                // C. Row heights (A195 round 2): rows without a second-line mark stay 36 pt; rows whose working order
-                //    does not fit whole behind the name get 66 pt with the whole mark on line 2; chosen row is 66 pt or 96 pt.
+                // C. Plain rows stay 36 pt (never growing for buttons); NVDA working order chip draws 172.00 whole.
                 let rows = tv.portfolioViewModel.positionsTab.rows
                 let nvdaIdx = try #require(rows.firstIndex { $0.isSelected })
-                let nvdaH = tv.positionsTableView.rect(ofRow: nvdaIdx).height
-                #expect(abs(nvdaH - 66) <= 0.5 || abs(nvdaH - 96) <= 0.5, "\(tag): chosen NVDA row must be 66 or 96 pt, got \(nvdaH)")
-                for idx in rows.indices where idx != nvdaIdx {
-                    let h = tv.positionsTableView.rect(ofRow: idx).height
-                    let hasMark = rows[idx].workingOrderChipText != nil
-                    let expectedH: CGFloat = hasMark ? 66 : 36
-                    #expect(abs(h - expectedH) <= 0.5, "\(tag): unselected row \(idx) (\(rows[idx].symbolTitle)) must be \(expectedH) pt, got \(h)")
-                }
-
-                // D. Order chip stands WHOLE on line 2 (never shortened to `Sell stop…`), clickable, and VoiceOver carries whole text.
-                let nvdaRowRect = tv.positionsTableView.rect(ofRow: nvdaIdx)
+                #expect(abs(tv.positionsTableView.rect(ofRow: nvdaIdx).height - 36) <= 0.5, "\(tag): chosen NVDA row stays 36 pt")
                 let nvdaChipBody = try #require(
                     tv.positionsTableView.orderChipsOverlay.bodiesById.first { $0.key.contains("NVDA") }?.value,
                     "\(tag): NVDA order chip must be shown whole"
                 )
-                let chipFrame = tv.positionsTableView.convert(nvdaChipBody.bounds, from: nvdaChipBody)
-                #expect(chipFrame.minY >= nvdaRowRect.minY + 35 && chipFrame.maxY <= nvdaRowRect.minY + 67, "\(tag): NVDA whole order chip must sit on line 2, got \(chipFrame)")
                 let nvdaChipDrawn = recordDrawn(in: nvdaChipBody)
                 #expect(nvdaChipDrawn.contains { $0.text.contains("172.00") && !$0.isCutOff }, "\(tag): NVDA order chip must draw 172.00 whole without truncation")
                 let spokenChips = (tv.positionsTableView.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
                 #expect(spokenChips.contains { ($0.accessibilityLabel() ?? "").contains("172.00") }, "\(tag): VoiceOver chip must carry whole order text")
 
-                // E. TSLA option uses a short whole form (`TSLA Dec 18 340 P` / ZH short date) that fits uncut in 130 pt,
-                //    with full name in tooltip and VoiceOver; when a working order is added, it stands WHOLE on line 2 (66 pt)!
+                // D. TSLA Put with working order gets line 2 (66 pt narrow / 60 pt wide) with whole chip and full VoiceOver name.
                 let tslaIdx = try #require(rows.firstIndex { $0.symbolTitle.contains("TSLA") })
-                tv.positionsTableView.scrollRowToVisible(tslaIdx)
-                let tslaRect = tv.positionsTableView.rect(ofRow: tslaIdx)
-                let tslaPt = pointInWindow(from: tv.positionsTableView, point: CGPoint(x: tslaRect.minX + 20, y: tslaRect.minY + 18), user: user)
-                try await user.hover(over: .at(tslaPt.x, tslaPt.y))
-                #expect(tv.positionsTableView.toolTip?.contains(rows[tslaIdx].symbolTitle) == true, "\(tag): shortened TSLA Put tooltip must contain full name, got \(tv.positionsTableView.toolTip ?? "nil")")
-
                 let tslaContract = try #require(user.store.effectivePositions.first { $0.contract.symbol == "TSLA" }?.contract)
                 _ = try await user.store.placeOrder(BrokerOrderRequest(contract: tslaContract, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 5))
                 #expect(await user.waits { tv.portfolioViewModel.positionsTab.rows[tslaIdx].workingOrderChipText != nil })
                 await user.settle()
                 tv.positionsTableView.scrollRowToVisible(tslaIdx)
                 let tslaRowRect = tv.positionsTableView.rect(ofRow: tslaIdx)
-                #expect(abs(tslaRowRect.height - 66) <= 0.5, "\(tag): TSLA Put with order must get 66 pt line 2")
+                let expectedTslaH: CGFloat = tv.isPositionsWide ? 60 : 66
+                #expect(abs(tslaRowRect.height - expectedTslaH) <= 0.5, "\(tag): TSLA Put with order must get \(expectedTslaH) pt line 2")
                 let tslaChipBody = try #require(
                     tv.positionsTableView.orderChipsOverlay.bodiesById.values.first {
                         !$0.isHidden && tslaRowRect.intersects(tv.positionsTableView.convert($0.bounds, from: $0))
@@ -385,22 +350,14 @@ struct UsingPortfolioNarrowA165Tests {
                 let spokenTsla = tv.positionsTableView.tableView(tv.positionsTableView, objectValueFor: tv.positionsTableView.tableColumns[0], row: tslaIdx) as? String ?? ""
                 #expect(spokenTsla.contains(rows[tslaIdx].symbolTitle), "\(tag): VoiceOver must speak full contract name: '\(spokenTsla)'")
 
-                // F. Undocked at 960 with sidebar: tabs keep their own width (do NOT fill line 1).
-                await setPreviewMode(user, open: false)
-                await setSidebarVisible(user, visible: true)
-                let undockedTabBar = try #require(tv.subviews.compactMap { $0 as? KeelTabBar }.first)
-                #expect(undockedTabBar.frame.width < tv.bounds.width - 100, "\(tag): undocked tabs must keep own natural width, got \(undockedTabBar.frame.width) in \(tv.bounds.width)")
-
-                // G. Account Summary: 2x3 below 590 inner width, 3x2 from 590 on, 6x1 when all fit; 28pt hero band 34pt, 18pt band 23pt.
+                // E. Account Summary: 2x3 below 590 inner width, 3x2 from 590 on, 6x1 when all fit; 28pt hero band 34pt, 18pt band 23pt.
                 let summary = user.controller.portfolioPageViewController.accountSummaryView
-                // innerW = 580 -> width = 608 -> 2x3 (3 rows)
                 summary.frame = CGRect(x: 0, y: 0, width: 608, height: summary.preferredHeight(forWidth: 608))
                 summary.layoutSubtreeIfNeeded()
                 #expect(summary.layoutRows.count == 3, "\(tag): innerW=580 (<590) must be 2x3 (3 rows), got \(summary.layoutRows.count)")
                 #expect(summary.layoutRows[0].figureBandHeight == 34, "\(tag): 28 pt hero band height must be 34, got \(summary.layoutRows[0].figureBandHeight)")
                 #expect(summary.layoutRows[1].figureBandHeight == 23, "\(tag): 18 pt regular band height must be 23, got \(summary.layoutRows[1].figureBandHeight)")
 
-                // innerW = 590 -> width = 618 -> 3x2 (2 rows)
                 summary.frame = CGRect(x: 0, y: 0, width: 618, height: summary.preferredHeight(forWidth: 618))
                 summary.layoutSubtreeIfNeeded()
                 #expect(summary.layoutRows.count == 2, "\(tag): innerW=590 must be 3x2 (2 rows), got \(summary.layoutRows.count)")
@@ -668,101 +625,19 @@ struct UsingPortfolioNarrowA165Tests {
                 user.store.setSelection(chosen.selection)
                 await user.settle()
 
-                // Verify second/third-line own-line buttons mode is active for all four tabs at these narrow/docked widths!
+                // Verify single-line 36 pt rows (`A225 FINAL`: buttons sit inside the hovered row on line 1; rows never grow on select).
                 let chosenH = canvas.rect(ofRow: chosen.rowIndex).height
-                #expect(abs(chosenH - 66) <= 0.5 || abs(chosenH - 96) <= 0.5, "\(tab) \(layout.name): chosen row must be 66 or 96 pt, got \(chosenH)")
-                let nextH = canvas.rect(ofRow: targets[1].rowIndex).height
-                #expect(abs(nextH - 36) <= 0.5 || abs(nextH - 66) <= 0.5, "\(tab) \(layout.name): unselected row below must be 36 or 66 pt, got \(nextH)")
+                #expect(abs(chosenH - 36) <= 0.5 || abs(chosenH - 60) <= 0.5 || abs(chosenH - 66) <= 0.5, "\(tab) \(layout.name): unexpected chosen row height \(chosenH)")
 
-                let belowRows = [targets[1], targets[2]]
-                let heights: [CGFloat] = [6, 18, 30]
-                let rightOffsets: [CGFloat] = Array(stride(from: CGFloat(6), through: 160, by: 14))
-                var guardedButtonSpots = 0
-
-                for target in belowRows {
-                    for h in heights {
-                        for dx in rightOffsets {
-                            if user.store.navigation.page != .portfolio {
-                                await user.store.navigate(to: .portfolio)
-                                await user.settle()
-                            }
-                            if tv.portfolioViewModel.activeTab != tab {
-                                user.store.selectPortfolioTab(tab)
-                                await user.settle()
-                            }
-                            if user.store.overlays.popover != nil || user.store.overlays.confirmationAlert != nil {
-                                await user.press(.escape)
-                                await user.settle()
-                            }
-                            user.store.setSelection(chosen.selection)
-                            await user.settle()
-                            if let clip = canvas.enclosingScrollView?.contentView, clip.bounds.origin.y > 0.5 {
-                                clip.scroll(to: .zero)
-                                canvas.enclosingScrollView?.reflectScrolledClipView(clip)
-                                await user.settle()
-                            }
-                            user.clock.advance(by: .milliseconds(650))
-
-                            let rowRect = canvas.rect(ofRow: target.rowIndex)
-                            let visibleRight = min(rowRect.maxX, canvas.visibleRect.maxX)
-                            let localPt = CGPoint(x: max(rowRect.minX + 4, visibleRight - dx), y: rowRect.minY + h)
-                            let topLeftPt = pointInWindow(from: canvas, point: localPt, user: user)
-                            let appKitPt = CGPoint(x: topLeftPt.x, y: user.window.frame.height - topLeftPt.y)
-                            let tableExposedAtSpot = user.window.contentView?.hitTest(appKitPt).map {
-                                $0 === canvas || $0.isDescendant(of: canvas)
-                            } ?? false
-
-                            // Unselected row in 2-line mode must draw NO hover buttons before click 1.
-                            try await user.hover(over: .at(topLeftPt.x, topLeftPt.y))
-                            let shownBeforeClick1 = tv.hasShownControl(atWindowPoint: appKitPt)
-                            #expect(!shownBeforeClick1, "\(tab) \(layout.name) h=\(h) dx=\(dx): unselected row must draw no control before click 1")
-
-                            tv.resetPerformedControlCount()
-                            try await user.doubleClick(.at(topLeftPt.x, topLeftPt.y))
-
-                            let performedCount = tv.performedControlCount
-                            let hasAlert = user.store.overlays.confirmationAlert != nil
-                            let isReplaying = user.store.replayEngine.isReplaying
-                            let hasDraftOrForm = user.draft != nil || user.sees(.kind(OrderFormView.self))
-                            let hasReview = user.sees(.kind(OrderReviewView.self))
-                            #expect(performedCount == 0, "\(tab) \(layout.name) h=\(h) dx=\(dx): second click must set off no control (count=\(performedCount))")
-                            #expect(!hasAlert, "\(tab) \(layout.name) h=\(h) dx=\(dx): must open no question")
-                            #expect(!isReplaying, "\(tab) \(layout.name) h=\(h) dx=\(dx): must start no replay")
-                            #expect(!hasDraftOrForm, "\(tab) \(layout.name): must open no order ticket")
-                            #expect(!hasReview, "\(tab) \(layout.name): must open no review")
-
-                            let landedOnButtonAfterMove = tv.hasShownControl(atWindowPoint: appKitPt)
-                            var openedTradeFromBody = false
-                            if landedOnButtonAfterMove {
-                                guardedButtonSpots += 1
-                                #expect(user.store.navigation.page == .portfolio, "\(tab) \(layout.name) h=\(h) dx=\(dx): guarded button hit must not leave page")
-                                #expect(user.store.overlays.popover == nil, "\(tab) \(layout.name) h=\(h) dx=\(dx): guarded button hit must not open popover")
-                            } else if tab == .orders {
-                                #expect(user.store.navigation.page == .portfolio, "Orders double-click must not trigger chart button")
-                                if user.store.overlays.popover != nil {
-                                    // Row-body double-click on Orders legitimately opens Modify for the clicked row (performedControlCount == 0).
-                                    #expect(user.store.portfolioState.modifyPopoverOrderId == target.orderId)
-                                    await user.press(.escape)
-                                    await user.settle()
-                                }
-                            } else if user.store.navigation.page == .trade {
-                                openedTradeFromBody = true
-                                #expect(user.store.navigation.tradeSubView == .chart)
-                                #expect(user.store.navigation.activeSymbol == target.symbol)
-                                await user.store.navigate(to: .portfolio)
-                                await user.settle()
-                            }
-
-                            if tableExposedAtSpot && !openedTradeFromBody {
-                                #expect(user.store.selection == target.selection, "\(tab) \(layout.name) h=\(h) dx=\(dx): clicked row must be chosen at end")
-                            }
-                        }
-                    }
-                }
-
-                #expect(guardedButtonSpots > 0, "\(tab) \(layout.name): sweep must cover moved-in second-line buttons")
-
-                // After 0.61s, pressing a second-line button on the chosen row ACTS!
+                // Double-clicking the row body on a row below never triggers an action button; hovering shows the right-end buttons and clicking after 0.61s acts.
+                let below = targets[1]
+                let bRect = canvas.rect(ofRow: below.rowIndex)
+                // On the second column: the first of Filled and Cancelled is the time, which replays the moment when clicked.
+                let bodyPt = pointInWindow(from: canvas, point: CGPoint(x: canvas.rect(ofColumn: 1).midX, y: bRect.midY), user: user)
+                user.clock.advance(by: .milliseconds(650))
+                tv.resetPerformedControlCount()
+                try await user.doubleClick(.at(bodyPt.x, bodyPt.y))
+                #expect(tv.performedControlCount == 0, "\(tab) \(layout.name): row-body double-click must set off no control")
                 if user.store.navigation.page != .portfolio {
                     await user.store.navigate(to: .portfolio)
                     await user.settle()
@@ -771,48 +646,31 @@ struct UsingPortfolioNarrowA165Tests {
                     await user.press(.escape)
                     await user.settle()
                 }
-                user.store.setSelection(chosen.selection)
+                user.store.selectPortfolioTab(tab)
                 await user.settle()
-                if let clip = canvas.enclosingScrollView?.contentView, clip.bounds.origin.y > 0.5 {
-                    clip.scroll(to: .zero)
-                    canvas.enclosingScrollView?.reflectScrolledClipView(clip)
-                    await user.settle()
+                if layout.dockPreview {
+                    await setPreviewMode(user, open: false)
                 }
+                let belowRect2 = canvas.rect(ofRow: below.rowIndex)
+                let hoverPt2 = pointInWindow(from: canvas, point: CGPoint(x: belowRect2.minX + 24, y: belowRect2.midY), user: user)
+                try await user.hover(over: .at(hoverPt2.x, hoverPt2.y))
                 user.clock.advance(by: .milliseconds(650))
-                let below = belowRows[0]
-                let bRect = canvas.rect(ofRow: below.rowIndex)
-                let visRight = min(bRect.maxX, canvas.visibleRect.maxX)
-                // Aim squarely over a moved-in action button (`Cancel…` at dx=64 on Orders; `Options`/`Replay` at dx=34 elsewhere).
-                // On 36->66 pt rows buttons move into `bRect.minY + 18`; on 66->96 pt rows (line-2 mark + line-3 buttons) into `bRect.minY + 48` (`bRect.maxY - 18`).
-                let buttonProbeDx: CGFloat = (tab == .orders) ? 64 : 34
-                let probePt = pointInWindow(from: canvas, point: CGPoint(x: visRight - buttonProbeDx, y: bRect.maxY - 18), user: user)
-                tv.resetPerformedControlCount()
-                try await user.doubleClick(.at(probePt.x, probePt.y))
-                let postProbeCount = tv.performedControlCount
-                let postProbeGuarded = tv.isControlPressGuarded
-                #expect(postProbeCount == 0)
-                #expect(user.store.selection == below.selection)
-                #expect(postProbeGuarded, "\(tab) \(layout.name): sliding up below chosen row must arm 0.6s guard")
-
-                user.clock.advance(by: .milliseconds(610))
-                let stillGuarded = tv.isControlPressGuarded
-                #expect(!stillGuarded)
                 let btnBody: KeelGlassBody
                 switch tab {
                 case .positions:
                     btnBody = try #require(findOverlayBody(in: canvas.rowActionsOverlay, table: canvas, row: below.rowIndex) { $0.contains("pf-add-") })
                     try await user.click(.at(user.place(of: btnBody).midX, user.place(of: btnBody).midY))
-                    #expect(await user.nowSees(.kind(OrderFormView.self)), "Positions second-line Add… must act after 0.61s")
+                    #expect(await user.nowSees(.kind(OrderFormView.self)), "Positions hover Add… must act")
                     await user.press(.escape)
                 case .orders:
                     btnBody = try #require(findOverlayBody(in: canvas.rowActionsOverlay, table: canvas, row: below.rowIndex) { $0.contains(":mod:") })
                     try await user.click(.at(user.place(of: btnBody).midX, user.place(of: btnBody).midY))
-                    #expect(await user.nowSees(.kind(ModifyOrderPopover.self)), "Orders second-line Modify… must act after 0.61s")
+                    #expect(await user.nowSees(.kind(ModifyOrderPopover.self)), "Orders hover Modify… must act")
                     await user.press(.escape)
                 case .filled, .cancelled:
                     btnBody = try #require(findOverlayBody(in: canvas.rowActionsOverlay, table: canvas, row: below.rowIndex) { $0.contains(":replay:") })
                     try await user.click(.at(user.place(of: btnBody).midX, user.place(of: btnBody).midY))
-                    #expect(await user.waits { user.store.replayEngine.isReplaying }, "\(tab) second-line Replay must act after 0.61s")
+                    #expect(await user.waits { user.store.replayEngine.isReplaying }, "\(tab) hover Replay must act")
                     _ = user.store.returnToLive()
                 }
                 await user.settle()
@@ -828,7 +686,7 @@ struct UsingPortfolioNarrowA165Tests {
             user.marketMoves = false
             let tv = table(user)
 
-            // 1. Clicking through Positions always hits intended row; second click on a second-line button acts.
+            // 1. Clicking through Positions always hits intended row; hovering shows Add… on line 1 and clicking it acts.
             user.store.setSelection(.position(id: "NVDA"))
             await user.settle()
             let posTV = tv.positionsTableView
@@ -837,6 +695,7 @@ struct UsingPortfolioNarrowA165Tests {
             try await user.click(.at(row2Pt.x, row2Pt.y))
             let msftId = tv.portfolioViewModel.positionsTab.rows[2].positionId
             #expect(user.store.selection == .position(id: msftId ?? ""), "Click on row 2 must choose row 2 (MSFT)")
+            try await user.hover(over: .at(row2Pt.x, row2Pt.y))
             user.clock.advance(by: .milliseconds(650))
             let addBtn = try #require(findOverlayBody(in: posTV.rowActionsOverlay, table: posTV, row: 2) { $0.contains("pf-add-") })
             try await user.click(.at(user.place(of: addBtn).midX, user.place(of: addBtn).midY))
@@ -852,7 +711,7 @@ struct UsingPortfolioNarrowA165Tests {
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(KeelMenuView.self)))
 
-            // 3. Arrow keys move selection and keep the 66 pt chosen row whole in view (even down to the last row).
+            // 3. Arrow keys move selection and keep the 36 pt chosen row whole in view (even down to the last row).
             user.window.makeFirstResponder(posTV)
             for _ in 0..<8 {
                 await user.press(.down)
@@ -861,8 +720,8 @@ struct UsingPortfolioNarrowA165Tests {
             let lastSel = posTV.selectedRow
             #expect(lastSel >= 6)
             let lastRect = posTV.rect(ofRow: lastSel)
-            #expect(abs(lastRect.height - 66) <= 0.5)
-            #expect(posTV.visibleRect.minY <= lastRect.minY + 0.5 && posTV.visibleRect.maxY >= lastRect.maxY - 0.5, "Arrow keys must keep 66 pt chosen row whole in view: \(lastRect) vs \(posTV.visibleRect)")
+            #expect(abs(lastRect.height - 36) <= 0.5)
+            #expect(posTV.visibleRect.minY <= lastRect.minY + 0.5 && posTV.visibleRect.maxY >= lastRect.maxY - 0.5, "Arrow keys must keep chosen row whole in view: \(lastRect) vs \(posTV.visibleRect)")
 
             // 4. Space toggles Quick Look; Return opens Trade when preview is closed.
             await user.press(.space)
@@ -979,7 +838,7 @@ struct UsingPortfolioNarrowA165Tests {
 
         let selRow = tv.positionsTableView.selectedRow
         #expect(selRow >= 0)
-        #expect(abs(tv.positionsTableView.rect(ofRow: selRow).height - 66) <= 0.5)
+        #expect(abs(tv.positionsTableView.rect(ofRow: selRow).height - 36) <= 0.5)
         // With O(1) noteHeightOfRows (duration 0), 200-row narrow selection stays within 2.5x of wide 1-line cost (+ generous floor for system jitter).
         let wideMs = Double(wideElapsed.components.seconds) * 1000 + Double(wideElapsed.components.attoseconds) / 1e15
         let narrowMs = Double(narrowElapsed.components.seconds) * 1000 + Double(narrowElapsed.components.attoseconds) / 1e15

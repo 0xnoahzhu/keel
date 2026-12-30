@@ -808,7 +808,13 @@ struct ChartBarA157Tests {
             }
         }
 
-        let narrowWinWidth = PeekContainerController.dockedWidth + 14 + 28 + 480
+        // The preview lies over the page and no longer narrows it (A225): the window itself makes the bar 480 wide, and the
+        // preview, open over it, changes nothing of the bar.
+        @MainActor func narrowsBar(_ user: AppUser, _ bar: ChartToolbarView) async {
+            let besideBar = user.window.contentLayoutRect.width - bar.bounds.width
+            user.window.setContentSize(NSSize(width: 480 + besideBar, height: 900))
+            await user.settle()
+        }
 
         // Case 1: Bar starts wide (Clear visible with non-zero frame), then narrows to 480 wide.
         try await AppUser.opensKeel(width: 1_600, height: 900) { user in
@@ -824,22 +830,23 @@ struct ChartBarA157Tests {
             #expect(bar.clearToolButton.frame.width > 0)
 
             await user.press(.space)
-            user.window.setContentSize(NSSize(width: narrowWinWidth, height: 900))
-            await user.settle()
+            await narrowsBar(user, bar)
             #expect(abs(bar.bounds.width - 480) <= 1, "Expected bar width 480, got \(bar.bounds.width)")
 
             await exerciseAllPopoversAndMenus(user: user, bar: bar, prefix: "was-wide")
         }
 
         // Case 2: Bar starts at 480 wide with tool activated while already narrow.
-        try await AppUser.opensKeel(width: narrowWinWidth, height: 900) { user in
+        try await AppUser.opensKeel(width: 1_600, height: 900) { user in
             user.marketMoves = false
             await user.press("2", .command)
             await user.store.market.settled()
+            await user.settle()
+            let bar = user.controller.tradePageViewController.chartToolbarView
+            await narrowsBar(user, bar)
             await user.press(.space)
             await user.settle()
 
-            let bar = user.controller.tradePageViewController.chartToolbarView
             #expect(abs(bar.bounds.width - 480) <= 1, "Expected bar width 480, got \(bar.bounds.width)")
             user.store.setTradeChartTool(.measure(.ruler))
             await user.settle()

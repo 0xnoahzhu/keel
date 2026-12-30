@@ -91,7 +91,7 @@ struct UsingGlassPagesA143Tests {
 
     // MARK: - 1. Portfolio: moving glass overlay, zero per-row glass, zero tick cost, before/after scroll speed
 
-    @Test("Portfolio: only chosen and hovered rows have glass buttons; zero layout/draw on ticks; scrolling is not slower before vs after")
+    @Test("Portfolio: only the hovered row has glass buttons (5 pt gap); zero layout/draw on ticks; scrolling is not slower before vs after")
     func portfolioMovingOverlayTickCostAndScrollBenchmark() async throws {
         try await AppUser.opensKeel { user in
             user.marketMoves = false
@@ -99,17 +99,17 @@ struct UsingGlassPagesA143Tests {
             let posTable = table.positionsTableView
             let overlay = posTable.rowActionsOverlay
 
-            // Select row 0 (NVDA): only that row's buttons exist in the single overlay (never per-row glass for all 8 rows).
-            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            // Hover row 0 (NVDA): only that hovered row's buttons exist in the single overlay (never per-row glass for all 8 rows).
+            try await user.hover(over: .row("NVDA", in: PortfolioTableView.self))
             await user.settle()
-            let selectedCount = overlay.bodiesById.count
-            #expect(selectedCount >= 3 && selectedCount <= 5, "Expected 3-5 glass buttons for chosen row, got \(selectedCount)")
+            let hoveredCount = overlay.bodiesById.count
+            #expect(hoveredCount == 4, "Expected 4 glass buttons for hovered row, got \(hoveredCount)")
             #expect(overlay.bodiesById.values.allSatisfy { !$0.isPlain })
-            // Portfolio row buttons stand 6 pt apart.
+            // Portfolio row buttons stand 5 pt apart (`ROW-BUTTONS.md` §1).
             let sortedFrames = overlay.bodiesById.values.map(\.frame).sorted { $0.minX < $1.minX }
             for i in 1..<sortedFrames.count {
                 let gap = sortedFrames[i].minX - sortedFrames[i - 1].maxX
-                #expect(abs(gap - 6.0) <= 0.5, "Expected 6 pt gap between Portfolio row buttons, got \(gap)")
+                #expect(abs(gap - 5.0) <= 0.5, "Expected 5 pt gap between Portfolio row buttons, got \(gap)")
             }
 
             // Hidden tabs hold ZERO glass bodies.
@@ -117,10 +117,11 @@ struct UsingGlassPagesA143Tests {
             #expect(table.filledTableView.rowActionsOverlay.bodiesById.isEmpty)
             #expect(table.cancelledTableView.rowActionsOverlay.bodiesById.isEmpty)
 
-            // Hover a second row (AAPL): overlay shows chosen row + hovered row only (<= 10 bodies total).
+            // Select NVDA and move pointer to AAPL: buttons move to AAPL ONLY (never on two rows at once).
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
             try await user.hover(over: .row("AAPL", in: PortfolioTableView.self))
             await user.settle()
-            #expect(overlay.bodiesById.count > selectedCount && overlay.bodiesById.count <= 10)
+            #expect(overlay.bodiesById.count == hoveredCount, "Only the single hovered row may show buttons")
 
             // Live price ticks must NOT lay out, move, or redraw any glass body in the overlay.
             overlay.resetCounters()
@@ -162,7 +163,7 @@ struct UsingGlassPagesA143Tests {
             // Back to Positions: same-run scroll benchmark (overlay OFF baseline vs overlay ON).
             try await user.click("Positions 8")
             await user.settle()
-            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            try await user.hover(over: .row("NVDA", in: PortfolioTableView.self))
             await user.settle()
 
             guard let clipView = posTable.enclosingScrollView?.contentView else {
@@ -799,56 +800,80 @@ struct UsingGlassPagesA143Tests {
                 }
             }
 
-            // 1. Positions — choose NVDA ONCE.
+            // 1. Positions — choose NVDA and point at it (buttons on blue row).
             store.setSelection(.position(id: "NVDA"))
             winCtrl.syncFromStore()
-            try verifyAndShoot(tableView.positionsTableView, photoName: "real-portfolio-positions-\(mode).png", minButtons: 4, label: "Positions chosen")
+            #expect(tableView.positionsTableView.rowActionsOverlay.isHidden, "Selected row without pointer shows no buttons")
+            let row0 = tableView.positionsTableView.rect(ofRow: 0)
+            let hover0Win = tableView.positionsTableView.convert(CGPoint(x: row0.minX + 40, y: row0.midY), to: nil)
+            if let move0 = NSEvent.mouseEvent(
+                with: .mouseMoved, location: hover0Win, modifierFlags: [], timestamp: 0,
+                windowNumber: win.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0
+            ) {
+                tableView.positionsTableView.mouseMoved(with: move0)
+            }
+            try verifyAndShoot(tableView.positionsTableView, photoName: "real-portfolio-positions-\(mode).png", minButtons: 4, label: "Positions selected+hovered")
 
             // 2. Positions — clear selection, point at row 1 (AAPL) ONCE (hover only, real mouseMoved).
             store.setSelection(nil)
             winCtrl.syncFromStore()
-            #expect(tableView.positionsTableView.rowActionsOverlay.isHidden)
             let row1 = tableView.positionsTableView.rect(ofRow: 1)
             let hoverPtInWin = tableView.positionsTableView.convert(CGPoint(x: row1.minX + 40, y: row1.midY), to: nil)
             if let moveEv = NSEvent.mouseEvent(
                 with: .mouseMoved, location: hoverPtInWin, modifierFlags: [], timestamp: 0,
-                windowNumber: win.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0
+                windowNumber: win.windowNumber, context: nil, eventNumber: 2, clickCount: 0, pressure: 0
             ) {
                 tableView.positionsTableView.mouseMoved(with: moveEv)
             }
             try verifyAndShoot(tableView.positionsTableView, photoName: "real-portfolio-hover-\(mode).png", minButtons: 4, label: "Positions hovered")
             if let exitEv = NSEvent.enterExitEvent(
                 with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: win.windowNumber, context: nil, eventNumber: 2, trackingNumber: 0, userData: nil
+                windowNumber: win.windowNumber, context: nil, eventNumber: 3, trackingNumber: 0, userData: nil
             ) {
                 tableView.positionsTableView.mouseExited(with: exitEv)
             }
 
-            // 3. Orders — choose first working order ONCE.
+            // 3. Orders — hover first working order.
             store.selectPortfolioTab(.orders)
-            if let firstOrder = store.effectiveOpenOrders.first {
-                store.setSelection(.order(id: firstOrder.id))
-            }
             winCtrl.syncFromStore()
-            try verifyAndShoot(tableView.ordersTableView, photoName: "real-portfolio-orders-\(mode).png", minButtons: 3, label: "Orders chosen")
+            root.layoutSubtreeIfNeeded()
+            let ordRow0 = tableView.ordersTableView.rect(ofRow: tableView.portfolioViewModel.ordersTab.caption != nil ? 1 : 0)
+            let ordHoverWin = tableView.ordersTableView.convert(CGPoint(x: ordRow0.minX + 40, y: ordRow0.midY), to: nil)
+            if let ordMove = NSEvent.mouseEvent(
+                with: .mouseMoved, location: ordHoverWin, modifierFlags: [], timestamp: 0,
+                windowNumber: win.windowNumber, context: nil, eventNumber: 4, clickCount: 0, pressure: 0
+            ) {
+                tableView.ordersTableView.mouseMoved(with: ordMove)
+            }
+            try verifyAndShoot(tableView.ordersTableView, photoName: "real-portfolio-orders-\(mode).png", minButtons: 3, label: "Orders hovered")
 
-            // 4. Filled — choose first fill ONCE.
+            // 4. Filled — hover first fill.
             store.selectPortfolioTab(.filled)
             winCtrl.syncFromStore()
-            if let firstFill = tableView.portfolioViewModel.filledTab.daySections.first?.rows.first {
-                store.setSelection(.fill(id: firstFill.executionId))
-                winCtrl.syncFromStore()
+            root.layoutSubtreeIfNeeded()
+            let fillRow1 = tableView.filledTableView.rect(ofRow: 1)
+            let fillHoverWin = tableView.filledTableView.convert(CGPoint(x: fillRow1.minX + 40, y: fillRow1.midY), to: nil)
+            if let fillMove = NSEvent.mouseEvent(
+                with: .mouseMoved, location: fillHoverWin, modifierFlags: [], timestamp: 0,
+                windowNumber: win.windowNumber, context: nil, eventNumber: 5, clickCount: 0, pressure: 0
+            ) {
+                tableView.filledTableView.mouseMoved(with: fillMove)
             }
-            try verifyAndShoot(tableView.filledTableView, photoName: "real-portfolio-filled-\(mode).png", minButtons: 1, label: "Filled chosen")
+            try verifyAndShoot(tableView.filledTableView, photoName: "real-portfolio-filled-\(mode).png", minButtons: 1, label: "Filled hovered")
 
-            // 5. Cancelled — choose first cancelled order ONCE.
+            // 5. Cancelled — hover first cancelled order.
             store.selectPortfolioTab(.cancelled)
             winCtrl.syncFromStore()
-            if let firstCancelled = tableView.portfolioViewModel.cancelledTab.rows.first {
-                store.setSelection(.cancelledOrder(id: firstCancelled.orderId))
-                winCtrl.syncFromStore()
+            root.layoutSubtreeIfNeeded()
+            let canRow0 = tableView.cancelledTableView.rect(ofRow: 0)
+            let canHoverWin = tableView.cancelledTableView.convert(CGPoint(x: canRow0.minX + 40, y: canRow0.midY), to: nil)
+            if let canMove = NSEvent.mouseEvent(
+                with: .mouseMoved, location: canHoverWin, modifierFlags: [], timestamp: 0,
+                windowNumber: win.windowNumber, context: nil, eventNumber: 6, clickCount: 0, pressure: 0
+            ) {
+                tableView.cancelledTableView.mouseMoved(with: canMove)
             }
-            try verifyAndShoot(tableView.cancelledTableView, photoName: "real-portfolio-cancelled-\(mode).png", minButtons: 1, label: "Cancelled chosen")
+            try verifyAndShoot(tableView.cancelledTableView, photoName: "real-portfolio-cancelled-\(mode).png", minButtons: 1, label: "Cancelled hovered")
         }
         await winCtrl.shutdown()
         await store.shutdown()
@@ -863,12 +888,13 @@ struct UsingGlassPagesA143Tests {
         settings.language = language
         try await AppUser.opensKeel(width: 960, height: 600, settings: settings) { user in
             user.marketMoves = false
-            // 1. Portfolio chosen row overlay stays within table bounds.
-            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            // 1. Portfolio hovered row overlay stays within table bounds.
+            try await user.hover(over: .row("NVDA", in: PortfolioTableView.self))
             await user.settle()
             let posOverlay = user.controller.portfolioPageViewController.tableView.positionsTableView.rowActionsOverlay
+            #expect(posOverlay.bodiesById.count == 4)
             for body in posOverlay.bodiesById.values {
-                #expect(body.frame.width > 0 && body.frame.height >= 18)
+                #expect(body.frame.width > 0 && body.frame.height >= 24)
             }
 
             // 2. Trade & Options expiry strip + strategy builder fit cleanly (use shortcuts & localized labels so Chinese works).

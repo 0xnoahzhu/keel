@@ -209,7 +209,7 @@ struct StartWithoutConnectionTests {
         }
     }
 
-    @Test("Where the person went before the connection came is where they stay; otherwise the first position is chosen")
+    @Test("Where the person went before the connection came is where they stay; otherwise no table row is selected at start")
     func place() async throws {
         try await run(.refuses(.notConnected)) { store, broker, _ in
             await store.connect()
@@ -221,7 +221,7 @@ struct StartWithoutConnectionTests {
         }
         try await run(nil) { store, _, _ in
             await store.connect()
-            #expect({ if case .position? = store.selection { true } else { false } }())
+            #expect(store.selection == nil)
         }
     }
 

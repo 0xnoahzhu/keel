@@ -98,10 +98,11 @@ struct LanguageAndAccessibilityTests {
             let cut = record.drawnTexts.filter(\.isCutOff).map(\.text).filter { !names.contains($0) }
             #expect(cut.isEmpty, "\(name) cuts off: \(cut.sorted().joined(separator: " | "))")
             if name == "peek-index", language == .english {
-                // The heading says why nothing can be bought, in place of two buttons.
+                // The heading says why nothing can be bought. The preview lies over the page and changes nothing under it (A225):
+                // the page keeps `Show SPY`, as it has it without the preview.
                 let texts = Set(record.drawnTexts.map(\.text))
                 #expect(texts.contains { $0.hasPrefix("An index cannot be") } && texts.contains { $0.hasSuffix("ETF.") })
-                #expect(!texts.contains("Show SPY"))
+                #expect(texts.contains("Show SPY"))
             }
         }
     }

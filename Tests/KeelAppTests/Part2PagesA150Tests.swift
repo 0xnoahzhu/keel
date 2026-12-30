@@ -106,9 +106,9 @@ struct Part2PagesA150Tests {
         }
     }
 
-    @Test("Positions use 176 pt Symbol, drop Earnings -> % of net liq -> Value -> Diluted cost, never cover figures with action buttons, and Orders State takes free room")
+    @Test("Positions use 162 pt base Symbol, drop Earnings -> % of net liq -> Value -> Diluted cost, fill the full width with no room kept for buttons, and the preview never narrows columns")
     func positionsDropOrderUncoveredButtonsAndOrdersState() async throws {
-        #expect(PortfolioColumnId.symbol.defaultWidth == 176)
+        #expect(PortfolioColumnId.symbol.defaultWidth == 162)
         #expect(PortfolioColumnId.firstToLeave == [.earnings, .percentOfNetLiq, .marketValue, .dilutedCost])
 
         try await AppUser.opensKeel(width: 1440, height: 900) { user in
@@ -120,8 +120,9 @@ struct Part2PagesA150Tests {
             #expect(table.filledTableView.rowHeight == 36)
             #expect(table.cancelledTableView.rowHeight == 36)
             #expect(table.stickyHeaderHeight == 32)
+            #expect(posTV.selectedRow == -1, "A225: no row selected at start")
 
-            // Select NVDA (a position row with 4 action buttons: Add… / Reduce… / Close… / Options).
+            // Select NVDA (a position row with 4 floating action buttons: Add… / Reduce… / Close… / Options).
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.settle()
             let selectedRow = posTV.selectedRow
@@ -140,41 +141,44 @@ struct Part2PagesA150Tests {
                     droppedOrder.append(opt)
                 }
 
-                // Verify the 4 chosen-row action buttons NEVER cover any numeric figure column.
-                let (rowRect, buttons) = table.shownActionRects(ofRow: selectedRow)
-                if let firstBtn = buttons.first {
-                    let isOnSecondLine = firstBtn.minY >= rowRect.minY + PortfolioCanvasNSTableView.positionsRowHeight - 3
-                    if !isOnSecondLine {
-                        #expect(firstBtn.minX >= table.lastPositionTrackMaxX - 1,
-                                "w=\(Int(width)): action button at \(firstBtn.minX) covers last column ending at \(table.lastPositionTrackMaxX)")
-                    }
+                // Last column fills to the table right edge (4 pt inset) with zero room reserved for buttons.
+                let visibleW = posTV.enclosingScrollView?.contentSize.width ?? posTV.bounds.width
+                #expect(abs(table.lastPositionTrackMaxX - (visibleW - 4)) <= 1.5,
+                        "w=\(Int(width)): last column ends at \(table.lastPositionTrackMaxX), expected \(visibleW - 4)")
+
+                // Hovering the row shows its 4 buttons inside the row (centred vertically at 24 pt height, 4 pt inside row right edge).
+                let rowRect = posTV.rect(ofRow: selectedRow)
+                let hoverWin = posTV.convert(CGPoint(x: rowRect.minX + 60, y: rowRect.midY), to: nil)
+                try await user.hover(over: .at(hoverWin.x, user.window.frame.height - hoverWin.y))
+                let (_, buttons) = table.shownActionRects(ofRow: selectedRow)
+                #expect(buttons.count == 4, "w=\(Int(width)): expected 4 hover buttons")
+                for btn in buttons {
+                    #expect(abs(btn.minY - (rowRect.minY + 6)) <= 0.5, "w=\(Int(width)): button minY=\(btn.minY) expected \(rowRect.minY + 6)")
+                    #expect(abs(btn.height - 24) <= 0.5)
                 }
             }
             #expect(droppedOrder == Array(optionalOrder.prefix(droppedOrder.count)),
                     "Wrong drop order: \(droppedOrder) vs \(optionalOrder)")
             #expect(droppedOrder.first == .earnings)
 
-            // Also verify beside docked 560 pt preview at 1440 & 1000.
-            user.window.setFrame(CGRect(x: 40, y: 40, width: 1440, height: 900), display: false)
-            user.controller.workspaceRootView.layoutSubtreeIfNeeded()
-            await user.press(.space)
-            #expect(await user.waits { user.store.overlays.isPeekOpen })
+            // Part 2: opening docked 560 pt preview at 1440 & 1000 never narrows or drops any column.
             for width in [CGFloat(1440), 1000] {
                 user.window.setFrame(CGRect(x: 40, y: 40, width: width, height: 900), display: false)
                 user.controller.workspaceRootView.layoutSubtreeIfNeeded()
                 await user.settle()
-                let (rowRect, buttons) = table.shownActionRects(ofRow: selectedRow)
-                if let firstBtn = buttons.first {
-                    let isOnSecondLine = firstBtn.minY >= rowRect.minY + PortfolioCanvasNSTableView.positionsRowHeight - 3
-                    if !isOnSecondLine {
-                        #expect(firstBtn.minX >= table.lastPositionTrackMaxX - 1,
-                                "docked w=\(Int(width)): action button at \(firstBtn.minX) covers last column ending at \(table.lastPositionTrackMaxX)")
-                    }
-                }
-            }
-            await user.press(.escape)
+                let colsBefore = table.visiblePositionColumns
+                let widthsBefore = table.positionsTrackWidths.map(\.width)
 
-            // Verify 12:10 prototype Orders columns (`124, 48, 46, 64, 100, 36, 44, >= 252, 74, + 172 actions >= 960`) and Filled (`>= 960`).
+                await user.press(.space)
+                #expect(await user.waits { user.store.overlays.isPeekOpen })
+                await user.settle()
+                #expect(table.visiblePositionColumns == colsBefore, "w=\(Int(width)): docked preview must not drop columns")
+                #expect(table.positionsTrackWidths.map(\.width) == widthsBefore, "w=\(Int(width)): docked preview must not narrow columns")
+                await user.press(.escape)
+                #expect(await user.waits { !user.store.overlays.isPeekOpen })
+            }
+
+            // Verify Orders columns (`124, 48, 46, 64, 100, 36, 44, 252, 74` scaled proportionally to fill full width) and Filled.
             user.window.setFrame(CGRect(x: 40, y: 40, width: 1440, height: 900), display: false)
             user.controller.workspaceRootView.layoutSubtreeIfNeeded()
             try await user.click("Orders 4")
@@ -185,19 +189,22 @@ struct Part2PagesA150Tests {
             #expect((ordWidths["qty"] ?? 0) >= 46)
             #expect((ordWidths["px"] ?? 0) >= 64)
             #expect((ordWidths["dist"] ?? 0) >= 100)
-            #expect(ordWidths["tif"] == 36)
-            #expect(ordWidths["hrs"] == 44)
+            #expect((ordWidths["tif"] ?? 0) >= 36)
+            #expect((ordWidths["hrs"] ?? 0) >= 44)
             #expect(table.ordersStateTrackWidth >= 252, "Orders State width = \(table.ordersStateTrackWidth)")
-            #expect(ordWidths["time"] == 74, "Orders Time width = \(ordWidths["time"] ?? 0)")
-            #expect(PortfolioTableView.ordersWideActionsWidth == 172)
-            #expect(table.ordersTotalTrackWidth >= 960, "Orders total track width = \(table.ordersTotalTrackWidth)")
-            // Every drawn time and the Time head stay whole inside 74 pt.
+            #expect((ordWidths["time"] ?? 0) >= 74, "Orders Time width = \(ordWidths["time"] ?? 0)")
+            let ordVisibleW = table.ordersTableView.enclosingScrollView?.contentSize.width ?? table.ordersTableView.bounds.width
+            #expect(abs(table.ordersTotalTrackWidth - (ordVisibleW - 4)) <= 1.5,
+                    "Orders total track width = \(table.ordersTotalTrackWidth) vs \(ordVisibleW - 4)")
+            // Every drawn time and the Time head stay whole.
             let ordHeadDrawn = user.drawnTexts(in: table)
             #expect(ordHeadDrawn.filter { $0.text == "Time (ET)" || $0.text.hasSuffix("AM") || $0.text.hasSuffix("PM") }.allSatisfy { !$0.isCutOff })
 
             try await user.click("Filled 3")
             await user.settle()
-            #expect(table.filledTotalTrackWidth >= 960, "Filled total track width = \(table.filledTotalTrackWidth)")
+            let fillVisibleW = table.filledTableView.enclosingScrollView?.contentSize.width ?? table.filledTableView.bounds.width
+            #expect(abs(table.filledTotalTrackWidth - (fillVisibleW - 4)) <= 1.5,
+                    "Filled total track width = \(table.filledTotalTrackWidth) vs \(fillVisibleW - 4)")
         }
     }
 

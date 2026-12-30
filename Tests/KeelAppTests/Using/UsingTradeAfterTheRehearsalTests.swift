@@ -214,24 +214,27 @@ struct UsingTradeAfterTheRehearsalTests {
         }
     }
 
-    @Test("REH-X13: the total of the day is read whole beside the preview, and the chosen row keeps its numbers")
+    @Test("REH-X13: preview covers Portfolio directly at 960 without narrowing columns, and hovered row buttons fit inside the 36 pt row (A225)")
     func portfolioBesidePreview() async throws {
         try await AppUser.opensKeel(width: 960) { user in
             let table = user.controller.portfolioPageViewController.tableView
+            let posTV = table.positionsTableView
+            let widthsBefore = table.positionsTrackWidths.map(\.width)
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.press(.space)
             #expect(await user.waits { user.store.overlays.isPeekOpen })
             await user.settle()
+            // Part 2: preview covers the page directly without changing column widths.
+            #expect(table.positionsTrackWidths.map(\.width) == widthsBefore)
+            // Hovering the exposed left end of the selected row shows its 4 buttons inside the 36 pt row.
             let index = try #require(table.portfolioViewModel.positionsTab.rows.firstIndex { $0.isSelected })
-            let end = table.positionHeaderRect(for: .unrealized)?.maxX ?? 0
-            // Behind the numbers, or in a line of their own under them: then the row is taller by that line (`A150`).
-            let others = table.portfolioViewModel.positionsTab.rows.indices.filter { $0 != index }.map { table.shownActionRects(ofRow: $0).row.height }
-            let oneLine = try #require(others.min())
+            let rowRect = posTV.rect(ofRow: index)
+            let hoverWin = posTV.convert(CGPoint(x: rowRect.minX + 30, y: rowRect.midY), to: nil)
+            try await user.hover(over: .at(hoverWin.x, user.window.frame.height - hoverWin.y))
             let shown = table.shownActionRects(ofRow: index)
-            #expect(!shown.buttons.isEmpty)
+            #expect(shown.buttons.count == 4)
             for button in shown.buttons {
-                let isUnder = shown.row.height >= oneLine + button.height && button.minY >= shown.row.minY + oneLine - 2 && button.maxY <= shown.row.maxY
-                #expect(button.minX >= end - 0.5 || isUnder, "\(button) in \(shown.row), one line \(oneLine), the numbers end at \(end)")
+                #expect(shown.row.contains(button) && abs(button.height - 24) <= 0.5, "\(button) in \(shown.row)")
             }
         }
     }

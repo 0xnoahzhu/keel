@@ -1154,14 +1154,15 @@ public struct PeekLayoutGeometry: Sendable, Hashable, Codable {
         let contentPaneW = safeW - sw
         let isFloating = isOpen && (floatingOrigin != nil)
         let isDocked = isOpen && !isFloating
-        let dockedReserve = isDocked ? (PeekPanelMetrics.panelWidth + PeekPanelMetrics.dockedGutter) : 0.0
-        let usableW = max(320.0, contentPaneW - dockedReserve)
+        // A225 Part 2: Docked preview covers the page directly without narrowing or re-laying out the page underneath.
+        let dockedReserve = 0.0
+        let usableW = max(320.0, contentPaneW)
         let tableW = max(260.0, usableW - 2.0 * PeekPanelMetrics.dockedGutter - 8.0)
-        let isTight = isDocked && (tableW < 600.0)
+        let isTight = false
 
         let innerW = min(1_200.0, usableW - 2.0 * PeekPanelMetrics.dockedGutter)
         let galleryCols = max(1, Int(floor((innerW - 4.0 + 14.0) / (226.0 + 14.0))))
-        let gridAllowance = isDocked ? (isTight ? 60.0 : 34.0) : 0.0
+        let gridAllowance = 0.0
 
         let contentRect = OverlayAnchorRect(
             x: sw,
@@ -1175,7 +1176,7 @@ public struct PeekLayoutGeometry: Sendable, Hashable, Codable {
         let panelRect: OverlayAnchorRect
         if isDocked {
             panelRect = OverlayAnchorRect(
-                x: sw + usableW,
+                x: safeW - PeekPanelMetrics.panelWidth - PeekPanelMetrics.dockedGutter,
                 y: toolbarHeight + PeekPanelMetrics.dockedGutter,
                 width: PeekPanelMetrics.panelWidth,
                 height: clampedPanelH
@@ -1194,17 +1195,7 @@ public struct PeekLayoutGeometry: Sendable, Hashable, Codable {
             )
         }
 
-        let fittedPos: PeekFittedPositionsTableSpec?
-        if isDocked && page == .portfolio && displayMode == .list && portfolioTab == .positions {
-            fittedPos = PeekFittedPositionsTableSpec.fit(
-                layout: columnLayout,
-                availableTableWidth: tableW,
-                isTight: isTight,
-                isWhatIfOpen: isWhatIfOpen
-            )
-        } else {
-            fittedPos = nil
-        }
+        let fittedPos: PeekFittedPositionsTableSpec? = nil
 
         return PeekLayoutGeometry(
             windowWidth: safeW,
@@ -1248,6 +1239,9 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
     var returnedReadings: [String: PeekReturnedReading] = [:]
     /// Candle length chosen in the Alert preview (`A164`); held while Keel is open and changes no other chart.
     public var alertPreviewChartIntervalId: String = "5m"
+    /// Selection kept for an open preview after a page or tab switch clears a table row selection (`A225`),
+    /// so the open Space preview stays open with the same symbol and no row is selected on the new page or tab.
+    var pinnedPreviewSelection: WorkspaceSelection? = nil
 
     private enum CodingKeys: String, CodingKey {
         case preferredTab
@@ -2912,12 +2906,16 @@ extension KeelStore {
 
         let isTradeOrCharts = (navigation.page == .trade || navigation.page == .charts)
         let isFromBell = isBellPreviewActive
+        let keepPinned = overlays.isPeekOpen
+            && peekState.pinnedPreviewSelection != nil
+            && effectiveSel == peekState.pinnedPreviewSelection
 
         switch effectiveSel {
         case .position(let id):
             if let pos = positions.first(where: { $0.id == id }) {
-                // On Trade / Charts, a Portfolio position row is not on screen: preview `navSym` (`Q-Peek.src.html` line 595).
-                if isTradeOrCharts && !isFromBell {
+                // On Trade / Charts, a Portfolio position row is not on screen: preview `navSym` (`Q-Peek.src.html` line 595),
+                // unless an already-open Space preview is pinned across the page switch (`A225`, `ROW-BUTTONS.md` §5.8).
+                if isTradeOrCharts && !isFromBell && !keepPinned {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
                 if pos.contract.kind == .option {
@@ -2928,20 +2926,20 @@ extension KeelStore {
 
         case .order(let id):
             if let ord = openOrders.first(where: { $0.id == id }) {
-                if isTradeOrCharts && ord.contract.symbol != navSym {
+                if isTradeOrCharts && !keepPinned && ord.contract.symbol != navSym {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
                 return .workingOrder(id: ord.id, symbol: ord.contract.symbol)
             }
             // A row of `Done Today` may name an order that was rejected.
             if let comp = completedOrders.first(where: { $0.order.id == id }),
-               !isTradeOrCharts || comp.order.contract.symbol == navSym {
+               !isTradeOrCharts || keepPinned || comp.order.contract.symbol == navSym {
                 return .cancelledOrder(id: comp.id, symbol: comp.order.contract.symbol)
             }
 
         case .fill(let id):
             if let exec = executions.first(where: { $0.id == id || $0.execId == id }) {
-                if isTradeOrCharts && exec.contract.symbol != navSym {
+                if isTradeOrCharts && !keepPinned && exec.contract.symbol != navSym {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
                 return .fill(id: exec.id, symbol: exec.contract.symbol)
@@ -2949,7 +2947,7 @@ extension KeelStore {
 
         case .cancelledOrder(let id):
             if let comp = completedOrders.first(where: { $0.id == id || $0.order.id == id }) {
-                if isTradeOrCharts && comp.order.contract.symbol != navSym {
+                if isTradeOrCharts && !keepPinned && comp.order.contract.symbol != navSym {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
                 return .cancelledOrder(id: comp.id, symbol: comp.order.contract.symbol)
@@ -2958,7 +2956,7 @@ extension KeelStore {
         case .notification(let id):
             if let entry = notificationEntries.first(where: { $0.id == id }) {
                 let sym = entry.item.symbol ?? navSym
-                if isTradeOrCharts && !isFromBell && entry.item.symbol != navSym {
+                if isTradeOrCharts && !isFromBell && !keepPinned && entry.item.symbol != navSym {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
                 return .notification(id: entry.id, chartSymbol: sym)
@@ -2973,7 +2971,7 @@ extension KeelStore {
         case .alert(let id):
             if let rule = alertEngineState.rules.first(where: { $0.id == id }) {
                 let sym = rule.subject.underlyingSymbol
-                if isTradeOrCharts && !isFromBell && sym != navSym {
+                if isTradeOrCharts && !isFromBell && !keepPinned && sym != navSym {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
                 return .alert(id: rule.id, symbol: sym)
@@ -3190,8 +3188,11 @@ extension KeelStore {
         let sequence = currentLinearSequenceForPeek()
         guard !sequence.isEmpty else { return false }
 
+        let hasRows = (navigation.page == .portfolio || navigation.page == .history)
+        let activeSel: WorkspaceSelection? = hasRows ? markedSelection : previewSelection
+
         let currentMatchIndex: Int? = {
-            guard let sel = previewSelection else { return nil }
+            guard let sel = activeSel else { return nil }
             if let exact = sequence.firstIndex(of: sel) {
                 return exact
             }
@@ -3208,6 +3209,11 @@ extension KeelStore {
         }()
 
         guard let idx = currentMatchIndex else {
+            if hasRows {
+                peekState.previewedOptionContract = nil
+                setSelection(delta > 0 ? sequence[0] : sequence[sequence.count - 1])
+                return true
+            }
             guard overlays.isPeekOpen else { return false }
             let shownRow = shownNotificationEntry.map { WorkspaceSelection.notification(id: $0.id) }
             let fallbackSym = previewSelection.flatMap(symbolOfSelection) ?? navigation.activeSymbol

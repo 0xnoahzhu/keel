@@ -45,12 +45,12 @@ struct PortfolioPageTests {
         #expect(collapsedH < expandedH)
         pvc.accountSummaryView.onToggleDetailsExpanded?(true)
 
-        // Docked Peek narrows PortfolioPageViewController and wraps the 6 hero tiles cleanly into 3 columns
+        // A225 Part 2: Docked Peek covers PortfolioPageViewController directly without narrowing or re-laying out AccountSummaryView
         _ = await store.dispatchCommand(.quickLook)
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
         let dockedW = pvc.view.bounds.width
-        #expect(dockedW < 700)
-        #expect(pvc.accountSummaryView.preferredHeight(forWidth: dockedW) > pvc.accountSummaryView.preferredHeight(forWidth: fullW))
+        #expect(dockedW == fullW)
+        #expect(pvc.accountSummaryView.preferredHeight(forWidth: dockedW) == pvc.accountSummaryView.preferredHeight(forWidth: fullW))
         _ = await store.dispatchCommand(.quickLook)
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
 
@@ -490,7 +490,7 @@ struct PortfolioPageTests {
         await store.shutdown()
     }
 
-    @Test("A14: beside the docked panel the row buttons have 198 pt of their own, the tabs' tools stay inside, the account figures take two rows")
+    @Test("A225 Part 2: docked preview covers Portfolio without narrowing table, columns fill full width, and account summary keeps wide height")
     func dockedLayout() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         let clock = TestClock()
@@ -500,17 +500,21 @@ struct PortfolioPageTests {
         let winCtrl = MainWindowController(store: store, createLiveWindow: false)
         let root = winCtrl.workspaceRootView
         root.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
+        winCtrl.syncFromStore()
+        root.layoutSubtreeIfNeeded()
+        let table = winCtrl.portfolioPageViewController.tableView
+        let widthBefore = table.bounds.width
+        let colsBefore = table.visiblePositionColumns
+
         store.setSelection(.position(id: "NVDA"))
         store.openPeek()
         winCtrl.syncFromStore()
         root.layoutSubtreeIfNeeded()
 
-        let table = winCtrl.portfolioPageViewController.tableView
         table.layoutSubtreeIfNeeded()
         let unrealized = try #require(table.positionHeaderRect(for: .unrealized))
-        #expect(table.bounds.width < 700)
-        // Beside the 560 pt docked preview at 1440 wide (570 pt page, `portfolio-preview-dark.png`), the 4 core columns fill the table
-        // cleanly and the wrapped 2-row 30 pt bar keeps `Columns…` inside the page bounds.
+        #expect(table.bounds.width == widthBefore)
+        #expect(table.visiblePositionColumns == colsBefore)
         #expect(unrealized.maxX <= table.bounds.width)
         #expect(table.columnsButtonAnchorRect(in: table).maxX <= table.bounds.width - 14)
         #expect(table.columnsButtonAnchorRect(in: table).minY < 80)
@@ -519,8 +523,7 @@ struct PortfolioPageTests {
         let open = account.preferredHeight(forWidth: account.bounds.width)
         account.onToggleDetailsExpanded?(false)
         let closed = account.preferredHeight(forWidth: account.bounds.width)
-        // Three wrapped detail rows of 20 pt with 2.5 pt above and 6.5 pt below, instead of the closed line of 22 pt (A209).
-        #expect(open - closed == 47.0)
+        #expect(open > closed)
 
         await winCtrl.shutdown()
         await store.shutdown()

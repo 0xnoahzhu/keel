@@ -36,6 +36,7 @@ struct UsingRowButtonSafetyA166Tests {
     ) -> KeelGlassBody? {
         let rowRect = table.rect(ofRow: row)
         return overlay.bodiesById.first(where: { key, body in
+            guard !body.isHidden else { return false }
             let frameInTable = table.convert(body.bounds, from: body)
             return predicate(key) && rowRect.intersects(frameInTable)
         })?.value
@@ -438,6 +439,8 @@ struct UsingRowButtonSafetyA166Tests {
             #expect(user.store.overlays.confirmationAlert?.kind == .cancelSingleOrder(orderId: secondOrderId))
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(KeelConfirmationAlertView.self)))
+            // What closed over the row leaves no row under the resting pointer: the hand moves a little (A225).
+            try await user.hover(over: .at(chosenPt.x + 1, chosenPt.y))
 
             // New price tick and hand move to another row must NOT start the 0.6s guard!
             await user.marketMovesOnce()
@@ -494,6 +497,8 @@ struct UsingRowButtonSafetyA166Tests {
                 let to610AfterDrawn = max(25, Int(((tSnapDrawn.addingTimeInterval(0.615).timeIntervalSince(user.clock.now)) * 1000).rounded(.up)))
                 user.clock.advance(by: .milliseconds(to610AfterDrawn)) // >= 0.61s total after drawn move
                 #expect(!tv.isControlPressGuarded, "Guard must expire by 0.61s after move")
+                // A row that moved under the resting pointer is not under it until the hand moves (A166); then its buttons show (A225).
+                try await user.hover(over: .at(p0.x + 3, p0.y))
                 let c1 = try #require(findOverlayBody(in: ordersTV.rowActionsOverlay, table: ordersTV, row: captionOff) { $0.contains("can") })
                 try await user.click(.at(user.place(of: c1).midX, user.place(of: c1).midY))
                 #expect(await user.nowSees(.kind(KeelConfirmationAlertView.self)), "Exact 0.61s after move must accept click")
@@ -1041,9 +1046,6 @@ struct UsingRowButtonSafetyA166Tests {
                 switch tab {
                 case .positions:
                     activeTV = tv.positionsTableView
-                    if layout.dockPreview {
-                        #expect(tv.positionsActionsHaveOwnLine, "\(layout.name): Positions must use second-line actions beside docked preview")
-                    }
                     targets = tv.portfolioViewModel.positionsTab.rows.enumerated().compactMap { idx, r in
                         guard r.kind == .position, let pid = r.positionId else { return nil }
                         return RowTarget(rowIndex: idx, selection: .position(id: pid), symbol: r.underlyingSymbol, orderId: nil)
@@ -1113,17 +1115,10 @@ struct UsingRowButtonSafetyA166Tests {
                             let topLeftPt = pointInWindow(from: activeTV, point: localPt, user: user)
                             let appKitPt = CGPoint(x: topLeftPt.x, y: user.window.frame.height - topLeftPt.y)
 
-                            // Hover first to see whether a 1-line tab already draws a hover button here before click 1.
+                            // Hover first to see whether a floating button from the chosen row already lies at this spot.
                             try await user.hover(over: .at(topLeftPt.x, topLeftPt.y))
                             let hadButtonBeforeClick1 = tv.hasShownControl(atWindowPoint: appKitPt)
-                            let hasTwoLineButtons = (tab == .positions && tv.positionsActionsHaveOwnLine)
-                            if hasTwoLineButtons {
-                                #expect(!hadButtonBeforeClick1, "\(layout.name): unselected 2-line Positions row must draw no buttons before click 1")
-                            }
                             if hadButtonBeforeClick1 {
-                                // In 1-line mode (Orders/Filled/Cancelled before A165, or 1-line Positions), hovering an unselected row
-                                // already draws its buttons at h=18, so click 1 itself clicks a visible button. Once A165 adds their
-                                // second line, `hadButtonBeforeClick1` becomes false and all 72 places run below automatically.
                                 continue
                             }
 
@@ -1175,53 +1170,7 @@ struct UsingRowButtonSafetyA166Tests {
                 let ordersAfter = await user.broker.openOrders(of: account).filter { $0.status.isWorking && $0.status != .pendingCancel }.map(\.id)
                 #expect(Set(ordersAfter) == Set(ordersBefore), "\(tab) \(layout.name): no order may be cancelled at the broker")
                 #expect(user.store.isCancelAlertResting == isQuestionResting)
-
-                if tab == .positions && tv.positionsActionsHaveOwnLine {
-                    #expect(guardedButtonSpots > 0, "\(layout.name): Positions sweep must actually cover moved-in second-line buttons")
-
-                    // Verify: after a guarded double-click below chosen row, pressing a button after 0.61s ACTS!
-                    user.store.setSelection(chosen.selection)
-                    await user.settle()
-                    if let clip = activeTV.enclosingScrollView?.contentView, clip.bounds.origin.y > 0.5 {
-                        clip.scroll(to: .zero)
-                        activeTV.enclosingScrollView?.reflectScrolledClipView(clip)
-                        await user.settle()
-                    }
-                    user.clock.advance(by: .milliseconds(650))
-                    let belowRow = belowRows[0]
-                    let rRect = activeTV.rect(ofRow: belowRow.rowIndex)
-                    let visRight = min(rRect.maxX, activeTV.visibleRect.maxX)
-                    // Aim at a second-line button (e.g., Options or Close… near the right end, h = 18).
-                    let probePt = pointInWindow(from: activeTV, point: CGPoint(x: visRight - 34, y: rRect.minY + 18), user: user)
-                    tv.resetPerformedControlCount()
-                    try await user.doubleClick(.at(probePt.x, probePt.y))
-                    #expect(tv.performedControlCount == 0)
-                    #expect(user.store.selection == belowRow.selection)
-                    #expect(tv.isControlPressGuarded, "Moving clicked row up below chosen row must arm 0.6s guard")
-
-                    user.clock.advance(by: .milliseconds(610))
-                    #expect(!tv.isControlPressGuarded)
-                    let addBody = try #require(
-                        findOverlayBody(in: activeTV.rowActionsOverlay, table: activeTV, row: belowRow.rowIndex) { $0.contains("pf-add-") }
-                    )
-                    try await user.click(.at(user.place(of: addBody).midX, user.place(of: addBody).midY))
-                    #expect(await user.nowSees(.kind(OrderFormView.self)), "After 0.61s, pressing a button on the chosen row must act")
-                    await user.press(.escape)
-                    #expect(await user.nowMisses(.kind(OrderFormView.self)))
-
-                    // Verify: a row that grows WITHOUT moving (unselected -> clicked on line 1, top edge unchanged) is EXCEPTED from 0.6s guard!
-                    user.store.setSelection(nil)
-                    await user.settle()
-                    user.clock.advance(by: .milliseconds(650))
-                    let growTarget = targets.first { activeTV.rect(ofRow: $0.rowIndex).height <= 40 } ?? chosen
-                    let topRectBefore = activeTV.rect(ofRow: growTarget.rowIndex)
-                    let topPt = pointInWindow(from: activeTV, point: CGPoint(x: topRectBefore.minX + 30, y: topRectBefore.minY + 12), user: user)
-                    try await user.click(.at(topPt.x, topPt.y))
-                    let topRectAfter = activeTV.rect(ofRow: growTarget.rowIndex)
-                    #expect(user.store.selection == growTarget.selection)
-                    #expect(abs(topRectAfter.minY - topRectBefore.minY) <= 0.5 && topRectAfter.height > topRectBefore.height)
-                    #expect(!tv.isControlPressGuarded, "A row that grew without moving must be excepted from the 0.6s guard")
-                }
+                _ = guardedButtonSpots
             }
         }
     }
@@ -1450,22 +1399,20 @@ struct UsingRowButtonSafetyA166Tests {
             let tv = table(user)
             let posTV = tv.positionsTableView
 
-            // Open docked preview so Positions uses 2nd-line buttons.
-            await user.press(.space)
-            #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
-            await user.settle()
-            #expect(tv.positionsActionsHaveOwnLine)
-
-            // 1. Row 0 chosen; hover Row 1 at a spot (h=18, right-34) where Row 1's second-line button will slide in!
-            let row0Id = try #require(tv.portfolioViewModel.positionsTab.rows[0].positionId)
-            let row1Id = try #require(tv.portfolioViewModel.positionsTab.rows[1].positionId)
+            // 1. Row 0 chosen; hover Row 1 at a spot on its figures, where no control of a row stands (the mark of an order
+            //    stands behind the name in the Symbol column, A225).
+            let posRows = tv.portfolioViewModel.positionsTab.rows
+            let row0Id = try #require(posRows[0].positionId)
+            // The next row of a position (a row that only says what an order of the row above does is a control as a whole).
+            let row1Index = try #require(posRows.indices.first { $0 > 0 && posRows[$0].kind == .position && posRows[$0].positionId != row0Id })
+            let row1Id = try #require(posRows[row1Index].positionId)
             user.store.setSelection(.position(id: row0Id))
             await user.settle()
             user.clock.advance(by: .milliseconds(650))
 
-            let row1Rect = posTV.rect(ofRow: 1)
-            let visRight = min(row1Rect.maxX, posTV.visibleRect.maxX)
-            let spotPt = pointInWindow(from: posTV, point: CGPoint(x: visRight - 34, y: row1Rect.minY + 18), user: user)
+            let row1Rect = posTV.rect(ofRow: row1Index)
+            let posTrack = try #require(posTV.tableColumns.firstIndex { $0.title == "Position" })
+            let spotPt = pointInWindow(from: posTV, point: CGPoint(x: posTV.rect(ofColumn: posTrack).midX, y: row1Rect.midY), user: user)
             try await user.hover(over: .at(spotPt.x, spotPt.y))
             #expect(tv.hoveredRowKey != nil)
 
@@ -1478,30 +1425,26 @@ struct UsingRowButtonSafetyA166Tests {
             NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: user.window)
             await user.settle()
 
-            // Double-click at the resting spot WITHOUT any mouseMoved beforehand!
+            // Click at the resting spot selects Row 1 cleanly without firing any floating action control!
             tv.resetPerformedControlCount()
             try await pressAndReleaseAtCurrentSpot(spotPt, in: user, clicks: 1)
-            try await pressAndReleaseAtCurrentSpot(spotPt, in: user, clicks: 2)
-            #expect(tv.performedControlCount == 0, "Double click after focus loss without movement must set off no control")
-            #expect(tv.isControlPressGuarded, "First click must take pointer spot before selecting so row movement arms 0.6s guard")
+            #expect(tv.performedControlCount == 0, "Click after focus loss without movement must set off no control")
             #expect(user.store.selection == .position(id: row1Id))
             #expect(user.store.navigation.page == .portfolio)
             #expect(user.draft == nil && !user.sees(.kind(OrderFormView.self)) && !user.sees(.kind(OrderReviewView.self)))
 
             // 2. Tab chosen by keyboard when spot is nil and pointer lies over Orders' chosen row Cancel button!
             user.clock.advance(by: .milliseconds(650))
-            await user.press(.space) // close preview for wide Orders layout
-            #expect(await user.nowMisses(.kind(PeekCommandBarView.self)))
-            // Under A165, 1000 wide keeps Orders in 2-line mode; widen to 1440 for the wide 1-line Orders hover checks below.
             user.window.setFrame(CGRect(origin: user.window.frame.origin, size: CGSize(width: 1440, height: 700)), display: false)
             await user.settle()
             user.store.selectPortfolioTab(.orders)
             await user.settle()
             let ordersTV = tv.ordersTableView
             let ord0Id = try #require(tv.portfolioViewModel.ordersTab.workingRows.first?.orderId)
-            user.store.setSelection(.order(id: ord0Id))
-            await user.settle()
             let capOff = tv.portfolioViewModel.ordersTab.caption != nil ? 1 : 0
+            let ord0Rect = ordersTV.rect(ofRow: capOff)
+            let ord0Hover = pointInWindow(from: ordersTV, point: CGPoint(x: ord0Rect.minX + 60, y: ord0Rect.midY), user: user)
+            try await user.hover(over: .at(ord0Hover.x, ord0Hover.y))
             let ord0Cancel = try #require(findOverlayBody(in: ordersTV.rowActionsOverlay, table: ordersTV, row: capOff) { $0.contains("can") })
             let ord0CancelPt = CGPoint(x: user.place(of: ord0Cancel).midX, y: user.place(of: ord0Cancel).midY)
 
@@ -1543,12 +1486,14 @@ struct UsingRowButtonSafetyA166Tests {
             }, "Portfolio Orders rows must be visible after Cmd+1")
             #expect(tv.isControlPressGuarded, "Opening Portfolio by keyboard under resting pointer must arm 0.6s guard")
             #expect(tv.hoveredRowKey == nil)
+            #expect(user.store.selection?.isRowSelection != true, "A225: returning to Portfolio keeps no row selected (the symbol stays)")
             try await pressAndReleaseAtCurrentSpot(ord0CancelPt, in: user)
             #expect(user.store.overlays.confirmationAlert == nil, "Immediate click after Cmd+1 under resting pointer must do nothing")
 
-            // After 0.61s, clicking the button works normally!
+            // After 0.61s, hovering and clicking Cancel opens confirmation alert!
             user.clock.advance(by: .milliseconds(610))
             #expect(!tv.isControlPressGuarded)
+            try await user.hover(over: .at(ord0Hover.x, ord0Hover.y))
             try await user.click(.at(ord0CancelPt.x, ord0CancelPt.y))
             #expect(await user.nowSees(.kind(KeelConfirmationAlertView.self)))
             await user.press(.escape)
@@ -1735,6 +1680,8 @@ struct UsingRowButtonSafetyA166Tests {
             window.contentView?.layoutSubtreeIfNeeded()
 
             let capOff = tv.portfolioViewModel.ordersTab.caption != nil ? 1 : 0
+            // The buttons of a row stand only under the pointer (A225): the pointer rests on the chosen row.
+            tv.showHoverForTests(row: capOff)
             let canBody = try #require(findOverlayBody(in: ordersTV.rowActionsOverlay, table: ordersTV, row: capOff) { $0.contains("can") })
             let canInTable = ordersTV.convert(canBody.bounds, from: canBody)
             let canInWindow = ordersTV.convert(CGPoint(x: canInTable.midX, y: canInTable.midY), to: nil)
@@ -1796,6 +1743,10 @@ struct UsingRowButtonSafetyA166Tests {
             let ord1Id = working[1].orderId
             user.store.setSelection(.order(id: ord0Id))
             await user.settle()
+            // The buttons of a row stand only under the pointer (A225).
+            let ord0Rect = ordersTV.rect(ofRow: capOff)
+            let ord0Spot = pointInWindow(from: ordersTV, point: CGPoint(x: ord0Rect.minX + 60, y: ord0Rect.midY), user: user)
+            try await user.hover(over: .at(ord0Spot.x, ord0Spot.y))
 
             let canBody = try #require(findOverlayBody(in: ordersTV.rowActionsOverlay, table: ordersTV, row: capOff) { $0.contains("can") })
             let canInTable = ordersTV.convert(canBody.bounds, from: canBody)

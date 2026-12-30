@@ -49,7 +49,7 @@ struct UsingPortfolioWideButtonsA199Tests {
 
     private func assertButtonsDoNotCoverText(in tv: PortfolioCanvasNSTableView, row: Int, context: String) {
         let btns = overlayButtonFrames(in: tv, row: row)
-        #expect(!btns.isEmpty, "\(context): expected inline row buttons")
+        #expect(!btns.isEmpty, "\(context): expected in-row hover buttons")
         let texts = recordRowDrawn(in: tv, row: row)
         for btn in btns {
             for t in texts {
@@ -109,22 +109,23 @@ struct UsingPortfolioWideButtonsA199Tests {
 
                     let ordTV = tv.ordersTableView
                     let ctx = "\(language) orders w=\(Int(w))"
-                    #expect(!tv.ordersActionsHaveOwnLine, "\(ctx): wide Orders must keep buttons inline")
 
                     let trackIds = tv.ordersTrackWidths.map(\.id)
                     #expect(trackIds.contains("tif") && trackIds.contains("hrs"), "\(ctx): TIF & Hours must stay, got \(trackIds)")
 
                     let cap = tv.portfolioViewModel.ordersTab.caption != nil ? 1 : 0
-                    let metaIdx = try #require(tv.portfolioViewModel.ordersTab.workingRows.firstIndex { $0.underlyingSymbol == "META" }) + cap
+                    let metaOffset = try #require(tv.portfolioViewModel.ordersTab.workingRows.firstIndex { $0.underlyingSymbol == "META" })
+                    let metaIdx = metaOffset + cap
+                    let metaOrderId = tv.portfolioViewModel.ordersTab.workingRows[metaOffset].orderId
                     let rectBefore = ordTV.rect(ofRow: metaIdx)
                     #expect(abs(rectBefore.height - 36) <= 0.5, "\(ctx): row must be 36 pt before hover")
 
                     let hoverPt = pointInWindow(from: ordTV, point: CGPoint(x: rectBefore.minX + 60, y: rectBefore.midY), user: user)
                     try await user.hover(over: .at(hoverPt.x, hoverPt.y))
-                    let rectAfter = ordTV.rect(ofRow: metaIdx)
-                    #expect(rectAfter == rectBefore, "\(ctx): hovering must not move or resize META row")
-                    #expect(overlayButtonFrames(in: ordTV, row: metaIdx).count == 3, "\(ctx): hovering META must show 3 inline buttons")
+                    #expect(ordTV.rect(ofRow: metaIdx) == rectBefore, "\(ctx): hovering must not move or resize META row")
+                    #expect(overlayButtonFrames(in: ordTV, row: metaIdx).count == 3, "\(ctx): hovering META must show 3 in-row buttons")
                     assertButtonsDoNotCoverText(in: ordTV, row: metaIdx, context: ctx)
+                    _ = metaOrderId
                 }
             }
         }
@@ -168,7 +169,6 @@ struct UsingPortfolioWideButtonsA199Tests {
                     let ctx = "\(language) TRAIL LIMIT w=\(Int(w))"
                     let trackIds = tv.ordersTrackWidths.map(\.id)
                     #expect(trackIds.contains("tif") && trackIds.contains("hrs"), "\(ctx): TIF & Hours must stay, got \(trackIds)")
-                    #expect(!tv.ordersActionsHaveOwnLine, "\(ctx): wide TRAIL LIMIT must keep working buttons inline")
 
                     let metaOffset = try #require(tv.portfolioViewModel.ordersTab.workingRows.firstIndex { $0.underlyingSymbol == "META" })
                     let metaIdx = workingRowTableIndex(in: tv, offset: metaOffset)
@@ -177,7 +177,7 @@ struct UsingPortfolioWideButtonsA199Tests {
                     let hoverPt = pointInWindow(from: ordTV, point: CGPoint(x: rectBefore.minX + 60, y: rectBefore.midY), user: user)
                     try await user.hover(over: .at(hoverPt.x, hoverPt.y))
                     #expect(ordTV.rect(ofRow: metaIdx) == rectBefore, "\(ctx): hovering must not move META row")
-                    #expect(overlayButtonFrames(in: ordTV, row: metaIdx).count == 3, "\(ctx): hovering META must show 3 inline buttons")
+                    #expect(overlayButtonFrames(in: ordTV, row: metaIdx).count == 3, "\(ctx): hovering META must show 3 in-row buttons")
                     assertButtonsDoNotCoverText(in: ordTV, row: metaIdx, context: ctx)
 
                     if let doneOffset = tv.portfolioViewModel.ordersTab.doneTodayRows.firstIndex(where: { $0.happenedAt != nil }) {
@@ -293,7 +293,6 @@ struct UsingPortfolioWideButtonsA199Tests {
 
                     let ordTV = tv.ordersTableView
                     let ctx = "\(language) all-kinds w=\(Int(w))"
-                    #expect(!tv.ordersActionsHaveOwnLine, "\(ctx): wide Orders must keep working buttons inline")
                     let trackIds = tv.ordersTrackWidths.map(\.id)
                     #expect(trackIds.contains("tif") && trackIds.contains("hrs"), "\(ctx): TIF & Hours must stay, got \(trackIds)")
                     #expect(trackIds.contains("time"), "\(ctx): Time (ET) must stay, got \(trackIds)")
@@ -317,7 +316,7 @@ struct UsingPortfolioWideButtonsA199Tests {
                         try await user.hover(over: .at(pt.x, pt.y))
                         #expect(ordTV.rect(ofRow: idx) == rectBefore, "\(ctx) \(label): hover must not move or resize row")
                         let btns = overlayButtonFrames(in: ordTV, row: idx)
-                        #expect(btns.count == 3, "\(ctx) \(label): expected 3 inline buttons on hover")
+                        #expect(btns.count == 3, "\(ctx) \(label): expected 3 in-row buttons on hover")
                         for b in btns {
                             #expect(b.maxX <= ordTV.bounds.maxX + 0.5, "\(ctx) \(label): button \(b) clipped past \(ordTV.bounds.maxX)")
                         }
@@ -362,11 +361,14 @@ struct UsingPortfolioWideButtonsA199Tests {
                         try await user.hover(over: .at(pt.x, pt.y))
                         #expect(ordTV.rect(ofRow: idx) == rectBefore, "\(ctx) \(label): hover must not move done row")
                         let btns = overlayButtonFrames(in: ordTV, row: idx)
-                        #expect(btns.count == 1, "\(ctx) \(label): expected 1 inline button on hover")
+                        #expect(btns.count == 1, "\(ctx) \(label): expected 1 in-row button on hover")
                         for b in btns {
                             #expect(b.maxX <= ordTV.bounds.maxX + 0.5, "\(ctx) \(label): button \(b) clipped past \(ordTV.bounds.maxX)")
                         }
                         assertButtonsDoNotCoverText(in: ordTV, row: idx, context: "\(ctx) \(label)")
+                        // Hover away so Time (ET) is visible again and confirm Time (ET) is whole when unhovered.
+                        let awayPt = pointInWindow(from: ordTV, point: CGPoint(x: 40, y: 18), user: user)
+                        try await user.hover(over: .at(awayPt.x, awayPt.y))
                         if let tm = doneVM.timeLabel {
                             let texts = recordRowDrawn(in: ordTV, row: idx)
                             assertNotTruncated(texts, matching: { $0.text == tm }, context: "\(ctx) \(label) time")
@@ -437,19 +439,15 @@ struct UsingPortfolioWideButtonsA199Tests {
 
                     let ordTV = tv.ordersTableView
                     let ctx = "\(language) extreme-\(Int(w))"
-                    #expect(!tv.ordersActionsHaveOwnLine, "\(ctx): working buttons must stay inline even when done row needs moved button")
 
                     let metaOffset = try #require(tv.portfolioViewModel.ordersTab.workingRows.firstIndex { $0.underlyingSymbol == "META" })
                     let metaIdx = workingRowTableIndex(in: tv, offset: metaOffset)
                     let metaRect = ordTV.rect(ofRow: metaIdx)
                     let metaPt = pointInWindow(from: ordTV, point: CGPoint(x: metaRect.minX + 60, y: metaRect.midY), user: user)
                     try await user.hover(over: .at(metaPt.x, metaPt.y))
-                    #expect(overlayButtonFrames(in: ordTV, row: metaIdx).count == 3, "\(ctx): working order must show 3 inline buttons")
+                    #expect(overlayButtonFrames(in: ordTV, row: metaIdx).count == 3, "\(ctx): working order must show 3 in-row hover buttons")
                     assertButtonsDoNotCoverText(in: ordTV, row: metaIdx, context: "\(ctx) working")
 
-                    let timeColIdx = try #require(tv.ordersTrackWidths.firstIndex { $0.id == "time" })
-                    let timeTrackX = 4 + tv.ordersTrackWidths.prefix(timeColIdx).reduce(CGFloat(0)) { $0 + $1.width }
-                    let expectMovedLeft = (language == .simplifiedChinese) || (w <= 1180)
                     for kind in [PortfolioDoneTodayRowViewModel.EntryKind.fill, .rejected] {
                         if let doneOffset = tv.portfolioViewModel.ordersTab.doneTodayRows.firstIndex(where: {
                             $0.kind == kind && ($0.isRejected || $0.happenedAt != nil)
@@ -460,10 +458,7 @@ struct UsingPortfolioWideButtonsA199Tests {
                             try await user.hover(over: .at(donePt.x, donePt.y))
                             #expect(ordTV.rect(ofRow: doneIdx) == doneRect, "\(ctx) \(kind): hovering done row must not move it")
                             let btns = overlayButtonFrames(in: ordTV, row: doneIdx)
-                            #expect(btns.count == 1, "\(ctx) \(kind): expected 1 inline button")
-                            if kind == .rejected, expectMovedLeft, let btn = btns.first {
-                                #expect(btn.maxX <= timeTrackX - 3, "\(ctx) rejected: Clear (\(btn)) must move left of Time track (\(timeTrackX)) when tight")
-                            }
+                            #expect(btns.count == 1, "\(ctx) \(kind): expected 1 in-row hover button")
                             assertButtonsDoNotCoverText(in: ordTV, row: doneIdx, context: "\(ctx) \(kind)")
                         }
                     }
@@ -527,7 +522,6 @@ struct UsingPortfolioWideButtonsA199Tests {
 
                     let canTV = tv.cancelledTableView
                     let canCtx = "\(language) cancelled w=\(Int(w))"
-                    #expect(!tv.cancelledActionsHaveOwnLine, "\(canCtx): wide Cancelled must keep Replay inline even with a long reason")
 
                     let longRowIdx = try #require(tv.portfolioViewModel.cancelledTab.rows.firstIndex { $0.orderId == canOrd.id })
                     let canRectBefore = canTV.rect(ofRow: longRowIdx)
@@ -538,11 +532,11 @@ struct UsingPortfolioWideButtonsA199Tests {
                     let reasonPt = pointInWindow(from: canTV, point: CGPoint(x: reasonColRect.minX + 20, y: canRectBefore.midY), user: user)
                     try await user.hover(over: .at(reasonPt.x, reasonPt.y))
                     #expect(canTV.rect(ofRow: longRowIdx) == canRectBefore, "\(canCtx): hovering Cancelled row must not move or resize it")
-                    #expect(overlayButtonFrames(in: canTV, row: longRowIdx).count == 1, "\(canCtx): hovering Cancelled row must show inline Replay")
+                    #expect(overlayButtonFrames(in: canTV, row: longRowIdx).count == 1, "\(canCtx): hovering Cancelled row must show in-row Replay")
                     assertButtonsDoNotCoverText(in: canTV, row: longRowIdx, context: canCtx)
                     #expect(canTV.toolTip == longReason, "\(canCtx): hovering Reason must show full reason in tooltip, got \(canTV.toolTip ?? "nil")")
 
-                    // B. Filled: long option fill keeps Replay inline on hover at 1280/1440/1700 in both EN and ZH without covering Realized P&L.
+                    // B. Filled: long option fill shows in-row Replay on hover at 1280/1440/1700 without covering drawn text.
                     user.store.selectPortfolioTab(.filled)
                     user.controller.syncFromStore()
                     user.controller.workspaceRootView.layoutSubtreeIfNeeded()
@@ -550,13 +544,12 @@ struct UsingPortfolioWideButtonsA199Tests {
 
                     let fillTV = tv.filledTableView
                     let fillCtx = "\(language) filled w=\(Int(w))"
-                    #expect(!tv.filledActionsHaveOwnLine, "\(fillCtx): wide Filled with long option name must keep Replay inline")
                     let fillRowIdx = 1
                     let fillRectBefore = fillTV.rect(ofRow: fillRowIdx)
                     let fillPt = pointInWindow(from: fillTV, point: CGPoint(x: fillRectBefore.minX + 60, y: fillRectBefore.midY), user: user)
                     try await user.hover(over: .at(fillPt.x, fillPt.y))
                     #expect(fillTV.rect(ofRow: fillRowIdx) == fillRectBefore, "\(fillCtx): hovering Filled row must not move or resize it")
-                    #expect(overlayButtonFrames(in: fillTV, row: fillRowIdx).count == 1, "\(fillCtx): hovering Filled row must show inline Replay")
+                    #expect(overlayButtonFrames(in: fillTV, row: fillRowIdx).count == 1, "\(fillCtx): hovering Filled row must show in-row Replay")
                     assertButtonsDoNotCoverText(in: fillTV, row: fillRowIdx, context: fillCtx)
                 }
             }

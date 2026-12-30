@@ -74,11 +74,12 @@ struct UsingTheDilutedCostTests {
 
     @Test("Without room Diluted cost is the last optional column to go; when wide again it is back; Columns… hides it and offers it")
     func room() async throws {
-        try await AppUser.opensKeel(width: 1_240) { user in
-            #expect(heads(user) == ["Symbol", "Position", "Avg cost", "Last", "Day P&L", "Unrl. P&L"])
+        // The columns alone decide, with no room kept for the buttons of a row (A225).
+        try await AppUser.opensKeel(width: 1_000) { user in
+            #expect(heads(user) == ["Symbol", "Position", "Avg cost", "Last", "Day P&L", "Unrl. P&L"], "\(heads(user))")
         }
-        try await AppUser.opensKeel(width: 1_340) { user in
-            #expect(heads(user) == ["Symbol", "Position", "Avg cost", "Diluted cost", "Last", "Day P&L", "Unrl. P&L"])
+        try await AppUser.opensKeel(width: 1_100) { user in
+            #expect(heads(user) == ["Symbol", "Position", "Avg cost", "Diluted cost", "Last", "Day P&L", "Unrl. P&L"], "\(heads(user))")
         }
         try await AppUser.opensKeel { user in
             #expect(heads(user).contains("Diluted cost"))

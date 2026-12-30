@@ -75,7 +75,7 @@ struct LookAndGlassA136AppTests {
 
     // MARK: - K3: What If at 960x600 with docked preview keeps positions in sight
 
-    @Test("K3: What If at 960x600 with docked preview keeps at least two rows of positions visible in English and Chinese",
+    @Test("K3: What If at 960x600 keeps at least two rows of positions visible and does not move when the preview opens over it, in English and Chinese",
           arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func whatIfAt960x600WithDockedPreviewKeepsPositionsInSight(language: AppLanguageChoice) async throws {
         var settings = KeelSettings()
@@ -84,6 +84,12 @@ struct LookAndGlassA136AppTests {
             _ = await user.store.dispatchCommand(.whatIf)
             await user.settle()
             user.store.setSelection(.position(id: "NVDA"))
+            await user.settle()
+            let whatIfBefore = user.controller.workspaceRootView.convert(
+                user.controller.portfolioPageViewController.whatIfStressView.bounds,
+                from: user.controller.portfolioPageViewController.whatIfStressView
+            )
+            let tableBefore = user.controller.portfolioPageViewController.tableView.frame
             await user.press(.space)
             #expect(await user.waits { user.store.overlays.isPeekOpen && !user.store.overlays.isPeekFloating })
             await user.settle()
@@ -98,7 +104,10 @@ struct LookAndGlassA136AppTests {
             #expect(!whatIf.isHidden)
             let whatIfInRoot = root.convert(whatIf.bounds, from: whatIf)
             let peekInRoot = root.convert(peek.bounds, from: peek)
-            #expect(whatIfInRoot.maxX <= peekInRoot.minX + 0.5, "What If overlaps Peek at 960x600")
+            // The preview lies over the page (A225): What If and the table keep the place they have without it.
+            #expect(whatIfInRoot == whatIfBefore, "What If moved when the preview opened at 960x600")
+            #expect(table.frame == tableBefore, "The table moved when the preview opened at 960x600")
+            #expect(peekInRoot.intersects(whatIfInRoot), "At 960 the preview stands over What If")
 
             // Table must sit inside the visible 600 pt window with room for tabs + header + at least 2 position rows (~150 pt).
             let visibleTableHeight = surface.bounds.maxY - table.frame.minY

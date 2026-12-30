@@ -167,9 +167,8 @@ struct UsingChartsTests {
             await user.press(.space)
             for category in ["Orders", "Price Alerts (2)"] {
                 if category != "Orders" {
-                    // Beside the preview the categories are a pop-up above the list.
-                    try await user.click(.kind(KeelPullDownButton.self, in: NotificationsPageView.self))
-                    try await user.click(.row(category, in: KeelMenuView.self))
+                    // The preview lies over the page and changes nothing under it (A225): the categories stay a list at the left.
+                    try await user.click(.named("Price Alerts, ", in: NotificationCategoriesView.self))
                 }
                 await user.settle()
                 let listed = user.store.listedNotificationEntries.map(\.id)

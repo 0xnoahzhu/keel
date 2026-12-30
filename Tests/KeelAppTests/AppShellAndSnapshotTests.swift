@@ -104,15 +104,20 @@ struct AppShellAndSnapshotTests {
         _ = await store.dispatchCommand(.notifications)
         #expect(!winCtrl.notificationsPageViewController.view.isHidden)
 
-        // 3. Docked Peek (`Space` / `⌘Y`) reflows content column without overlap (`PANEL.md` R1).
+        // 3. Docked Peek (`Space` / `⌘Y`) lies over the page and the page keeps its width (A225, `ROW-BUTTONS.md` part 2).
         _ = await store.dispatchCommand(.portfolio)
+        winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
+        let pageFrameBefore = winCtrl.portfolioPageViewController.view.frame
         _ = await store.dispatchCommand(.quickLook)
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
         #expect(!winCtrl.peekContainerController.view.isHidden)
         let peekFrame = winCtrl.peekContainerController.view.frame
-        let pageWidth = winCtrl.portfolioPageViewController.view.frame.width
         #expect(peekFrame.width == 560)
-        #expect(296 + pageWidth <= peekFrame.minX)
+        #expect(winCtrl.portfolioPageViewController.view.frame == pageFrameBefore)
+        let root = winCtrl.workspaceRootView
+        let pageInRoot = root.convert(winCtrl.portfolioPageViewController.view.bounds, from: winCtrl.portfolioPageViewController.view)
+        let peekInRoot = root.convert(winCtrl.peekContainerController.view.bounds, from: winCtrl.peekContainerController.view)
+        #expect(peekInRoot.minX < pageInRoot.maxX && peekInRoot.maxX <= pageInRoot.maxX + 0.5)
         _ = await store.dispatchCommand(.quickLook)
         #expect(winCtrl.peekContainerController.view.isHidden)
 

@@ -281,9 +281,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         var room = KeelMetrics.sidebarMaxWidth
         if rootView.bounds.width > 0 {
             room = min(room, rootView.bounds.width - 360)
-            if dockedPeekReservedWidth > 0 && !store.isSidebarCrowdedOut {
-                room = min(room, rootView.bounds.width - dockedPeekReservedWidth - Self.narrowestPageBesidePeek)
-            }
         }
         let maxW = max(KeelMetrics.sidebarMinWidth, min(KeelMetrics.sidebarMaxWidth, room))
         return KeelMetrics.sidebarMinWidth...maxW
@@ -1570,18 +1567,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     /// The upper edge of the window that belongs to its three buttons when the toolbar is hidden.
     private static let windowButtonsHeight: CGFloat = KeelMetrics.toolbarHeight
 
-    private static let narrowestPageBesidePeek: CGFloat = 440
-
-    private var dockedPeekReservedWidth: CGFloat {
-        store.overlays.isPeekOpen && !store.overlays.isPeekFloating ? PeekContainerController.dockedWidth + 14 : 0
-    }
-
-    /// Beside the docked preview the page keeps at least 440 points; the sidebar makes room, as in the apps of macOS.
+    /// Docked preview stands over the page without narrowing it or crowding out the sidebar (`A225` Part 2).
     private func updateRoomForSidebar() {
-        let reserved = dockedPeekReservedWidth
-        // The width that was chosen counts, not one that a layout in between has clamped.
-        let wanted = draggingSidebarWidth != nil || sidebarFold.isMoving ? sidebarWidth : CGFloat(store.watchlistUIState.sidebarWidth)
-        store.setSidebarCrowdedOut(reserved > 0 && rootView.bounds.width - wanted - reserved < Self.narrowestPageBesidePeek)
+        store.setSidebarCrowdedOut(false)
     }
 
     private func layoutWorkspace() {
@@ -1629,10 +1617,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             sidebarResizeHandleView.frame = CGRect(x: resolvedSideW - stripW * 0.5, y: toolbarH, width: stripW, height: max(0, bounds.height - toolbarH))
         }
 
-        // Docked Peek reflows the content column so zero content ever lies underneath it (`PANEL.md` R1).
-        // Without room for page and sidebar the sidebar lies over the page, when it is called.
+        // Docked Peek covers the page directly without narrowing or re-laying out the content column (`A225` Part 2).
         let contentX = store.isSidebarCrowdedOut ? 0 : resolvedSideW
-        let contentW = max(0, bounds.width - contentX - dockedPeekReservedWidth)
+        let contentW = max(0, bounds.width - contentX)
         sidebarCoverView.frame = CGRect(x: resolvedSideW + 3, y: toolbarH, width: max(0, bounds.width - resolvedSideW - 3), height: bounds.height)
         hiddenToolbarTitle.frame = CGRect(x: contentX, y: 0, width: contentW, height: buttonsH)
         hiddenToolbarTitle.leadingRoom = resolvedSideW > 0 ? resolvedSideW - contentX + 12 : 96

@@ -44,7 +44,8 @@ struct PortfolioColumnsTests {
             #expect(own.map(\.rawValue) == theirs.map(\.id), "\(group)")
             #expect(own.map(\.label) == theirs.map(\.name), "\(group)")
             let expectedWidths = zip(own, theirs).map { col, their in
-                if col == .symbol { return 176.0 }
+                if col == .symbol { return 162.0 }
+                if col == .earnings { return 111.0 }
                 return col.isNumeric ? (their.width * 1.16).rounded() : their.width
             }
             #expect(own.map(\.defaultWidth) == expectedWidths, "\(group)")

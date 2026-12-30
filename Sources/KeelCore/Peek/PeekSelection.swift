@@ -28,6 +28,7 @@ extension KeelStore {
     /// What the preview is about, and where its arrow keys go on from.
     var previewSelection: WorkspaceSelection? {
         if let selection, countsInFront(selection) { return selection }
+        if overlays.isPeekOpen, let pinned = peekState.pinnedPreviewSelection { return pinned }
         return selectionOfPageInFront
     }
 
@@ -101,20 +102,26 @@ extension KeelStore {
         isPeekIndex(symbol) ? .index(symbol) : .symbol(symbol)
     }
 
-    /// With the preview open the selected row is always one that can be seen (`PANEL.md` R3): when a page, a tab, a filter or a
-    /// range takes it away, the selection goes to what the preview shows then.
+    /// With the preview open the preview stays valid (`PANEL.md` R3); opening with Space selects the previewed row,
+    /// while switching page or tab clears the table row selection without re-selecting a row on the new page/tab (`A225`).
     func settlePreviewSelection(isOpening: Bool = false) {
         guard overlays.isPeekOpen || isOpening else { return }
         guard isPreviewPossible else { return closePeek() }
-        var shown = previewSelection
         let hasRows = navigation.page == .portfolio || navigation.page == .history
-        if hasRows, let selection, shown == selection, isHiddenRow(selection) {
-            shown = rowInFront(like: selection)
-        }
-        if shown == selection {
-            if hasRows { rememberSelectionPlace() }
-        } else {
-            setT17SelectionAndMulti(selection: shown, multiIds: [])
+        if isOpening {
+            var shown = previewSelection
+            if hasRows, let selection, shown == selection, isHiddenRow(selection) {
+                shown = rowInFront(like: selection)
+            }
+            if shown == selection {
+                if hasRows { rememberSelectionPlace() }
+            } else {
+                setT17SelectionAndMulti(selection: shown, multiIds: [])
+            }
+        } else if hasRows {
+            if let selection, isHiddenRow(selection) {
+                clearRowSelectionIfNeeded()
+            }
         }
     }
 
@@ -141,7 +148,7 @@ extension KeelStore {
     }
 
     /// A row that a filter, a range or the other view hides. What became of a selected order or position is no row of its tab.
-    private func isHiddenRow(_ selection: WorkspaceSelection) -> Bool {
+    func isHiddenRow(_ selection: WorkspaceSelection) -> Bool {
         if isBellPreviewActive && selection == bellPreviewContext?.selection { return false }
         switch selection {
         case .position, .order, .fill, .cancelledOrder, .tradeDay, .trade:
@@ -158,7 +165,7 @@ extension KeelStore {
             let fills = resolvedAllExecutionsForPeek().filter { SessionSchedule.usEquities.tradeDate(at: $0.timestamp) == date }
             if let row = fills.lazy.map({ WorkspaceSelection.fill(id: $0.id) }).first(where: rows.contains) { return row }
         }
-        let symbols = [selection.flatMap(symbolOfSelection), navigation.activeSymbol].compactMap(\.self)
+        let symbols = [selection.flatMap(symbolOfSelection), peekState.pinnedPreviewSelection.flatMap(symbolOfSelection), navigation.activeSymbol].compactMap(\.self)
         if navigation.page == .portfolio, navigation.portfolioDisplayMode == .gallery {
             let tiles = currentGalleryTileEntries()
             return (symbols.lazy.compactMap { symbol in tiles.first { $0.symbols.contains(symbol) } }.first ?? tiles.first)?.selection

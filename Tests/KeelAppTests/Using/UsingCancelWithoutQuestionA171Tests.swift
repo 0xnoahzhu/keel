@@ -251,18 +251,13 @@ struct UsingCancelWithoutQuestionA171Tests {
                     await user.press(.escape)
                     continue
                 }
-                // The row behind is the chosen one, so that its buttons stand there without the pointer.
+                // The row behind is the chosen one. While a menu is open no row has buttons, the chosen one neither (A225,
+                // `ROW-BUTTONS.md` §5): nothing of a row stands behind the line of the menu to be reached.
                 user.store.setSelection(.order(id: other))
                 await user.settle()
-                guard let body = cancelBody(inRow: behind, of: orders) else {
-                    await user.press(.escape)
-                    continue
-                }
-                let place = user.place(of: body).intersection(line)
-                guard !place.isEmpty else {
-                    await user.press(.escape)
-                    continue
-                }
+                #expect(cancelBody(inRow: behind, of: orders) == nil, "No buttons of a row while a menu is open")
+                #expect(orders.rowActionsOverlay.bodiesById.isEmpty, "No buttons of a row while a menu is open")
+                let place = line
                 hits += 1
                 user.clock.advance(by: .milliseconds(650))
                 try await doubleClicks(.at(place.midX, place.midY), cancelling: id, answer, isSlow: isSlow, user)
@@ -272,35 +267,23 @@ struct UsingCancelWithoutQuestionA171Tests {
         }
     }
 
-    /// Finds a window in which `Cancel Order` of the question lies on `Cancel…` of the chosen row, and gives the place they share.
-    /// Beside the docked preview the buttons of the rows stand nearly in the middle of the window.
+    /// Asks the question with another row chosen and the pointer on `Cancel Order` of the question, and gives that place.
+    /// The buttons of a row stand only under the pointer, and a row covered by the question is not under it (A225): the
+    /// question has no button of a row behind it, the chosen row's neither.
     private func questionOverButton(asking id: String, _ user: AppUser) async throws -> (other: String, place: CGPoint)? {
         let orders = table(user).ordersTableView
-        if !user.store.overlays.isPeekOpen { await user.press(.space) }
-        var seen: [String] = []
-        for width in stride(from: CGFloat(960), through: 1400, by: 20) {
-            user.window.setFrame(CGRect(x: 40, y: 40, width: width, height: 640), display: false)
-            await user.settle()
-            for other in drawnOrders(user) where other != id {
-                user.store.setSelection(.order(id: other))
-                await user.settle()
-                guard let button = cancelBody(inRow: try rowIndex(ofOrder: other, user), of: orders) else { continue }
-                let place = user.place(of: button)
-                guard place.midX > width / 2 - 140, place.midX < width / 2 + 140 else {
-                    seen.append("\(Int(width)): \(Int(place.midX - width / 2))")
-                    break
-                }
-                #expect(user.store.askCancelOrder(id: id))
-                await user.settle()
-                let answer = try #require(user.controller.questionForKeys?.buttonView(forId: "cancel"))
-                let shared = user.place(of: answer).intersection(place)
-                if shared.width > 6, shared.height > 6 { return (other, CGPoint(x: shared.midX, y: shared.midY)) }
-                seen.append("\(Int(width)): \(user.place(of: answer)) \(place)")
-                await user.press(.escape)
-            }
-        }
-        Issue.record("Never one above the other: \(seen)")
-        return nil
+        let other = try #require(drawnOrders(user).first { $0 != id })
+        user.store.setSelection(.order(id: other))
+        await user.settle()
+        #expect(user.store.askCancelOrder(id: id))
+        await user.settle()
+        let answer = try #require(user.controller.questionForKeys?.buttonView(forId: "cancel"))
+        let place = user.place(of: answer)
+        let point = CGPoint(x: place.midX, y: place.midY)
+        try await user.hover(over: .at(point.x, point.y))
+        #expect(orders.rowActionsOverlay.bodiesById.isEmpty, "No row has buttons under the question")
+        #expect(table(user).hoveredRowKey == nil, "A row covered by the question is not the row under the pointer")
+        return (other, point)
     }
 
     @Test("A double click on Cancel Order of the question does not reach the button of the row behind it", arguments: [2, 1])
@@ -312,7 +295,7 @@ struct UsingCancelWithoutQuestionA171Tests {
             await user.settle()
             let id = try #require(drawnOrders(user).last), before = await uncancelled(user)
             let found = try #require(
-                try await questionOverButton(asking: id, user), "In one of the windows the question must lie on the button of a row"
+                try await questionOverButton(asking: id, user), "The question must open with its Cancel Order"
             )
             user.store.setConfirmationAlertSuppression(true)
             user.clock.advance(by: .milliseconds(650))

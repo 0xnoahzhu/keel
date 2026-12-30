@@ -297,7 +297,7 @@ struct UsingOptionRowMarkA195Tests {
 
     // MARK: - 1. Wide window (1440 and 1700, sidebar shown & hidden, EN & ZH)
 
-    @Test("1: Wide 1440 and 1700 (sidebar shown/hidden, EN/ZH) restore 60 pt two-line option marks, line-1 buttons, click/tooltip/VoiceOver, no scroll jump")
+    @Test("1: Wide 1440 and 1700 (sidebar shown/hidden, EN/ZH) keep option marks whole, on line 2 of a 60 pt row where Symbol cannot hold them beside the name, line-1 buttons, click/tooltip/VoiceOver, no scroll jump")
     func wideOptionRowMarksRestored() async throws {
         for language in [AppLanguageChoice.english, .simplifiedChinese] {
             let loc = Localizer(choice: language)
@@ -327,7 +327,7 @@ struct UsingOptionRowMarkA195Tests {
                         // Wide must not depend on selection.
                         user.store.setSelection(nil)
                         await user.settle()
-                        #expect(!tv.positionsActionsHaveOwnLine, "\(language) \(Int(width)) side=\(sidebarOn): must be wide with nil selection")
+                        #expect(tv.isPositionsWide, "\(language) \(Int(width)) side=\(sidebarOn): must be wide with nil selection")
 
                         for scenario in WideScenario.allCases {
                             await clearAllSentExercises(user)
@@ -414,6 +414,8 @@ struct UsingOptionRowMarkA195Tests {
                             // Check not chosen, chosen, and pointer on it.
                             for state in ["unselected", "chosen", "hovered"] {
                                 if state == "unselected" {
+                                    // The pointer leaves the rows: a row under the pointer has its buttons (`ROW-BUTTONS.md` §2).
+                                    try await user.hover(over: .kind(KeelTabBar.self))
                                     user.store.setSelection(nil)
                                     await user.settle()
                                 } else if state == "chosen" {
@@ -428,9 +430,15 @@ struct UsingOptionRowMarkA195Tests {
                                     await user.settle()
                                 }
 
-                                #expect(!tv.positionsActionsHaveOwnLine, "\(ctx) \(state): must stay wide")
+                                #expect(tv.isPositionsWide, "\(ctx) \(state): must stay wide")
                                 let rowRect = posTV.rect(ofRow: rIdx)
-                                #expect(abs(rowRect.height - 60) <= 0.5, "\(ctx) \(state): wide two-line option row must be 60 pt, got \(rowRect.height)")
+                                // Columns fill the width (A225): in a wider window Symbol can be wide enough to hold the mark beside
+                                // the name, and then the row keeps one line of 36 pt. At 1440 with the sidebar it never is.
+                                let isTwoLine = abs(rowRect.height - 60) <= 0.5
+                                #expect(isTwoLine || (!(width == 1440 && sidebarOn) && abs(rowRect.height - 36) <= 0.5),
+                                        "\(ctx) \(state): wide option row must be 60 pt with the mark on line 2, got \(rowRect.height)")
+                                let markLineMinY = isTwoLine ? rowRect.minY + 32 : rowRect.minY
+                                let markLineMaxY = isTwoLine ? rowRect.maxY + 0.5 : rowRect.minY + 36.5
 
                                 let drawn = allDrawnTextsInRow(posTV, row: rIdx)
                                 let markDrawn = drawn.first { $0.text.contains(expectedMarkSubstring) }
@@ -458,32 +466,34 @@ struct UsingOptionRowMarkA195Tests {
                                     #expect(nameDrawn != nil && nameDrawn?.isCutOff == false, "\(ctx) \(state): contract name '\(nameText)' cut or missing")
                                 }
 
-                                // Buttons on line 1 when chosen or hovered; absent when unselected.
+                                // In-row buttons appear ONLY on hover (never on an unhovered selected/unselected row, `ROW-BUTTONS.md` §5).
                                 let btns = overlayButtonEntries(in: posTV, row: rIdx)
-                                if state == "unselected" {
-                                    #expect(btns.isEmpty, "\(ctx) \(state): unselected wide row should have no buttons")
-                                } else {
+                                if state == "hovered" {
                                     let titles = btns.flatMap { $0.drawn.map(\.text) }
                                     #expect(btns.count == 4, "\(ctx) \(state): all 4 buttons must be shown, got \(titles)")
                                     for expectedTitle in expectedButtons {
                                         #expect(titles.contains(expectedTitle), "\(ctx) \(state): missing button '\(expectedTitle)' in \(titles)")
                                     }
                                     for b in btns {
-                                        #expect(b.frame.maxY <= rowRect.minY + 36.5, "\(ctx) \(state): wide buttons must stand in line 1, got \(b.frame) in \(rowRect)")
+                                        #expect(b.frame.maxY <= rowRect.minY + 36.5, "\(ctx) \(state): hover buttons must stand in line 1, got \(b.frame) in \(rowRect)")
                                     }
+                                } else {
+                                    #expect(btns.isEmpty, "\(ctx) \(state): unhovered row must have no buttons")
                                 }
 
                                 // Chip position: line 2 (y >= rowRect.minY + 32).
                                 if expectClickableChip {
                                     let chip = try #require(overlayChipEntry(in: posTV, row: rIdx), "\(ctx) \(state): clickable chip missing")
-                                    #expect(chip.frame.minY >= rowRect.minY + 32, "\(ctx) \(state): wide option chip must sit on line 2, got \(chip.frame) in \(rowRect)")
+                                    #expect(chip.frame.minY >= markLineMinY && chip.frame.maxY <= markLineMaxY,
+                                            "\(ctx) \(state): wide option chip must sit on line \(isTwoLine ? 2 : 1), got \(chip.frame) in \(rowRect)")
                                 } else {
                                     #expect(overlayChipEntry(in: posTV, row: rIdx) == nil, "\(ctx) \(state): exercise-only mark must not be clickable order chip")
                                     let canvasMark = try #require(
                                         recordRowCanvasDrawn(in: posTV, row: rIdx).first { $0.text.contains(expectedMarkSubstring) },
                                         "\(ctx) \(state): canvas exercise mark missing"
                                     )
-                                    #expect(canvasMark.frame.minY >= rowRect.minY + 32, "\(ctx) \(state): wide exercise mark must sit on line 2, got \(canvasMark.frame) in \(rowRect)")
+                                    #expect(canvasMark.frame.minY >= markLineMinY && canvasMark.frame.maxY <= markLineMaxY,
+                                            "\(ctx) \(state): wide exercise mark must sit on line \(isTwoLine ? 2 : 1), got \(canvasMark.frame) in \(rowRect)")
                                 }
 
                                 // VoiceOver names contract and exercise/order.
@@ -570,7 +580,7 @@ struct UsingOptionRowMarkA195Tests {
                 for sidebarOn in [true, false] {
                     await setSidebarVisible(user, visible: sidebarOn)
                     await setPreviewDocked(user, docked: false)
-                    let isWide = !tv.positionsActionsHaveOwnLine
+                    let isWide = tv.isPositionsWide
 
                     // A. Working order only
                     await clearAllSentExercises(user)
@@ -644,7 +654,7 @@ struct UsingOptionRowMarkA195Tests {
                             }
 
                             let rowRect = posTV.rect(ofRow: idx)
-                            let expectedH: CGFloat = isWide ? 60 : (state == "chosen" && rowRect.height > 70 ? 96 : 66)
+                            let expectedH: CGFloat = isWide ? 60 : 66
                             #expect(abs(rowRect.height - expectedH) <= 0.5, "\(ctx) \(state): expected height \(expectedH), got \(rowRect.height)")
 
                             let drawn = allDrawnTextsInRow(posTV, row: idx)
@@ -660,23 +670,19 @@ struct UsingOptionRowMarkA195Tests {
                                 }
                             }
 
+                            // A225 FINAL: buttons appear ONLY on hover inside line 1 (never on unhovered selected rows, never growing rows).
                             let btns = overlayButtonEntries(in: posTV, row: idx)
-                            if state == "chosen" {
+                            if state == "hovered" {
                                 let titles = btns.flatMap { $0.drawn.map(\.text) }
                                 #expect(btns.count == 4, "\(ctx) \(state): all 4 buttons must be present, got \(titles)")
                                 for expectedTitle in expectedButtons {
                                     #expect(titles.contains(expectedTitle), "\(ctx) \(state): missing button '\(expectedTitle)'")
                                 }
-                                if !isWide, let firstBtn = btns.first {
-                                    // Check >= 8 pt gap if mark shares line 2 with buttons.
-                                    if let chip = overlayChipEntry(in: posTV, row: idx), chip.frame.minY >= rowRect.minY + 34 {
-                                        #expect(firstBtn.frame.minX - chip.frame.maxX >= 7.5, "\(ctx) \(state): line-2 gap < 8 pt: chip=\(chip.frame) btn=\(firstBtn.frame)")
-                                    } else if let canvasMark = recordRowCanvasDrawn(in: posTV, row: idx).first(where: { $0.text.contains(c.expectedWord) && $0.frame.minY >= rowRect.minY + 34 }) {
-                                        #expect(firstBtn.frame.minX - canvasMark.frame.maxX >= 7.5, "\(ctx) \(state): line-2 canvas mark gap < 8 pt")
-                                    }
+                                for b in btns {
+                                    #expect(b.frame.maxY <= rowRect.minY + 36.5, "\(ctx) \(state): hover buttons stand on line 1, got \(b.frame)")
                                 }
-                            } else if !isWide {
-                                #expect(btns.isEmpty, "\(ctx) \(state): narrow unselected/hovered row must show no buttons")
+                            } else {
+                                #expect(btns.isEmpty, "\(ctx) \(state): unhovered row must show no buttons")
                             }
 
                             assertNoOverlap(in: posTV, tv: tv, row: idx, context: "\(ctx) \(state)")
@@ -713,10 +719,16 @@ struct UsingOptionRowMarkA195Tests {
 
                 for (width, height) in [(CGFloat(960), CGFloat(868)), (CGFloat(1440), CGFloat(900))] {
                     await setWindowSize(user, width: width, height: height)
+                    let colsUndocked = tv.visiblePositionColumns
+                    let widthsUndocked = tv.positionsTrackWidths.map(\.width)
                     await setPreviewDocked(user, docked: true)
                     #expect(user.store.peekPanelViewModel().isDocked, "\(language) \(Int(width)): preview must be docked")
+                    // A225 Part 2: docked preview covers the page directly without narrowing or dropping columns.
+                    #expect(tv.visiblePositionColumns == colsUndocked)
+                    #expect(tv.positionsTrackWidths.map(\.width) == widthsUndocked)
+                    let expectedTwoLineH: CGFloat = tv.isPositionsWide ? 60 : 66
 
-                    // A. Working order only gets 66 pt line 2 whole beside docked preview (A195 round 2).
+                    // A. Working order only keeps its exact two-line height (60 wide / 66 narrow), never changed by docked preview.
                     await clearAllSentExercises(user)
                     try await cancelWorkingOrders(for: held.contract, in: user)
                     try await setHalted(user, symbol: "NVDA", halted: false)
@@ -729,7 +741,7 @@ struct UsingOptionRowMarkA195Tests {
                     let ordIdx = try #require(rowIndex(for: held.id, in: tv))
                     user.store.setSelection(nil)
                     await user.settle()
-                    #expect(abs(posTV.rect(ofRow: ordIdx).height - 66) <= 0.5, "\(language) \(Int(width)) docked working order unselected gets 66 pt line 2")
+                    #expect(abs(posTV.rect(ofRow: ordIdx).height - expectedTwoLineH) <= 0.5, "\(language) \(Int(width)) docked working order height")
                     let ordDrawn = allDrawnTextsInRow(posTV, row: ordIdx)
                     #expect(ordDrawn.contains { $0.text.contains("60.00") && !$0.isCutOff }, "\(language) \(Int(width)) docked working order must be whole")
 
@@ -770,11 +782,7 @@ struct UsingOptionRowMarkA195Tests {
                             await user.settle()
 
                             let rowRect = posTV.rect(ofRow: idx)
-                            if chosen {
-                                #expect(abs(rowRect.height - 66) <= 0.5 || abs(rowRect.height - 96) <= 0.5, "\(ctx) chosen: height must be 66 or 96 pt, got \(rowRect.height)")
-                            } else {
-                                #expect(abs(rowRect.height - 66) <= 0.5, "\(ctx) unselected: height must be 66 pt, got \(rowRect.height)")
-                            }
+                            #expect(abs(rowRect.height - expectedTwoLineH) <= 0.5, "\(ctx) chosen=\(chosen): height must stay \(expectedTwoLineH) pt, got \(rowRect.height)")
 
                             let drawn = allDrawnTextsInRow(posTV, row: idx)
                             let markDrawn = drawn.first { $0.text.contains(c.expectedWord) }
@@ -784,36 +792,21 @@ struct UsingOptionRowMarkA195Tests {
                                 #expect(markDrawn?.text.contains("60.00") == true, "\(ctx) chosen=\(chosen): combined mark must show order whole on line 2, got '\(markDrawn?.text ?? "")'")
                             }
 
+                            // Hovering the exposed left end of the row brings the 4 buttons onto line 1 without growing the row.
                             if chosen {
+                                let hoverPt = pointInWindow(from: posTV, point: CGPoint(x: rowRect.minX + 24, y: rowRect.minY + 18), user: user)
+                                try await user.hover(over: .at(hoverPt.x, hoverPt.y))
                                 let btns = overlayButtonEntries(in: posTV, row: idx)
                                 let titles = btns.flatMap { $0.drawn.map(\.text) }
-                                #expect(btns.count == 4, "\(ctx): all 4 buttons must be shown, got \(titles)")
+                                #expect(btns.count == 4, "\(ctx): all 4 hover buttons must be shown, got \(titles)")
                                 for expectedTitle in expectedButtons {
                                     #expect(titles.contains(expectedTitle), "\(ctx): missing button '\(expectedTitle)'")
                                 }
-                                let firstBtn = try #require(btns.first)
-                                let markFrame: CGRect
-                                if let chip = overlayChipEntry(in: posTV, row: idx) {
-                                    markFrame = chip.frame
-                                } else {
-                                    let canvasMark = try #require(recordRowCanvasDrawn(in: posTV, row: idx).first { $0.text.contains(c.expectedWord) })
-                                    markFrame = canvasMark.frame
+                                for b in btns {
+                                    #expect(b.frame.maxY <= rowRect.minY + 36.5, "\(ctx): hover buttons stand in line 1, got \(b.frame)")
                                 }
-                                // Mark ALWAYS stays on line 2 (`36..<66`); buttons share line 2 (>= 8 pt gap) or stand on line 3 (`66..<96`)!
-                                #expect(markFrame.minY >= rowRect.minY + 34 && markFrame.maxY <= rowRect.minY + 67, "\(ctx): mark must stay on line 2, got \(markFrame)")
-                                if abs(rowRect.height - 66) <= 0.5 {
-                                    for b in btns {
-                                        #expect(b.frame.minY >= rowRect.minY + 35 && b.frame.maxY <= rowRect.minY + 66.5, "\(ctx): 66 pt buttons must stand on line 2, got \(b.frame)")
-                                    }
-                                    #expect(
-                                        firstBtn.frame.minX - markFrame.maxX >= 7.5,
-                                        "\(ctx): line-2 mark \(markFrame) and first button \(firstBtn.frame) must be >= 8 pt apart"
-                                    )
-                                } else {
-                                    for b in btns {
-                                        #expect(b.frame.minY >= rowRect.minY + 65 && b.frame.maxY <= rowRect.minY + 96.5, "\(ctx): 96 pt buttons must stand on line 3, got \(b.frame)")
-                                    }
-                                }
+                                // Move pointer away so next iteration starts unhovered.
+                                try await user.hover(over: .at(20, 20))
                             }
 
                             assertNoOverlap(in: posTV, tv: tv, row: idx, context: "\(ctx) chosen=\(chosen)")
@@ -846,7 +839,10 @@ struct UsingOptionRowMarkA195Tests {
             await user.settle()
             user.clock.advance(by: .milliseconds(650))
 
-            // 1. Hold mouseDown on below row's Add… button, then send exercise on `held` above -> row shifts down 30 pt -> mouseUp must NOT fire!
+            // 1. Hover below row to reveal Add… on line 1, hold mouseDown, then send exercise on `held` above -> row shifts down 30 pt -> mouseUp must NOT fire!
+            let belowRect1 = posTV.rect(ofRow: belowIdx)
+            let belowHover1 = pointInWindow(from: posTV, point: CGPoint(x: belowRect1.minX + 30, y: belowRect1.midY), user: user)
+            try await user.hover(over: .at(belowHover1.x, belowHover1.y))
             let addBtn1 = try #require(overlayButtonEntries(in: posTV, row: belowIdx).first)
             let pressPt1 = pointInWindow(from: posTV, point: CGPoint(x: addBtn1.frame.midX, y: addBtn1.frame.midY), user: user)
             tv.resetPerformedControlCount()
@@ -864,6 +860,9 @@ struct UsingOptionRowMarkA195Tests {
 
             // Clicking within 0.6s is swallowed; after 0.61s acts.
             user.clock.advance(by: .milliseconds(300))
+            let belowRectGrow = posTV.rect(ofRow: belowIdx)
+            let belowHoverGrow = pointInWindow(from: posTV, point: CGPoint(x: belowRectGrow.minX + 30, y: belowRectGrow.midY), user: user)
+            try await user.hover(over: .at(belowHoverGrow.x, belowHoverGrow.y))
             let addBtnAfterGrow = try #require(overlayButtonEntries(in: posTV, row: belowIdx).first)
             let clickPtGrow = pointInWindow(from: posTV, point: CGPoint(x: addBtnAfterGrow.frame.midX, y: addBtnAfterGrow.frame.midY), user: user)
             try await user.click(.at(clickPtGrow.x, clickPtGrow.y))
@@ -871,6 +870,7 @@ struct UsingOptionRowMarkA195Tests {
             #expect(tv.performedControlCount == 0, "Click within 0.6s after exercise growth must be guarded")
 
             user.clock.advance(by: .milliseconds(350))
+            try await user.hover(over: .at(clickPtGrow.x, clickPtGrow.y))
             try await user.click(.at(clickPtGrow.x, clickPtGrow.y))
             #expect(await user.nowSees(.kind(OrderFormView.self)), "Click after 0.6s guard expires must act")
             await user.press(.escape)
@@ -878,6 +878,7 @@ struct UsingOptionRowMarkA195Tests {
 
             // 2. Hold mouseDown on below row's Add… button, then exercise is refused (forgotten) -> row above shrinks 66 -> 36 -> mouseUp must NOT fire!
             user.clock.advance(by: .milliseconds(650))
+            try await user.hover(over: .at(belowHoverGrow.x, belowHoverGrow.y))
             let addBtn2 = try #require(overlayButtonEntries(in: posTV, row: belowIdx).first)
             let pressPt2 = pointInWindow(from: posTV, point: CGPoint(x: addBtn2.frame.midX, y: addBtn2.frame.midY), user: user)
             tv.resetPerformedControlCount()
@@ -898,6 +899,9 @@ struct UsingOptionRowMarkA195Tests {
             await user.settle()
             #expect(abs(posTV.rect(ofRow: heldIdx).height - 66) <= 0.5, "Partial exercise must grow row above to 66 pt")
             user.clock.advance(by: .milliseconds(650))
+            let belowRect3 = posTV.rect(ofRow: belowIdx)
+            let belowHover3 = pointInWindow(from: posTV, point: CGPoint(x: belowRect3.minX + 30, y: belowRect3.midY), user: user)
+            try await user.hover(over: .at(belowHover3.x, belowHover3.y))
             let addBtn3 = try #require(overlayButtonEntries(in: posTV, row: belowIdx).first)
             let pressPt3 = pointInWindow(from: posTV, point: CGPoint(x: addBtn3.frame.midX, y: addBtn3.frame.midY), user: user)
             tv.resetPerformedControlCount()
@@ -944,6 +948,8 @@ struct UsingOptionRowMarkA195Tests {
             user.clock.advance(by: .milliseconds(650))
 
             // 1. Working order arrives on `held` while holding mouseDown on below row -> grows 36 -> 60 -> invalidated!
+            let bRect1 = posTV.rect(ofRow: belowIdx)
+            try await user.hover(over: .at(pointInWindow(from: posTV, point: CGPoint(x: bRect1.minX + 30, y: bRect1.midY), user: user).x, pointInWindow(from: posTV, point: CGPoint(x: bRect1.minX + 30, y: bRect1.midY), user: user).y))
             let addBtn1 = try #require(overlayButtonEntries(in: posTV, row: belowIdx).first)
             let pressPt1 = pointInWindow(from: posTV, point: CGPoint(x: addBtn1.frame.midX, y: addBtn1.frame.midY), user: user)
             tv.resetPerformedControlCount()
@@ -962,6 +968,9 @@ struct UsingOptionRowMarkA195Tests {
 
             // 2. Working order cancelled while holding mouseDown on below row -> shrinks 60 -> 36 -> invalidated!
             user.clock.advance(by: .milliseconds(650))
+            let bRect2 = posTV.rect(ofRow: belowIdx)
+            let bHov2 = pointInWindow(from: posTV, point: CGPoint(x: bRect2.minX + 30, y: bRect2.midY), user: user)
+            try await user.hover(over: .at(bHov2.x, bHov2.y))
             let addBtn2 = try #require(overlayButtonEntries(in: posTV, row: belowIdx).first)
             let pressPt2 = pointInWindow(from: posTV, point: CGPoint(x: addBtn2.frame.midX, y: addBtn2.frame.midY), user: user)
             tv.resetPerformedControlCount()

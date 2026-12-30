@@ -138,7 +138,7 @@ struct UsingSevenPlacesA209Tests {
 
     // MARK: 4. The total
 
-    @Test("The total of Positions: a ground 36 high under the pointer as every row has one, none at rest", arguments: [AppearanceThemeChoice.dark, .light])
+    @Test("The total of Positions: no ground under the pointer and none at rest (A225: totals get no hover ground)", arguments: [AppearanceThemeChoice.dark, .light])
     func groundOfTheTotal(theme: AppearanceThemeChoice) async throws {
         try await AppUser.opensKeel(height: Self.height, settings: KeelSettings(theme: theme)) { user in
             user.marketMoves = false
@@ -155,7 +155,7 @@ struct UsingSevenPlacesA209Tests {
             await user.settle()
             let under = try range(pixels(user, spot))
             #expect(under.upperBound - under.lowerBound < 0.01)
-            #expect(abs(under.upperBound - rest.upperBound) > 0.03, "\(rest) \(under)")
+            #expect(abs(under.upperBound - rest.upperBound) <= 0.01, "\(rest) \(under)")
             try await user.hover(over: .at(300, 12))
             await user.settle()
             #expect(try range(pixels(user, spot)) == rest)
