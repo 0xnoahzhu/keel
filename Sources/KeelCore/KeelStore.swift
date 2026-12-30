@@ -4830,9 +4830,11 @@ public final class KeelStore {
         navigation.page = WorkspacePageId(rawValue: place.page) ?? navigation.page
         navigation.tradeSubView = TradeSubView(rawValue: place.tradeSubView) ?? navigation.tradeSubView
         if selection?.isRowSelection == true { selection = nil }
-        guard let symbol = try? Contract.normalizeUSSymbol(place.symbol), symbol != navigation.activeSymbol else { return }
+        guard let symbol = try? Contract.normalizeUSSymbol(place.symbol) else { return }
+        let isAnotherSymbol = symbol != navigation.activeSymbol
         navigation.activeSymbol = symbol
-        if navigation.page == .trade || navigation.page == .charts {
+        // The start chose no selection when it was not yet on this page (`A225`): Trade and Charts select their symbol.
+        if navigation.page == .trade || navigation.page == .charts, isAnotherSymbol || selection == nil {
             selection = knownContract(forSymbol: symbol)?.kind == .index ? .index(symbol) : .symbol(symbol)
         }
     }

@@ -371,6 +371,10 @@ struct EverySentenceTests {
 
     /// Sentences that reach nobody as they stand, with why. A new sentence belongs into the tables, not here.
     private static let notShownLikeThis = [
+        // Why an order of cash quantity is set aside: written to the log and never shown (IBOrderMapper.swift, A230).
+        """
+        Cash-quantity orders are not supported.
+        """,
         // The date in the head of an answer of GitHub, read and never shown (ReleaseUpdate.swift, A192).
         """
         EEE, dd MMM yyyy HH:mm:ss zzz
