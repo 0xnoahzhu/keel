@@ -3,6 +3,13 @@
 What changed in each released version of Keel, newest first.
 Release notes in English and Simplified Chinese stay on GitHub.
 
+## 0.0.6 - 2026-12-30
+
+- A headline in the preview opens its text; Back or Esc returns to the list.
+- While a text is open, Up and Down go through the headlines.
+- The preview shows the diluted cost with options and dividends too.
+- For the dividends, import your IBKR statement once more in History.
+
 ## 0.0.5 - 2026-12-30
 
 - Intraday charts always show all hours, and their ground is much fainter.
