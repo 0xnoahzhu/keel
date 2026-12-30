@@ -274,6 +274,10 @@ final class KeyRoutingWindow: KeelWindow {
     var onUserActivity: (() -> Void)?
     /// Closes what lies open over the page; false when nothing does, and then the window itself closes.
     var closeInnermost: (() -> Bool)?
+    /// Forwards remaining drag/release events when a docked Peek title-bar drag detaches into `PeekFloatingPanel` mid-drag (`A235`).
+    var onDetachedDragEvent: ((NSEvent) -> Bool)?
+    /// Cancels an active detached title-bar press/drag if the main window loses key focus (`A235`).
+    var onDetachedDragCancel: (() -> Void)?
     /// True while a left-mouse drag/click began on an `NSScroller` (never read from stale `NSApp.currentEvent`).
     private var isTrackingScroller = false
 
@@ -284,6 +288,7 @@ final class KeyRoutingWindow: KeelWindow {
 
     override func resignKey() {
         isTrackingScroller = false
+        onDetachedDragCancel?()
         super.resignKey()
     }
 
@@ -315,12 +320,14 @@ final class KeyRoutingWindow: KeelWindow {
                 }
             }
         case .leftMouseDragged:
+            if onDetachedDragEvent?(event) == true { return }
             if isTrackingScroller {
                 KeelPointer.withUserScroll { PortfolioTableView.withUserScroll { deliver(event) } }
             } else {
                 deliver(event)
             }
         case .leftMouseUp:
+            if onDetachedDragEvent?(event) == true { return }
             if isTrackingScroller {
                 isTrackingScroller = false
                 KeelPointer.withUserScroll { PortfolioTableView.withUserScroll { deliver(event) } }

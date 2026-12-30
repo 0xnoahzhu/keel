@@ -130,7 +130,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         let showToolbar: Bool
         let showMarketStrip: Bool
         let isPeekOpen: Bool
-        let isPeekFloating: Bool
+        var isPeekFloating: Bool
         let isLocked: Bool
         let sheet: SheetOverlay?
         let auxiliaryWindow: AuxiliaryWindowOverlay?
@@ -450,6 +450,25 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
         peekContainerController.onUserActivity = { [weak self] in
             self?.noteWorkspaceUserActivity()
+        }
+        store.onPeekPlacementChanged = { [weak self] becameFloating in
+            self?.handlePeekPlacementChanged(becameFloating: becameFloating)
+        }
+        if let routingWindow = window as? KeyRoutingWindow {
+            routingWindow.onDetachedDragEvent = { [weak self] event in
+                guard let self else { return false }
+                let header = self.peekContainerController.headerAndTabsView
+                guard header.isDraggingTitleBar, header.window !== self.window else { return false }
+                if event.type == .leftMouseDragged {
+                    header.mouseDragged(with: event)
+                } else if event.type == .leftMouseUp {
+                    header.mouseUp(with: event)
+                }
+                return true
+            }
+            routingWindow.onDetachedDragCancel = { [weak self] in
+                self?.peekContainerController.headerAndTabsView.cancelTitleBarDragIfActive()
+            }
         }
         rootView.onKeyDown = { [weak self] event in
             guard let self else { return false }
@@ -1348,6 +1367,19 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         default:
             break
         }
+    }
+
+    /// Repositions Peek during an active title-bar drag without invalidating or laying out unrelated pages (`A235`).
+    private func handlePeekPlacementChanged(becameFloating: Bool) {
+        guard store.overlays.isPeekOpen else { return }
+        if becameFloating {
+            lastChromeLayoutKey?.isPeekFloating = store.overlays.isPeekFloating
+            holdCancelWhenUncovered(isLocked: store.isLocked)
+        }
+        let buttonsH: CGFloat = store.isSidebarVisible ? HiddenToolbarTitleView.height : Self.windowButtonsHeight
+        let toolbarH: CGFloat = store.isToolbarVisible ? KeelMetrics.toolbarHeight : buttonsH
+        let nextFrame = peekContainerController.workspaceFrame(in: rootView.bounds, toolbarHeight: toolbarH)
+        peekContainerController.applyDragPlacement(workspaceFrame: nextFrame, hostWindow: window)
     }
 
     /// While Keel does not ask, a click that was meant for what has just closed must not cancel the order that comes to light there.

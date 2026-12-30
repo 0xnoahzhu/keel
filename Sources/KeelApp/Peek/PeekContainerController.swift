@@ -80,6 +80,10 @@ public final class PeekContainerController: NSViewController {
 
     private var observerToken: UUID?
     private var isSyncingStore = false
+    /// Idle task that creates the empty off-screen `PeekFloatingPanel` ahead of a drag without attaching it (`A235`).
+    private var panelPrepareTask: Task<Void, Never>?
+    /// True between `mouseDown` on a docked title bar and either detaching (> 3 pt) or releasing without dragging (`A235`).
+    private var isHoldingCardInPanelForTitleDrag = false
     /// Keeps the last picture while the next row's values are on their way.
     private let continuity = PeekPanelContinuity()
     private var continuityTask: Task<Void, Never>?
@@ -140,9 +144,10 @@ public final class PeekContainerController: NSViewController {
         observerToken = store.addObserver(isVisible: { [weak self, weak store] in
             guard let store else { return false }
             let open = !store.isLocked && store.overlays.isPeekOpen
-            // A panel of its own hears of everything, also while macOS hides it: the lock has to take it away.
+            // An attached floating panel hears of everything also while the main window is covered (e.g. behind a Charts window),
+            // and an attached panel always hears of closing or locking so the lock takes it away.
             let isAttached = self?.floatingPanel.flatMap { self?.windowOrder.childWindowParent($0) } != nil
-            return open && store.isMainWindowSeen || isAttached
+            return (open && store.isMainWindowSeen) || (isAttached && (store.overlays.isPeekFloating || !open || store.isLocked))
         }, restsWithMainWindow: false) { [weak self] in
             self?.syncFromStore()
         }
@@ -227,12 +232,21 @@ public final class PeekContainerController: NSViewController {
         return CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: height)
     }
 
-    /// Creates or returns the detached `PeekFloatingPanel` (`NSPanel`, `defer: true`, never ordered on screen in headless mode per Rule 15).
+    /// Creates or returns the detached `PeekFloatingPanel` (`NSPanel`, never ordered on screen in headless mode per Rule 15).
     @discardableResult
     public func ensureFloatingPanel(inHostWindow hostWindow: NSWindow? = nil) -> PeekFloatingPanel {
+        let layoutOrigin = CGPoint(x: CGFloat(viewModel.layout.panelRect.x), y: CGFloat(viewModel.layout.panelRect.y))
+        let origin: CGPoint = if !store.overlays.isPeekFloating,
+                                 rootHostView.superview != nil,
+                                 rootHostView.frame.width > 0,
+                                 abs(rootHostView.frame.minX - layoutOrigin.x) <= 1.0 {
+            rootHostView.frame.origin
+        } else {
+            layoutOrigin
+        }
         let rect = CGRect(
-            x: CGFloat(viewModel.layout.panelRect.x),
-            y: CGFloat(viewModel.layout.panelRect.y),
+            x: origin.x,
+            y: origin.y,
             width: Self.dockedWidth,
             height: fittedPanelHeight
         )
@@ -240,7 +254,9 @@ public final class PeekContainerController: NSViewController {
         if let existing = floatingPanel {
             panel = existing
         } else {
-            let created = PeekFloatingPanel(contentRect: rect)
+            let shouldDefer = hostWindow == nil || !windowOrder.canOrderWindows()
+            let created = PeekFloatingPanel(contentRect: rect, defer: shouldDefer)
+            created.contentView?.wantsLayer = true
             created.onUserActivity = { [weak self] in self?.onUserActivity?() }
             created.heldReturn = store.heldReturn
             created.keyAnswers = store.keyAnswers
@@ -253,25 +269,78 @@ public final class PeekContainerController: NSViewController {
             panel = created
         }
 
-        panel.appearance = AppearanceAndAccessibilityApplier.resolveAppearance(
+        let targetAppearance = AppearanceAndAccessibilityApplier.resolveAppearance(
             for: store.settings.theme,
             increaseContrast: theme.increaseContrast
         )
+        if panel.appearance?.name != targetAppearance?.name {
+            panel.appearance = targetAppearance
+        }
         if let hostWindow {
             panel.syncPlacement(workspacePanelRect: rect, inHostWindow: hostWindow)
         } else {
-            panel.setContentSize(NSSize(width: Self.dockedWidth, height: fittedPanelHeight))
+            let targetSize = NSSize(width: Self.dockedWidth, height: fittedPanelHeight)
+            if panel.contentLayoutRect.size != targetSize {
+                panel.setContentSize(targetSize)
+            }
         }
         return panel
+    }
+
+    /// Creates the off-screen `PeekFloatingPanel` itself while idle after Peek opens, without attaching it or moving
+    /// the docked card out of the main window, so pressing the title bar does not pay panel creation (`A235`).
+    private func prepareFloatingPanelOffscreenIfNeeded(hostWindow: NSWindow?) {
+        guard floatingPanel == nil,
+              panelPrepareTask == nil,
+              isUnobstructed,
+              let liveHost = hostWindow,
+              windowOrder.isVisible(liveHost),
+              windowOrder.canOrderWindows() else { return }
+        panelPrepareTask = Task { @MainActor [weak self, weak liveHost] in
+            await Task.yield()
+            guard !Task.isCancelled, let self else { return }
+            self.panelPrepareTask = nil
+            guard self.floatingPanel == nil,
+                  self.isUnobstructed,
+                  let liveHost,
+                  self.windowOrder.isVisible(liveHost),
+                  self.windowOrder.canOrderWindows() else { return }
+            _ = self.ensureFloatingPanel(inHostWindow: liveHost)
+        }
+    }
+
+    /// Applies a floating-origin update during an active title-bar drag without rebuilding view models,
+    /// re-laying out unrelated pages, or redrawing the card (`A235`).
+    func applyDragPlacement(workspaceFrame: CGRect, hostWindow: NSWindow?) {
+        if store.overlays.isPeekFloating {
+            isHoldingCardInPanelForTitleDrag = false
+        }
+        let ws = currentWorkspaceSize()
+        let nextVM = store.peekPanelViewModel(windowWidth: ws.width, windowHeight: ws.height)
+        viewModel = nextVM
+        headerAndTabsView.titleBar = nextVM.titleBar
+
+        let sizeChanged = rootHostView.frame.size != workspaceFrame.size
+        if sizeChanged {
+            rootHostView.frame = workspaceFrame
+        } else if rootHostView.frame.origin != workspaceFrame.origin {
+            rootHostView.setFrameOrigin(workspaceFrame.origin)
+        }
+        syncLiveFloatingWindowIfApplicable(hostWindow: hostWindow)
+    }
+
+    /// True while Peek is open and no lock, sheet, confirmation alert, review, popover, or menu lies over it.
+    private var isUnobstructed: Bool {
+        let overlays = store.overlays
+        return overlays.isPeekOpen && !store.isLocked
+            && overlays.sheet == nil && overlays.confirmationAlert == nil && !store.isOrderReviewOpen
+            && overlays.popover == nil && overlays.openMenuId == nil && overlays.contextMenu == nil
     }
 
     /// The dragged preview is a window of its own only while the page behind it can be used. The lock, a sheet, a question, a
     /// popover or a menu lies over it as over the page: then the card is drawn inside the main window, at the same place.
     var isWindowOfItsOwn: Bool {
-        let overlays = store.overlays
-        return overlays.isPeekOpen && overlays.isPeekFloating && !store.isLocked
-            && overlays.sheet == nil && overlays.confirmationAlert == nil && !store.isOrderReviewOpen
-            && overlays.popover == nil && overlays.openMenuId == nil && overlays.contextMenu == nil
+        isUnobstructed && store.overlays.isPeekFloating
     }
 
     /// Synchronizes live `NSPanel` detachment when running inside a visible interactive `NSWindow`
@@ -286,37 +355,76 @@ public final class PeekContainerController: NSViewController {
         )
 
         guard isLiveVisibleHost, let liveHost = hostWindow else {
-            if cardView.superview !== rootHostView {
-                cardView.removeFromSuperview()
-                rootHostView.addSubview(cardView)
-            }
-            if let fp = floatingPanel, windowOrder.childWindowParent(fp) != nil {
+            isHoldingCardInPanelForTitleDrag = false
+            if !store.overlays.isPeekOpen {
+                panelPrepareTask?.cancel()
+                panelPrepareTask = nil
+                if let fp = floatingPanel {
+                    if windowOrder.childWindowParent(fp) != nil {
+                        liveHostSafeDetach(fp)
+                    }
+                    floatingPanel = nil
+                }
+            } else if let fp = floatingPanel, windowOrder.childWindowParent(fp) != nil {
                 liveHostSafeDetach(fp)
+            }
+            if cardView.superview !== rootHostView {
+                KeelPointer.withWindowReparenting {
+                    cardView.removeFromSuperview()
+                    rootHostView.addSubview(cardView)
+                }
+                shadowView.isHidden = false
             }
             return
         }
 
-        if isWindowOfItsOwn {
+        let shouldHostInPanel = isWindowOfItsOwn || (isUnobstructed && isHoldingCardInPanelForTitleDrag)
+        if shouldHostInPanel {
+            panelPrepareTask?.cancel()
+            panelPrepareTask = nil
             let panel = ensureFloatingPanel(inHostWindow: liveHost)
-            if cardView.superview !== panel.contentView {
-                cardView.removeFromSuperview()
-                panel.contentView?.addSubview(cardView)
-                cardView.frame = CGRect(x: 0, y: 0, width: Self.dockedWidth, height: fittedPanelHeight)
+            let cardFrame = CGRect(x: 0, y: 0, width: Self.dockedWidth, height: fittedPanelHeight)
+            let reparented = cardView.superview !== panel.contentView
+            if reparented {
+                KeelPointer.withWindowReparenting {
+                    cardView.removeFromSuperview()
+                    panel.contentView?.addSubview(cardView)
+                }
+                shadowView.isHidden = true
             }
-            if windowOrder.childWindowParent(panel) !== liveHost {
+            if cardView.frame != cardFrame {
+                cardView.frame = cardFrame
+            }
+            let newlyAttached = windowOrder.childWindowParent(panel) !== liveHost
+            if newlyAttached {
                 windowOrder.attachChildWindow(liveHost, panel)
             }
-            panel.notifyGlassOfKeyAppearanceChange()
+            if reparented || newlyAttached {
+                panel.notifyGlassOfKeyAppearanceChange()
+            }
         } else {
+            if !isUnobstructed {
+                panelPrepareTask?.cancel()
+                panelPrepareTask = nil
+                isHoldingCardInPanelForTitleDrag = false
+            }
+            if cardView.superview !== rootHostView {
+                KeelPointer.withWindowReparenting {
+                    cardView.removeFromSuperview()
+                    rootHostView.addSubview(cardView)
+                }
+                shadowView.isHidden = false
+            }
             if let fp = floatingPanel {
-                liveHostSafeDetach(fp)
+                if windowOrder.childWindowParent(fp) != nil {
+                    liveHostSafeDetach(fp)
+                }
                 if !store.overlays.isPeekOpen {
                     floatingPanel = nil
                 }
             }
-            if cardView.superview !== rootHostView {
-                cardView.removeFromSuperview()
-                rootHostView.addSubview(cardView)
+            if isUnobstructed && !store.overlays.isPeekFloating {
+                prepareFloatingPanelOffscreenIfNeeded(hostWindow: liveHost)
             }
         }
     }
@@ -511,6 +619,15 @@ public final class PeekContainerController: NSViewController {
             guard let self else { return }
             let ws = self.currentWorkspaceSize()
             self.store.beginPeekTitleBarDrag(windowWidth: ws.width, windowHeight: ws.height)
+            // Move the docked card into the pre-created panel on mouse-down (before any motion) so the
+            // first drag move never pays cross-window reparenting; a release without dragging puts it back (`A235`).
+            if !self.store.overlays.isPeekFloating, self.isUnobstructed {
+                self.isHoldingCardInPanelForTitleDrag = true
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.syncLiveFloatingWindowIfApplicable(hostWindow: self.rootHostView.window)
+                CATransaction.commit()
+            }
         }
         headerAndTabsView.onUpdateTitleDrag = { [weak self] dx, dy in
             guard let self else { return }
@@ -523,10 +640,28 @@ public final class PeekContainerController: NSViewController {
             )
         }
         headerAndTabsView.onEndTitleDrag = { [weak self] in
-            self?.store.endPeekTitleBarDrag()
+            guard let self else { return }
+            let wasHoldingForDrag = self.isHoldingCardInPanelForTitleDrag
+            self.isHoldingCardInPanelForTitleDrag = false
+            self.store.endPeekTitleBarDrag()
+            if wasHoldingForDrag, !self.store.overlays.isPeekFloating {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.syncLiveFloatingWindowIfApplicable(hostWindow: self.rootHostView.window)
+                CATransaction.commit()
+            }
         }
         headerAndTabsView.onDoubleClickTitleBar = { [weak self] in
-            self?.store.dockPeekHome()
+            guard let self else { return }
+            let wasHoldingForDrag = self.isHoldingCardInPanelForTitleDrag
+            self.isHoldingCardInPanelForTitleDrag = false
+            self.store.dockPeekHome()
+            if wasHoldingForDrag, !self.store.overlays.isPeekFloating {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.syncLiveFloatingWindowIfApplicable(hostWindow: self.rootHostView.window)
+                CATransaction.commit()
+            }
         }
 
         commandBarView.onSelectCommand = { [weak self] btn in
@@ -701,6 +836,8 @@ public final class PeekContainerController: NSViewController {
         // Not left to the next layout of the main window: behind another window it may have none.
         if let fp = floatingPanel, windowOrder.childWindowParent(fp) != nil {
             syncLiveFloatingWindowIfApplicable(hostWindow: rootHostView.window)
+        } else if store.overlays.isPeekOpen, !store.overlays.isPeekFloating {
+            prepareFloatingPanelOffscreenIfNeeded(hostWindow: rootHostView.window)
         }
     }
 
@@ -764,21 +901,25 @@ public final class PeekContainerController: NSViewController {
         rootHostView.cardHeight = panelH
 
         // The live panel is a window of its own.
-        cardView.frame = CGRect(x: 0, y: 0, width: panelW, height: panelH)
+        let cardFrame = CGRect(x: 0, y: 0, width: panelW, height: panelH)
+        if cardView.frame != cardFrame { cardView.frame = cardFrame }
         // The system draws the shadow of the live panel.
-        shadowView.isHidden = cardView.superview !== rootHostView
+        let shadowHidden = cardView.superview !== rootHostView
+        if shadowView.isHidden != shadowHidden { shadowView.isHidden = shadowHidden }
         shadowView.place(around: cardView.frame)
 
         let headerH = headerAndTabsView.preferredHeight
-        headerAndTabsView.frame = CGRect(x: 0, y: 0, width: panelW, height: headerH)
+        let headerFrame = CGRect(x: 0, y: 0, width: panelW, height: headerH)
+        if headerAndTabsView.frame != headerFrame { headerAndTabsView.frame = headerFrame }
 
         // The buttons and the foot keep their height; the middle gets what is left.
         let cmdAndFootH = commandBarView.preferredHeight
         let fullBodyH = CGFloat(viewModel.bodyHeight)
         let bodyH = panelH < preferredPanelHeight ? max(0, min(fullBodyH, panelH - headerH - cmdAndFootH)) : fullBodyH
-        bodyContainerView.frame = CGRect(x: 0, y: headerH, width: panelW, height: bodyH)
-        detailsScrollView.frame = bodyContainerView.bounds
-        middleScrollView.frame = bodyContainerView.bounds
+        let bodyFrame = CGRect(x: 0, y: headerH, width: panelW, height: bodyH)
+        if bodyContainerView.frame != bodyFrame { bodyContainerView.frame = bodyFrame }
+        if detailsScrollView.frame != bodyContainerView.bounds { detailsScrollView.frame = bodyContainerView.bounds }
+        if middleScrollView.frame != bodyContainerView.bounds { middleScrollView.frame = bodyContainerView.bounds }
 
         let isAlert = (viewModel.kind == .alert)
         if isAlert {
@@ -787,7 +928,11 @@ public final class PeekContainerController: NSViewController {
             }
         } else {
             let middleH = viewModel.isNewsVisible ? bodyH : fullBodyH
-            middleScrollView.fitDocument { _ in middleH }
+            let free = middleScrollView.contentSize
+            let targetSize = CGSize(width: free.width, height: max(free.height, middleH))
+            if middleView.frame.size != targetSize {
+                middleScrollView.fitDocument { _ in middleH }
+            }
         }
         let middleW = middleView.frame.width
         let middleH = middleView.frame.height
@@ -800,25 +945,34 @@ public final class PeekContainerController: NSViewController {
         }
 
         if isAlert {
-            alertPreviewView.frame = middleView.bounds
+            if alertPreviewView.frame != middleView.bounds {
+                alertPreviewView.frame = middleView.bounds
+            }
         } else {
-            overviewContainerView.frame = middleView.bounds
+            if overviewContainerView.frame != middleView.bounds {
+                overviewContainerView.frame = middleView.bounds
+            }
             // The drawing has the measures of the whole panel: beside a scroll bar it is there whole and a little smaller.
             let stage = CGSize(width: panelW, height: PeekStageCanvasView.stageHeight)
             let stageH = stage.height * middleW / panelW
-            stageCanvasView.frame = CGRect(x: 0, y: 0, width: middleW, height: stageH)
+            let stageFrame = CGRect(x: 0, y: 0, width: middleW, height: stageH)
+            if stageCanvasView.frame != stageFrame { stageCanvasView.frame = stageFrame }
             if stageCanvasView.bounds.size != stage { stageCanvasView.setBoundsSize(stage) }
-            overviewLowerView.frame = CGRect(
+            let lowerFrame = CGRect(
                 x: 0,
                 y: stageH,
                 width: middleW,
                 height: max(0, middleH - stageH)
             )
-            bookAndNewsView.frame = middleView.bounds
+            if overviewLowerView.frame != lowerFrame { overviewLowerView.frame = lowerFrame }
+            if bookAndNewsView.frame != middleView.bounds {
+                bookAndNewsView.frame = middleView.bounds
+            }
         }
 
         let cmdY = headerH + bodyH
-        commandBarView.frame = CGRect(x: 0, y: cmdY, width: panelW, height: cmdAndFootH)
+        let cmdFrame = CGRect(x: 0, y: cmdY, width: panelW, height: cmdAndFootH)
+        if commandBarView.frame != cmdFrame { commandBarView.frame = cmdFrame }
 
         if let menu = moreMenuView {
             let size = menu.intrinsicContentSize

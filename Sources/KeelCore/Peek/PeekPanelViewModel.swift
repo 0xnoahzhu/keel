@@ -1305,6 +1305,23 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
         self.dragSessionStartOrigin = dragSessionStartOrigin
         self.alertPreviewChartIntervalId = alertPreviewChartIntervalId
     }
+    /// True when only drag placement (`floatingOrigin` / `dragSessionStartOrigin`) differs (`A235`).
+    internal func hasSameContent(as other: PeekWorkspaceState) -> Bool {
+        preferredTab == other.preferredTab
+            && selectedRange == other.selectedRange
+            && contractPictureMode == other.contractPictureMode
+            && previewedOptionContract == other.previewedOptionContract
+            && isPreviewOfChain == other.isPreviewOfChain
+            && focusedChainCursor == other.focusedChainCursor
+            && multiSelectionAnchorId == other.multiSelectionAnchorId
+            && isFirstUseHintDismissed == other.isFirstUseHintDismissed
+            && sessionOrderPlacedAtById == other.sessionOrderPlacedAtById
+            && fillQuotes == other.fillQuotes
+            && fillQuoteAskedFor == other.fillQuoteAskedFor
+            && returnedReadings == other.returnedReadings
+            && alertPreviewChartIntervalId == other.alertPreviewChartIntervalId
+            && pinnedPreviewSelection == other.pinnedPreviewSelection
+    }
 }
 
 // MARK: - Resolved Target, `PeekPanelViewModel`, & Replay `"This Moment"` Card
@@ -1389,6 +1406,56 @@ public struct PeekPanelViewModel: Sendable, Hashable, Codable {
     public let alertPreview: PeekAlertPreviewViewModel?
     /// Something the open tab shows has neither arrived nor been refused.
     public let isWaitingForMarket: Bool
+
+    /// Returns a copy with updated layout geometry and title-bar drag tooltip without rebuilding content (`A235`).
+    internal func withPlacement(layout: PeekLayoutGeometry, dragTooltip: String) -> PeekPanelViewModel {
+        let updatedTitleBar = titleBar.dragTooltip == dragTooltip
+            ? titleBar
+            : PeekTitleBarViewModel(
+                glyphName: titleBar.glyphName,
+                glyphTone: titleBar.glyphTone,
+                title: titleBar.title,
+                kindLabel: titleBar.kindLabel,
+                hasOpenButton: titleBar.hasOpenButton,
+                openTooltip: titleBar.openTooltip,
+                dragTooltip: dragTooltip
+            )
+        return PeekPanelViewModel(
+            isOpen: isOpen,
+            isDocked: layout.isDocked,
+            isFloating: layout.isFloating,
+            isLockedRedacted: isLockedRedacted,
+            layout: layout,
+            kind: kind,
+            target: target,
+            accessibilityLabel: accessibilityLabel,
+            panelWidth: panelWidth,
+            panelHeight: panelHeight,
+            bodyHeight: bodyHeight,
+            activeTab: activeTab,
+            isOverviewVisible: isOverviewVisible,
+            isBookVisible: isBookVisible,
+            isNewsVisible: isNewsVisible,
+            isDetailsVisible: isDetailsVisible,
+            usesScrollShadowOnActiveTab: usesScrollShadowOnActiveTab,
+            titleBar: updatedTitleBar,
+            head: head,
+            tabRow: tabRow,
+            stage: stage,
+            optionTimeLeftStrip: optionTimeLeftStrip,
+            overviewFacts: overviewFacts,
+            severalTable: severalTable,
+            bookTab: bookTab,
+            newsItems: newsItems,
+            newsSourceCaption: newsSourceCaption,
+            detailGroups: detailGroups,
+            commandBar: commandBar,
+            footer: footer,
+            openReturnAction: openReturnAction,
+            alertPreview: alertPreview,
+            isWaitingForMarket: isWaitingForMarket
+        )
+    }
 
     public init(
         isOpen: Bool,
@@ -1588,13 +1655,47 @@ extension KeelStore {
         let now = clock.now
         if let cached = cachedPeekPanelEntry,
            isCurrent(version: cached.version, builtAt: cached.now, now: now),
-           cached.width == windowWidth,
-           cached.height == windowHeight,
            cached.isReplaying == replayEngine.isReplaying,
            cached.moment == moment,
-           cached.isOpen == overlays.isPeekOpen,
-           cached.isFloating == overlays.isPeekFloating {
-            return cached.vm
+           cached.isOpen == overlays.isPeekOpen {
+            let activeFloatingOrigin: PeekPanelPoint? = overlays.isPeekFloating ? peekState.floatingOrigin : nil
+            let cachedOrigin: PeekPanelPoint? = cached.isFloating
+                ? PeekPanelPoint(x: cached.vm.layout.panelRect.x, y: cached.vm.layout.panelRect.y)
+                : nil
+            if cached.width == windowWidth,
+               cached.height == windowHeight,
+               cached.isFloating == overlays.isPeekFloating,
+               cachedOrigin == activeFloatingOrigin {
+                return cached.vm
+            }
+            let layout = PeekLayoutGeometry.compute(
+                isOpen: overlays.isPeekOpen,
+                floatingOrigin: activeFloatingOrigin,
+                panelHeight: cached.vm.panelHeight,
+                windowWidth: windowWidth,
+                windowHeight: windowHeight,
+                isSidebarVisible: isSidebarVisible,
+                page: navigation.page,
+                displayMode: navigation.activeDisplayMode,
+                portfolioTab: portfolioState.activeTab,
+                columnLayout: portfolioState.columnLayout,
+                isWhatIfOpen: isWhatIfOpen
+            )
+            let isDockedNow = overlays.isPeekOpen && (activeFloatingOrigin == nil)
+            let dragTip = localizer.string(isDockedNow ? "peek.bar.dragDocked" : "peek.bar.dragFloating")
+            let patched = cached.vm.withPlacement(layout: layout, dragTooltip: dragTip)
+            cachedPeekPanelEntry = (
+                cached.version,
+                cached.now,
+                windowWidth,
+                windowHeight,
+                cached.isReplaying,
+                cached.moment,
+                cached.isOpen,
+                overlays.isPeekFloating,
+                patched
+            )
+            return patched
         }
         viewModelBuildCount &+= 1
         let activeFloatingOrigin: PeekPanelPoint? = overlays.isPeekFloating ? peekState.floatingOrigin : nil
@@ -1971,7 +2072,6 @@ extension KeelStore {
         guard overlays.isPeekOpen else { return }
         let vm = peekPanelViewModel(windowWidth: windowWidth, windowHeight: windowHeight)
         peekState.dragSessionStartOrigin = PeekPanelPoint(x: vm.layout.panelRect.x, y: vm.layout.panelRect.y)
-        notifyT16StateChanged()
     }
 
     /// Updates a title-bar drag by `(deltaX, deltaY)` from the drag start; detaches to float once movement exceeds `3 pt` (`PANEL.md` R2).
@@ -1995,14 +2095,15 @@ extension KeelStore {
             windowWidth: windowWidth,
             windowHeight: windowHeight
         )
+        let becameFloating = !overlays.isPeekFloating
+        guard becameFloating || peekState.floatingOrigin != clamped else { return }
         peekState.floatingOrigin = clamped
-        setT17PeekOverlayFlags(isOpen: true, isFloating: true, isMoreMenuOpen: overlays.isPeekMoreMenuOpen)
+        setT17PeekFloatingDuringDrag()
     }
 
     public func endPeekTitleBarDrag() {
         let act = LoggedAct(log, "end-peek-title-bar-drag"); defer { act.end() }
         peekState.dragSessionStartOrigin = nil
-        notifyT16StateChanged()
     }
 
     /// Directly floats the Peek panel to `origin`, clamped inside the window bounds (`PANEL.md` R2).

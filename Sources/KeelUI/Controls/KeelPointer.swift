@@ -27,6 +27,18 @@ public enum KeelPointer {
     }
 
     private static var userScrollDepth = 0
+    private static var reparentingDepth = 0
+
+    /// True while a live view subtree is moving directly between two windows (e.g. docked Peek card entering or leaving
+    /// `PeekFloatingPanel`), so transient `window == nil` transitions do not cancel an active drag or tear down Liquid Glass (`A235`).
+    public static var isReparentingBetweenWindows: Bool { reparentingDepth > 0 }
+
+    /// Runs `body` while marking transient `window == nil` transitions as an intentional cross-window move (`A235`).
+    public static func withWindowReparenting<T>(_ body: () -> T) -> T {
+        reparentingDepth += 1
+        defer { reparentingDepth = max(0, reparentingDepth - 1) }
+        return body()
+    }
 
     /// True while the window is delivering a real user scroll-wheel or scroller event (`PLAN.md` A182).
     public static var isDeliveringUserScroll: Bool { userScrollDepth > 0 }
@@ -87,7 +99,7 @@ public final class KeelPressEnd: NSView {
             NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: old)
             observedWindow = nil
         }
-        if newWindow == nil { onEnd(true) }
+        if newWindow == nil, !KeelPointer.isReparentingBetweenWindows { onEnd(true) }
         super.viewWillMove(toWindow: newWindow)
     }
 
@@ -98,7 +110,7 @@ public final class KeelPressEnd: NSView {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(windowDidResignKey(_:)), name: NSWindow.didResignKeyNotification, object: window
             )
-        } else {
+        } else if !KeelPointer.isReparentingBetweenWindows {
             onEnd(true)
         }
     }

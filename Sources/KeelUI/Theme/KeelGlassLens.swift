@@ -142,6 +142,7 @@ public final class KeelGlassLens: NSView, KeelThemeable {
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil, KeelPointer.isReparentingBetweenWindows { return }
         updateLook()
     }
 

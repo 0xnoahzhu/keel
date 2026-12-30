@@ -6305,8 +6305,15 @@ public final class KeelStore {
     // MARK: - T17 Space Quick Look (Peek) State & Internal Hooks
 
     public var peekState: PeekWorkspaceState = PeekWorkspaceState() {
-        didSet { cachedPeekPanelEntry = nil }
+        didSet {
+            if !peekState.hasSameContent(as: oldValue) {
+                cachedPeekPanelEntry = nil
+            }
+        }
     }
+
+    /// Lightweight placement hook for active Peek title-bar drags so moving the card does not notify unrelated pages (`A235`).
+    public var onPeekPlacementChanged: ((_ becameFloating: Bool) -> Void)?
 
     internal func setT17PeekOverlayFlags(
         isOpen: Bool,
@@ -6317,6 +6324,12 @@ public final class KeelStore {
         overlays.isPeekFloating = isOpen && isFloating
         overlays.isPeekMoreMenuOpen = isOpen && isMoreMenuOpen
         bumpVersion()
+    }
+
+    internal func setT17PeekFloatingDuringDrag() {
+        let becameFloating = !overlays.isPeekFloating
+        overlays.isPeekFloating = overlays.isPeekOpen
+        onPeekPlacementChanged?(becameFloating)
     }
 
     internal func setT17SelectionAndMulti(

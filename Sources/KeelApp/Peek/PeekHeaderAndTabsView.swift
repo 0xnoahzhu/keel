@@ -198,6 +198,18 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     public var titleBar: PeekTitleBarViewModel {
         didSet {
             guard titleBar != oldValue else { return }
+            let onlyDragTooltipChanged = titleBar.glyphName == oldValue.glyphName
+                && titleBar.glyphTone == oldValue.glyphTone
+                && titleBar.title == oldValue.title
+                && titleBar.kindLabel == oldValue.kindLabel
+                && titleBar.hasOpenButton == oldValue.hasOpenButton
+                && titleBar.openTooltip == oldValue.openTooltip
+            if onlyDragTooltipChanged {
+                if hoveredPart == .titleBar {
+                    toolTip = tooltipForPart(.titleBar)
+                }
+                return
+            }
             recomputeHitRects()
             syncGlassControls(openChanged: true)
             setNeedsDisplay(CGRect(x: 0, y: 0, width: bounds.width, height: Self.titleBarHeight))
@@ -308,7 +320,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     private var hoveredPart: HoverPart = .none
     private var pressedPart: HoverPart = .none
     private var sessionBadgeRect: CGRect = .zero
-    private var isDraggingTitleBar = false
+    internal private(set) var isDraggingTitleBar = false
     private var dragStartScreenPoint: CGPoint = .zero
     private var trackingAreaRef: NSTrackingArea?
 
@@ -412,6 +424,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if KeelPointer.isReparentingBetweenWindows { return }
         updateRangeColors()
         syncGlassControls()
     }
@@ -433,6 +446,11 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         syncGlassControls()
         needsDisplay = true
         return true
+    }
+
+    internal func cancelTitleBarDragIfActive() {
+        guard isDraggingTitleBar else { return }
+        cancelPointerAndDragState(clearHover: false)
     }
 
     private func cancelPointerAndDragState(clearHover: Bool) {
@@ -961,6 +979,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             isDraggingTitleBar = true
             dragStartScreenPoint = NSEvent.mouseLocation
             onBeginTitleDrag?()
+            return
         } else if case .rightSegment(let segId) = hit,
                   let selectedIdx = tabRow.rightSegments.firstIndex(where: \.isSelected),
                   let hitIdx = rightSegmentHitRects.firstIndex(where: { $0.id == segId }) {
@@ -1006,7 +1025,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             isDraggingTitleBar = false
             pressedPart = .none
             onEndTitleDrag?()
-            needsDisplay = true
             return
         }
 

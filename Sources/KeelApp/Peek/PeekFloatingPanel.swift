@@ -27,12 +27,12 @@ public final class PeekFloatingPanel: NSPanel {
         NSWindow.didResignMainNotification
     ]
 
-    public init(contentRect: CGRect) {
+    public init(contentRect: CGRect, defer flag: Bool = true) {
         super.init(
             contentRect: contentRect,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
-            defer: true
+            defer: flag
         )
         isFloatingPanel = true
         level = .floating
@@ -110,8 +110,11 @@ public final class PeekFloatingPanel: NSPanel {
     func notifyGlassOfKeyAppearanceChange() {
         let keyStateSel = NSSelectorFromString("_windowChangedKeyState")
         func notifyGlass(in view: NSView) {
-            if view is NSGlassEffectView, view.responds(to: keyStateSel) {
-                view.perform(keyStateSel)
+            if view is NSGlassEffectView {
+                if view.responds(to: keyStateSel) {
+                    view.perform(keyStateSel)
+                }
+                view.needsDisplay = true
             }
             for child in view.subviews {
                 notifyGlass(in: child)
@@ -119,10 +122,7 @@ public final class PeekFloatingPanel: NSPanel {
         }
         if let contentView {
             notifyGlass(in: contentView)
-            contentView.needsLayout = true
-            contentView.needsDisplay = true
         }
-        viewsNeedDisplay = true
     }
 
     /// Computes the screen-space frame corresponding to `panelRect` (flipped top-left workspace coordinates) inside `hostWindow`.
@@ -154,7 +154,12 @@ public final class PeekFloatingPanel: NSPanel {
             forWorkspacePanelRect: workspacePanelRect,
             inHostWindow: hostWindow
         )
-        setFrame(targetScreenFrame, display: hostWindow.isVisible)
+        guard frame != targetScreenFrame else { return }
+        if frame.size == targetScreenFrame.size {
+            setFrameOrigin(targetScreenFrame.origin)
+        } else {
+            setFrame(targetScreenFrame, display: false)
+        }
     }
 
     override public func sendEvent(_ event: NSEvent) {
