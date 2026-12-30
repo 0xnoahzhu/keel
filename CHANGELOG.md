@@ -3,6 +3,14 @@
 What changed in each released version of Keel, newest first.
 Release notes in English and Simplified Chinese stay on GitHub.
 
+## 0.0.5 - 2026-12-30
+
+- Intraday charts always show all hours, and their ground is much fainter.
+- A filled order is never called cancelled, and a cancelled one is told at once.
+- Keel connects even when IBKR sends no list of finished orders.
+- Portfolio columns follow the pointer; a click on a heading moves nothing.
+- A double-click on a quantity opens the stock and no longer edits it.
+
 ## 0.0.4 - 2026-12-29
 
 - Update only downloads; Keel restarts when you press Restart to Update.
