@@ -1060,7 +1060,7 @@ const PK = {
   pxWord: (o) => PK.lvl(o).word,
   // the day line of a symbol (5-minute bars of the trade date, as the chart part's mini mode draws it) with an order's level kept in range and drawn dashed
   ordLine: (A, o, w, h) => {
-    const st = A.st, rp = st.replay, q = A.q(o.sym) || KD.quote(o.sym, 0), ext = !st.chart || st.chart.ext !== false;
+    const st = A.st, rp = st.replay, q = A.q(o.sym) || KD.quote(o.sym, 0), ext = true;
     const lp = PK.lvl(o).px;
     return A.memo('pk.ol.' + o.id, [rp.on && rp, q.last, lp, ext], () => {
       let b = KD.bars(o.sym, '5m', rp.on ? { day: rp.day, until: rp.minute } : {});

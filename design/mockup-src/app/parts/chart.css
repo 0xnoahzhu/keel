@@ -29,7 +29,6 @@
 .keel .ch-bar .ch-chev use{display:none}
 .keel .ch-pull{height:var(--h-ctl-s);padding:0 22px 0 8px;border-radius:999px;font-size:13px;flex:none}
 .keel .ch-bar .ch-strip{height:var(--h-ctl-s)}
-.keel .ch-bar .ch-ext-btn{height:var(--h-ctl-s);padding:0 10px;font-size:13px;flex:none}
 .keel .ch-tail{margin-left:auto;display:flex;align-items:center;gap:6px;min-width:0}
 .keel .ch-ro{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:0 10px;flex:none;height:24px;padding:0 10px;font-size:12px;white-space:nowrap;overflow:hidden}
 .keel .ch-ro > *{flex:none;line-height:24px}
@@ -40,7 +39,7 @@
 .keel .ch-mak{flex:none}
 .keel .ch-plot{position:relative;flex:none;width:100%}
 .keel .ch-svg{position:absolute;left:0;top:0;display:block;overflow:hidden}
-.keel .ch-band{fill:var(--sunk)}
+.keel .ch-band{fill:var(--qp-band)}
 .keel .ch-txl{position:absolute;inset:0;pointer-events:none}
 .keel .ch-tx{position:absolute;font-size:11px;line-height:14px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .keel .ch-sept{color:var(--text);font-weight:600}

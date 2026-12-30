@@ -195,7 +195,7 @@ const vals = (A, opts) => {
   const o = opts || {}, st = A.st, S = st.chart, id = o.id || 'main', mode = o.mode === 'tile' || o.mode === 'mini' ? o.mode : 'full';
   const sym = o.sym && KD.SY[o.sym] ? o.sym : st.nav.sym, me = inst(st, id);
   const rawIv = o.interval || me.iv || '5m', iv = IV[rawIv] ? rawIv : '5m', range = o.range !== undefined ? o.range : (me.range && RBY[me.range] ? me.range : null);
-  const ext = S.ext !== false;
+  const ext = true; // every intraday chart shows all hours (the owner, 2026-12-30, A243)
   const q = A.q(sym) || KD.quote(sym, 0), y = KD.SY[sym], dp = F.dp(sym), rp = st.replay, up = st.conn.up, gate = A.can.trade;
   const ps = o.priceState || null, noLive = !!ps && !ps.showQuote, psDelayed = !!ps && ps.state === 'delayed';
   const isIdx = y.type === 'IND', barExt = ext && !isIdx, delayed = ps ? psDelayed : y.dataType === 'delayed', frozen = ps ? ps.state === 'frozen' : !!q.frozen, ses = KA.session(A);
@@ -354,12 +354,12 @@ const labelVals = (A, l, f, sym, id, dp, gate, tile) => {
     pick: () => {}};
 };
 
-// 3k: four glass groups (Range | Interval + More | Tools | Extended Hours), separated by equal 16 px gaps; measured collapse by room W
+// 3k: three glass groups (Range | Interval + More | Tools), separated by equal 16 px gaps; measured collapse by room W
 const segW = s => Math.max(36, Math.ceil(s.length * 7.8 + 18));
 const moreW = s => Math.max(54, Math.ceil(s.length * 7.8 + 31));
 const pullW = s => Math.max(66, Math.ceil(s.length * 7.8 + 34));
 const RANGE_SEG_W = RANGES.reduce((a, r) => a + segW(r.label), 0);
-const TOOLS_FULL_W = 256, TOOLS_PULL_W = 68, EXT_W = 118, BAR_FIXED = 3 * 16 + 20 + 4; // 3 gaps (48) + bar padding (20) + 4 px margin
+const TOOLS_FULL_W = 256, TOOLS_PULL_W = 68, BAR_FIXED = 2 * 16 + 20 + 4; // 2 gaps (32) + bar padding (20) + 4 px margin
 
 const barVals = (A, id, iv, range, ext, rp, ivOpen, rangeOpen, W) => {
   const S = A.st.chart, me = inst(A.st, id), pins = (S.pins || []).filter(p => IV[p] && !IV[p].fixed);
@@ -379,7 +379,7 @@ const barVals = (A, id, iv, range, ext, rp, ivOpen, rangeOpen, W) => {
     const shown = cal.concat(pinShow), inBar = shown.includes(iv), mLab = inBar ? 'More' : ivLabel(iv);
     return shown.reduce((a, p) => a + segW(ivLabel(p)), 0) + moreW(mLab);
   };
-  const need = () => rW + ivW() + tW + EXT_W + BAR_FIXED + extraW;
+  const need = () => rW + ivW() + tW + BAR_FIXED + extraW;
   // order of giving way (3k): (1) range -> pull-down; (2) unpinned calendar intervals Q,Y then W,M then D -> More; (3) Indicators/Measure/Patterns -> Tools; (4) pinned intervals from the right
   if (need() > W) {rangeMode = 'pull'; rW = rPullW;}
   if (need() > W) cal = ['D', 'W', 'M'];
@@ -402,7 +402,6 @@ const barVals = (A, id, iv, range, ext, rp, ivOpen, rangeOpen, W) => {
     toolsOpen: e => at(e, [{label: 'Indicators', sub: indItems()}, {label: 'Measure', sub: measItems()}, {label: 'Patterns', sub: patItems()}]),
     toolsCls: 'pull ch-pull ch-tpull' + (tool ? ' on' : ''),
     measCls: 'pull ch-pull' + (/ruler|range/.test(tool) ? ' on' : ''), patCls: 'pull ch-pull' + (tool && !/ruler|range/.test(tool) ? ' on' : ''),
-    extCls: 'btn sm ch-ext-btn' + (ext ? ' on' : ''), extTip: (ext ? 'Hide' : 'Show') + ' the bars outside regular hours: Early, Overnight, Pre-market, After-hours and Weekend', ext: () => A.put('chart', s => ({ext: s.ext === false})),
     hasTail: !!tool || rp.on,
     hasTool: !!tool, toolText: tool ? (/ruler|range/.test(tool) ? 'Drag on the chart to measure.' : 'Drag across the bars of the pattern.') + ' Esc leaves the tool.' : '', clear: () => putInst(A, id, {tool: null, draw: null}),
     replaying: rp.on, replayText: rp.on ? 'Replaying ' + KD.dayInfo(rp.day).label : '',
@@ -418,7 +417,6 @@ const chartMenu = (A, id, sym, iv, isIdx, gate, q, f, e) => {
     {sep: true},
     {label: 'Zoom In', run: () => {const m0 = inst(A.st, id); putInst(A, id, {range: null, baseWant: m0.range ? f.n : (m0.baseWant || 0), zoom: (m0.zoom || 0) + 1});}},
     {label: 'Zoom Out', run: () => {const m0 = inst(A.st, id); putInst(A, id, {range: null, baseWant: m0.range ? f.n : (m0.baseWant || 0), zoom: (m0.zoom || 0) - 1});}},
-    {label: 'Extended Hours', chk: A.st.chart.ext !== false, run: () => A.put('chart', s => ({ext: s.ext === false}))},
     {label: 'Unpin Bar', off: !inst(A.st, id).pin, run: () => putInst(A, id, {pin: null})},
   ];
 };
