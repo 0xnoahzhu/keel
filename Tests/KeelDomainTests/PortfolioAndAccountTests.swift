@@ -475,7 +475,7 @@ struct PortfolioAndAccountTests {
         layout = layout.showing(.dayPnL)
         #expect(layout.width(for: .dayPnL) == 640.0)
         layout = layout.resizing(.dayPnL, to: 12)
-        #expect(layout.width(for: .dayPnL) == PortfolioColumnId.dayPnL.defaultWidth)
+        #expect(layout.width(for: .dayPnL) == PortfolioColumnId.minColumnWidth)
     }
 
     // MARK: - 4. Full-Close Working-Stop Cancel List vs Partial Reduce

@@ -154,13 +154,13 @@ struct PortfolioPageTests {
         #expect(await store.performUndo() == true)
         #expect(store.portfolioState.columnLayout.visibleColumns == initialOrder)
 
-        // 5. Right-edge column resize clamps strictly to [defaultWidth ... 640 pt], Esc reverts, double-click resets to default
+        // 5. Right-edge column resize clamps to [minColumnWidth ... 640 pt], Esc reverts, double-click resets to default
         let defaultLastW = PortfolioColumnId.last.defaultWidth
         pvc.tableView.onBeginColumnResize?(.last, 260.0)
         pvc.tableView.onUpdateColumnResize?(1_200.0) // far past 640 pt cap
         #expect(store.portfolioState.columnLayout.width(for: .last) == 640.0)
-        pvc.tableView.onUpdateColumnResize?(20.0) // below defaultWidth floor
-        #expect(store.portfolioState.columnLayout.width(for: .last) == defaultLastW)
+        pvc.tableView.onUpdateColumnResize?(20.0) // below minColumnWidth floor
+        #expect(store.portfolioState.columnLayout.width(for: .last) == PortfolioColumnId.minColumnWidth)
 
         // Escape cancels active resize back to previous width
         pvc.tableView.onUpdateColumnResize?(520.0)

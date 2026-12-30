@@ -417,6 +417,20 @@ public final class PortfolioPageViewController: NSViewController {
                 await self.store.endPortfolioColumnResize(cancelled: cancelled)
             }
         }
+        tableView.onCommitColumnWidths = { [weak self] col, widths, displayedWidth in
+            guard let self, let staged = self.store.stagePortfolioColumnWidths(widths) else { return }
+            Task { @MainActor in
+                await self.store.persistPortfolioColumnWidths(
+                    column: col,
+                    previousLayout: staged.previous,
+                    nextLayout: staged.next,
+                    displayedWidth: displayedWidth
+                )
+            }
+        }
+        tableView.onSortColumn = { [weak self] col in
+            self?.store.togglePortfolioSort(column: col)
+        }
         tableView.onResetColumnWidth = { [weak self] col in
             guard let self else { return }
             Task { @MainActor in

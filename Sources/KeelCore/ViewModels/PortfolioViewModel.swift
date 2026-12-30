@@ -1296,8 +1296,8 @@ extension KeelStore {
         await applyPortfolioColumnLayout(next, noteText: note)
     }
 
-    public func beginPortfolioColumnResize(column: PortfolioColumnId, startX: Double) {
-        let w0 = portfolioState.columnLayout.width(for: column)
+    public func beginPortfolioColumnResize(column: PortfolioColumnId, startX: Double, shownWidth: Double? = nil) {
+        let w0 = shownWidth ?? portfolioState.columnLayout.width(for: column)
         portfolioState.columnResize = PortfolioColumnResizeSession(
             column: column,
             startX: startX,
@@ -1306,6 +1306,44 @@ extension KeelStore {
             previousLayout: portfolioState.columnLayout
         )
         notifyT16StateChanged()
+    }
+
+    /// Applies a finished interactive column-edge resize immediately on the main actor (preventing any
+    /// frame between mouse-up and persistence) and returns the previous layout so the caller can persist
+    /// it as a single undo step (`A241` P3, P5).
+    @discardableResult
+    public func stagePortfolioColumnWidths(
+        _ widths: [PortfolioColumnId: Double]
+    ) -> (previous: PortfolioColumnLayout, next: PortfolioColumnLayout)? {
+        portfolioState.columnResize = nil
+        let previous = portfolioState.columnLayout
+        let next = previous.settingWidths(widths)
+        guard next != previous else { return nil }
+        portfolioState.columnLayout = next
+        notifyT16StateChanged()
+        return (previous, next)
+    }
+
+    /// Persists a staged column layout resize as one undo step (`A241` P3, P5).
+    public func persistPortfolioColumnWidths(
+        column: PortfolioColumnId,
+        previousLayout: PortfolioColumnLayout,
+        nextLayout: PortfolioColumnLayout,
+        displayedWidth: Double
+    ) async {
+        let act = LoggedAct(log, "commit-portfolio-column-widths", ["column": String(describing: column)]); defer { act.end() }
+        guard nextLayout != previousLayout else { return }
+        let widthInt = Int(displayedWidth.rounded())
+        let noteText = "\(column.label) is \(widthInt) px wide."
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
+        if let updated = (await log.attempt("set portfolio column layout") {
+            try await settingsStore.setPortfolioColumnLayout(nextLayout, noteText: noteText)
+        }) {
+            applyLoadedSettings(updated)
+        } else {
+            portfolioState.columnLayout = nextLayout
+        }
+        await refreshT16UndoAndWatchlists()
     }
 
     public func updatePortfolioColumnResize(currentX: Double) {
@@ -2353,14 +2391,15 @@ extension KeelStore {
                 let dir = (portfolioState.sort?.column == col) ? portfolioState.sort?.direction : nil
                 let colLabel = col.localizedLabel(using: localizer)
                 let tip = col.helpText(using: localizer) ?? localizer.format("portfolio.sortDragColTip", colLabel)
+                let hasCustom = portfolioState.columnLayout.customWidths[col] != nil
                 headers.append(
                     PortfolioPositionsHeaderCellViewModel(
                         id: "pf-th-\(col.rawValue)",
                         columnId: col,
                         editableColumn: col == .quantity && editMode ? .quantity : nil,
                         label: colLabel,
-                        width: portfolioState.columnLayout.width(for: col) + (col == .symbol ? contractNameRoom : 0),
-                        hasCustomWidth: portfolioState.columnLayout.customWidths[col] != nil,
+                        width: portfolioState.columnLayout.width(for: col) + ((col == .symbol && !hasCustom) ? contractNameRoom : 0),
+                        hasCustomWidth: hasCustom,
                         isNumeric: col.isNumeric,
                         isPinnedFirst: idx == 0,
                         isMovable: !col.isPinnedFirst,
@@ -2936,7 +2975,7 @@ extension KeelStore {
             topHintText: topHint,
             isColumnsButtonEnabled: scenario == nil,
             columnsButtonDisabledReason: scenario != nil ? localizer.string("portfolio.columnsWhatIfBlocked") : nil,
-            hasDefaultColumns: portfolioState.columnLayout.isDefault,
+            hasDefaultColumns: portfolioState.columnLayout.hasDefaultColumns,
             activeColumnDragLabel: dragSourceCol?.localizedLabel(using: localizer),
             activeColumnDragDropLineX: dragSourceCol != nil ? activeDrag?.dropLineX : nil
         )

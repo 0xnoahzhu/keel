@@ -1023,6 +1023,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
                     model: model,
                     isEmbeddedInSidebar: isEmbeddedInSidebar,
                     resizeGripToolTip: gripTip,
+                    clock: store.clock,
                     theme: theme
                 )
                 wireHeaderButtonCallbacks(btn)
@@ -1070,9 +1071,19 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         button.onResizeStart = { [weak self] colId, xInSelf in
             guard let self else { return }
             self.store.setWatchlistSidebarWidth(self.containerWidthInt)
-            let shown = self.resolvedColumnLayout.widthsByColumn[colId]
+            let current = self.resolvedColumnLayout
+            let shown = current.widthsByColumn[colId]
+            let (_, symNeed) = self.rowsView.neededRoom()
+            let otherSum = current.widthsByColumn.filter { $0.key != .symbol }.values.reduce(0, +)
+            let minSym = max(WatchlistColumnId.symbol.minWidth, symNeed)
+            let availRoom = max(0, Int(self.rowsWidth) - WatchlistColumnLayout.horizontalPadding - otherSum - minSym)
             self.gestures.add {
-                await self.store.beginWatchlistColumnResize(column: colId, startX: Double(xInSelf), shownWidth: shown)
+                await self.store.beginWatchlistColumnResize(
+                    column: colId,
+                    startX: Double(xInSelf),
+                    shownWidth: shown,
+                    maxAvailableRoom: availRoom
+                )
                 self.applySyncedState()
             }
         }
@@ -1868,10 +1879,14 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
         case movingOrClicking
     }
 
+    private static let resizeThresholdPoints: CGFloat = 2.0
+    private let clock: any KeelClock
     private var dragMode: DragMode = .none
-    /// Where the head was pressed, and whether the pointer has gone far enough since to move the column.
+    /// Where the head was pressed, and whether the pointer has gone far enough since to move or resize the column.
     private var pressedX: CGFloat = 0
     private var movesColumn = false
+    private var hasExceededResizeThreshold = false
+    private var pendingEdgeSortTask: Task<Void, Never>?
     private var isHovered = false
     private var isGripHovered = false
     private var trackingAreaRef: NSTrackingArea?
@@ -1880,17 +1895,47 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
         model: ListPaneView.ColumnHeaderItem,
         isEmbeddedInSidebar: Bool,
         resizeGripToolTip: String,
+        clock: any KeelClock = SystemClock(),
         theme: KeelTheme
     ) {
         self.model = model
         self.isEmbeddedInSidebar = isEmbeddedInSidebar
         self.resizeGripToolTip = resizeGripToolTip
+        self.clock = clock
         self.theme = theme
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(model.accessibilityLabel)
         toolTip = model.tooltip
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            pendingEdgeSortTask?.cancel()
+            pendingEdgeSortTask = nil
+        }
+    }
+
+    private func cancelPendingEdgeSort() {
+        pendingEdgeSortTask?.cancel()
+        pendingEdgeSortTask = nil
+    }
+
+    private func scheduleEdgeSort(column: WatchlistColumnId) {
+        cancelPendingEdgeSort()
+        let clock = self.clock
+        pendingEdgeSortTask = Task { @MainActor [weak self] in
+            do {
+                try await clock.sleep(for: .milliseconds(250))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.pendingEdgeSortTask = nil
+            self.onSortClicked?(column)
+        }
     }
 
     @available(*, unavailable)
@@ -1951,6 +1996,7 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
     }
 
     override func mouseDown(with event: NSEvent) {
+        cancelPendingEdgeSort()
         let pt = convert(event.locationInWindow, from: nil)
         if event.modifierFlags.contains(.control), let parent = superview {
             onRightClick?( convert(pt, to: parent) )
@@ -1961,10 +2007,12 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
                 onResizeDoubleClickReset?(model.id)
                 return
             }
+            // Press moves nothing (`A241` P1): wait for > 2 pt movement before starting resize.
             dragMode = .resizing
+            hasExceededResizeThreshold = false
             letsEscTakeItBack()
             if let parent = superview {
-                onResizeStart?(model.id, convert(pt, to: parent).x)
+                pressedX = convert(pt, to: parent).x
             }
             return
         }
@@ -1985,6 +2033,11 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
         case .none:
             break
         case .resizing:
+            if !hasExceededResizeThreshold {
+                guard abs(ptInParent.x - pressedX) > Self.resizeThresholdPoints else { return }
+                hasExceededResizeThreshold = true
+                onResizeStart?(model.id, pressedX)
+            }
             onResizeUpdate?(ptInParent.x)
         case .movingOrClicking:
             if abs(ptInParent.x - 6 - pressedX) > WatchlistColumnMoveDragSession.dragThresholdPoints { movesColumn = true }
@@ -2006,11 +2059,17 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
     private func endPress(takenBack: Bool) -> Bool {
         let mode = dragMode
         dragMode = .none
+        let didResize = hasExceededResizeThreshold
+        hasExceededResizeThreshold = false
         switch mode {
         case .none:
             return false
         case .resizing:
-            onResizeEnd?(takenBack)
+            if didResize {
+                onResizeEnd?(takenBack)
+            } else if !takenBack {
+                scheduleEdgeSort(column: model.id)
+            }
         case .movingOrClicking:
             onColumnMoveEnd?(model.id, takenBack ? .takenBack : movesColumn ? .moved : .inItsPlace)
         }

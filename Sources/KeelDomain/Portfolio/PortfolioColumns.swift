@@ -164,6 +164,9 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
     /// Which of them stay away when there is no room for all, the first one first (`A150` / `TEXT-SIZES.md` §6).
     public static let firstToLeave: [PortfolioColumnId] = [.earnings, .percentOfNetLiq, .marketValue, .dilutedCost]
 
+    /// Minimum stored own-width in points for a column (`A241`); displayed widths are further floored by what head and figures need.
+    public static let minColumnWidth: Double = 16
+
     /// Maximum width in points permitted when dragging a column's right edge (`FEATURE-SPEC.md` §2).
     public static let maxColumnWidth: Double = 640
 
@@ -171,7 +174,7 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
     /// The English name, as the notes of the app are written.
     public var label: String { traits.label }
     public var group: PortfolioColumnGroup { traits.group }
-    /// Default (and minimum) column width in points (`1.16×` wider on figure columns for Menlo, `A150`).
+    /// Default column width in points (`1.16×` wider on figure columns for Menlo, `A150`).
     public var defaultWidth: Double { isNumeric ? (traits.width * 1.16).rounded() : traits.width }
     /// Symbol is permanently pinned first (`FEATURE-SPEC.md` §2).
     public var isPinnedFirst: Bool { self == .symbol }

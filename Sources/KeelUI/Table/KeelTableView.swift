@@ -13,6 +13,9 @@ public final class KeelTableView: KeelGroundView, KeelThemeable {
 
     public var columns: [KeelTableColumn] {
         didSet {
+            if !isApplyingInteractiveResize {
+                hasUserResizedColumns = false
+            }
             syncColumnPinnedIndices()
             relayoutTable()
         }
@@ -151,11 +154,19 @@ public final class KeelTableView: KeelGroundView, KeelThemeable {
 
     fileprivate struct ActiveColumnResize {
         let columnIndex: Int
+        let pressedHeadColumnId: String?
         let startPointerX: CGFloat
-        let startWidth: CGFloat
+        let initialRects: [CGRect]
+        let initialWidths: [CGFloat]
+        let previousHadUserResized: Bool
+        let availableWidth: CGFloat
+        let initiallyOverflowed: Bool
         let edge: KeelColumnResizeEdge
+        var hasExceededThreshold: Bool = false
     }
     fileprivate var activeColumnResize: ActiveColumnResize?
+    fileprivate var hasUserResizedColumns = false
+    fileprivate var isApplyingInteractiveResize = false
     fileprivate var hoveredActionKey: (rowId: String, actionId: String)?
     fileprivate var entryYFrames: [CGRect] = []
     fileprivate var resolvedColumnRects: [CGRect] = []
@@ -295,31 +306,100 @@ public final class KeelTableView: KeelGroundView, KeelThemeable {
 
     // MARK: - Layout & Column Width Calculation
 
+    fileprivate static func solveProportionalWidths(
+        ownWidths: [CGFloat],
+        minWidths: [CGFloat],
+        maxWidths: [CGFloat],
+        targetTotal: CGFloat,
+        allowShrinkBelowOne: Bool
+    ) -> [CGFloat] {
+        let n = ownWidths.count
+        guard n > 0 else { return [] }
+        if !allowShrinkBelowOne {
+            let sumAtOne = (0..<n).reduce(CGFloat(0)) { $0 + min(maxWidths[$1], max(minWidths[$1], ownWidths[$1])) }
+            if sumAtOne >= targetTotal - 0.01 {
+                return (0..<n).map { min(maxWidths[$0], max(minWidths[$0], ownWidths[$0])) }
+            }
+        } else {
+            let minSum = minWidths.reduce(CGFloat(0), +)
+            if minSum >= targetTotal - 0.01 { return minWidths }
+            let maxSum = maxWidths.reduce(CGFloat(0), +)
+            if maxSum <= targetTotal + 0.01 { return maxWidths }
+        }
+        var clampedMin = [Bool](repeating: false, count: n)
+        var clampedMax = [Bool](repeating: false, count: n)
+        var k: CGFloat = 1
+        for _ in 0..<(n * 2) {
+            var clampedSum: CGFloat = 0
+            var freeOwnSum: CGFloat = 0
+            for i in 0..<n {
+                if clampedMin[i] {
+                    clampedSum += minWidths[i]
+                } else if clampedMax[i] {
+                    clampedSum += maxWidths[i]
+                } else {
+                    freeOwnSum += max(0.001, ownWidths[i])
+                }
+            }
+            guard freeOwnSum > 0 else { break }
+            k = (targetTotal - clampedSum) / freeOwnSum
+            if !allowShrinkBelowOne && k < 1 { k = 1 }
+            var changed = false
+            for i in 0..<n where !clampedMin[i] && !clampedMax[i] {
+                let candidate = ownWidths[i] * k
+                if candidate < minWidths[i] - 0.0001 {
+                    clampedMin[i] = true
+                    changed = true
+                } else if candidate > maxWidths[i] + 0.0001 {
+                    clampedMax[i] = true
+                    changed = true
+                }
+            }
+            if !changed { break }
+        }
+        return (0..<n).map { i in
+            if clampedMin[i] { return minWidths[i] }
+            if clampedMax[i] { return maxWidths[i] }
+            return min(maxWidths[i], max(minWidths[i], ownWidths[i] * k))
+        }
+    }
+
     public func columnFrames(forTotalWidth totalWidth: CGFloat? = nil) -> [CGRect] {
         let avail = max(1, (totalWidth ?? bounds.width) - KeelMetrics.rowHorizontalInset * 2)
         guard !columns.isEmpty else { return [] }
 
-        let fixedSum = columns.reduce(CGFloat(0)) { $0 + $1.width }
-        let flexIndices = columns.enumerated().compactMap { $0.element.isFlexible ? $0.offset : nil }
+        var widths: [CGFloat]
+        if hasUserResizedColumns {
+            widths = Self.solveProportionalWidths(
+                ownWidths: columns.map(\.width),
+                minWidths: columns.map(\.minWidth),
+                maxWidths: columns.map(\.maxWidth),
+                targetTotal: avail,
+                allowShrinkBelowOne: false
+            )
+        } else {
+            let fixedSum = columns.reduce(CGFloat(0)) { $0 + $1.width }
+            let flexIndices = columns.enumerated().compactMap { $0.element.isFlexible ? $0.offset : nil }
 
-        var widths = columns.map(\.width)
-        if avail > fixedSum {
-            let extra = avail - fixedSum
-            if !flexIndices.isEmpty {
-                let share = extra / CGFloat(flexIndices.count)
-                for idx in flexIndices {
-                    widths[idx] = columns[idx].clampedWidth(widths[idx] + share)
+            widths = columns.map(\.width)
+            if avail > fixedSum {
+                let extra = avail - fixedSum
+                if !flexIndices.isEmpty {
+                    let share = extra / CGFloat(flexIndices.count)
+                    for idx in flexIndices {
+                        widths[idx] = columns[idx].clampedWidth(widths[idx] + share)
+                    }
+                } else if let firstIdx = columns.indices.first {
+                    widths[firstIdx] = columns[firstIdx].clampedWidth(widths[firstIdx] + extra)
                 }
-            } else if let firstIdx = columns.indices.first {
-                widths[firstIdx] = columns[firstIdx].clampedWidth(widths[firstIdx] + extra)
-            }
-        } else if avail < fixedSum, !flexIndices.isEmpty {
-            var deficit = fixedSum - avail
-            for idx in flexIndices where deficit > 0 {
-                let shrinkable = max(0, widths[idx] - columns[idx].minWidth)
-                let cut = min(deficit, shrinkable)
-                widths[idx] -= cut
-                deficit -= cut
+            } else if avail < fixedSum, !flexIndices.isEmpty {
+                var deficit = fixedSum - avail
+                for idx in flexIndices where deficit > 0 {
+                    let shrinkable = max(0, widths[idx] - columns[idx].minWidth)
+                    let cut = min(deficit, shrinkable)
+                    widths[idx] -= cut
+                    deficit -= cut
+                }
             }
         }
 
@@ -331,6 +411,18 @@ public final class KeelTableView: KeelGroundView, KeelThemeable {
             x += w
         }
         return rects
+    }
+
+    fileprivate func applyInteractiveColumnWidths(_ nextWidths: [CGFloat], userResized: Bool) {
+        guard nextWidths.count == columns.count else { return }
+        var updated = columns
+        for i in updated.indices {
+            updated[i].width = updated[i].clampedWidth(nextWidths[i])
+        }
+        isApplyingInteractiveResize = true
+        hasUserResizedColumns = userResized
+        columns = updated
+        isApplyingInteractiveResize = false
     }
 
     private func relayoutTable() {
@@ -540,6 +632,14 @@ public final class KeelTableView: KeelGroundView, KeelThemeable {
     /// Handles `Escape` during an active column or row drag, reverting immediately.
     @discardableResult
     public func cancelActiveDragWithEscape() -> Bool {
+        if let resize = activeColumnResize {
+            activeColumnResize = nil
+            KeelPointer.cancelDrag = nil
+            if resize.hasExceededThreshold {
+                applyInteractiveColumnWidths(resize.initialWidths, userResized: resize.previousHadUserResized)
+            }
+            return true
+        }
         if columnReorderController.cancelActiveDrag() {
             return true
         }
@@ -625,13 +725,42 @@ public final class KeelTableView: KeelGroundView, KeelThemeable {
 // MARK: - Sticky Header View
 
 private final class TableHeaderSurfaceView: NSView {
+    private static let resizeThresholdPoints: CGFloat = 2.0
     weak var owner: KeelTableView?
     private var hoveredGripColumnIndex: Int?
     private var focusedColumnIndex: Int?
     private var trackingAreaRef: NSTrackingArea?
+    private var pendingEdgeSortTask: Task<Void, Never>?
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { !isBeingClicked }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            pendingEdgeSortTask?.cancel()
+            pendingEdgeSortTask = nil
+        }
+    }
+
+    private func cancelPendingEdgeSort() {
+        pendingEdgeSortTask?.cancel()
+        pendingEdgeSortTask = nil
+    }
+
+    private func scheduleEdgeSort(columnId: String) {
+        cancelPendingEdgeSort()
+        pendingEdgeSortTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self, let owner = self.owner else { return }
+            self.pendingEdgeSortTask = nil
+            _ = owner.clickColumnHeader(id: columnId)
+        }
+    }
 
     override func accessibilityRole() -> NSAccessibility.Role? {
         .group
@@ -689,7 +818,12 @@ private final class TableHeaderSurfaceView: NSView {
 
     private func gripColumnIndex(at point: CGPoint, owner: KeelTableView) -> Int? {
         let rects = owner.resolvedColumnRects
+        let avail = max(1, owner.bounds.width - KeelMetrics.rowHorizontalInset * 2)
+        let totalW = rects.reduce(CGFloat(0)) { $0 + $1.width }
+        let isFilled = totalW <= avail + 0.5
         for (idx, col) in owner.columns.enumerated() where col.isResizable && idx < rects.count {
+            // While filled, the last column's trailing edge is the edge of the table (`A241` P5).
+            if isFilled && col.resizeEdge == .trailing && idx == owner.columns.count - 1 { continue }
             let r = rects[idx]
             guard point.y >= r.minY - 2 && point.y <= r.maxY + 2 else { continue }
             let edgeX = (col.resizeEdge == .leading) ? r.minX : r.maxX
@@ -729,20 +863,34 @@ private final class TableHeaderSurfaceView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        cancelPendingEdgeSort()
         guard let owner else { return }
         let pt = convert(event.locationInWindow, from: nil)
 
         if let gripIdx = gripColumnIndex(at: pt, owner: owner) {
             let col = owner.columns[gripIdx]
-            if event.clickCount == 2 {
+            if event.clickCount >= 2 {
                 _ = owner.resetColumnWidthToDefault(id: col.id)
                 return
             }
+            let rects = owner.resolvedColumnRects
+            guard rects.count == owner.columns.count else { return }
+            let avail = max(1, owner.bounds.width - KeelMetrics.rowHorizontalInset * 2)
+            let totalShown = rects.reduce(CGFloat(0)) { $0 + $1.width }
+            let pressedHeadIdx = rects.firstIndex(where: { $0.contains(pt) })
+            let pressedHeadId = pressedHeadIdx.flatMap { owner.columns.indices.contains($0) ? owner.columns[$0].id : nil } ?? col.id
+            KeelPointer.cancelDrag = { [weak owner] in owner?.cancelActiveDragWithEscape() ?? false }
             owner.activeColumnResize = KeelTableView.ActiveColumnResize(
                 columnIndex: gripIdx,
+                pressedHeadColumnId: pressedHeadId,
                 startPointerX: pt.x,
-                startWidth: col.width,
-                edge: col.resizeEdge
+                initialRects: rects,
+                initialWidths: owner.columns.map(\.width),
+                previousHadUserResized: owner.hasUserResizedColumns,
+                availableWidth: avail,
+                initiallyOverflowed: totalShown > avail + 0.5,
+                edge: col.resizeEdge,
+                hasExceededThreshold: false
             )
             return
         }
@@ -767,11 +915,77 @@ private final class TableHeaderSurfaceView: NSView {
         guard let owner else { return }
         let pt = convert(event.locationInWindow, from: nil)
 
-        if let resize = owner.activeColumnResize, resize.columnIndex < owner.columns.count {
+        if var resize = owner.activeColumnResize, resize.columnIndex < owner.columns.count {
             let dx = pt.x - resize.startPointerX
-            let proposed = (resize.edge == .trailing) ? (resize.startWidth + dx) : (resize.startWidth - dx)
-            let colId = owner.columns[resize.columnIndex].id
-            _ = owner.resizeColumn(id: colId, toWidth: proposed)
+            if !resize.hasExceededThreshold {
+                guard abs(dx) > Self.resizeThresholdPoints else { return }
+                resize.hasExceededThreshold = true
+                owner.activeColumnResize = resize
+            }
+            let d = resize.columnIndex
+            let n = resize.initialRects.count
+            let initialShown = resize.initialRects.map(\.width)
+            let minWidths = owner.columns.map(\.minWidth)
+            let maxWidths = owner.columns.map(\.maxWidth)
+            var nextWidths = initialShown
+
+            if resize.edge == .trailing {
+                let leftSum = initialShown[0..<d].reduce(CGFloat(0), +)
+                let wD = owner.columns[d].clampedWidth(initialShown[d] + dx)
+                nextWidths[d] = wD
+                if d + 1 < n {
+                    let rightInitial = Array(initialShown[(d + 1)..<n])
+                    let rightMin = Array(minWidths[(d + 1)..<n])
+                    let rightMax = Array(maxWidths[(d + 1)..<n])
+                    let rightInitialSum = rightInitial.reduce(CGFloat(0), +)
+                    let rightMinSum = rightMin.reduce(CGFloat(0), +)
+                    let rightWidths: [CGFloat]
+                    if !resize.initiallyOverflowed {
+                        let targetRight = max(rightMinSum, resize.availableWidth - leftSum - wD)
+                        rightWidths = KeelTableView.solveProportionalWidths(
+                            ownWidths: rightInitial,
+                            minWidths: rightMin,
+                            maxWidths: rightMax,
+                            targetTotal: targetRight,
+                            allowShrinkBelowOne: true
+                        )
+                    } else if leftSum + wD + rightInitialSum >= resize.availableWidth - 0.01 {
+                        rightWidths = rightInitial
+                    } else {
+                        let targetRight = max(rightMinSum, resize.availableWidth - leftSum - wD)
+                        rightWidths = KeelTableView.solveProportionalWidths(
+                            ownWidths: rightInitial,
+                            minWidths: rightMin,
+                            maxWidths: rightMax,
+                            targetTotal: targetRight,
+                            allowShrinkBelowOne: true
+                        )
+                    }
+                    for offset in 0..<rightWidths.count {
+                        nextWidths[d + 1 + offset] = rightWidths[offset]
+                    }
+                }
+            } else {
+                let rightSum = (d + 1 < n) ? initialShown[(d + 1)..<n].reduce(CGFloat(0), +) : 0
+                let wD = owner.columns[d].clampedWidth(initialShown[d] - dx)
+                nextWidths[d] = wD
+                if d > 0 {
+                    let leftInitial = Array(initialShown[0..<d])
+                    let leftMin = Array(minWidths[0..<d])
+                    let leftMax = Array(maxWidths[0..<d])
+                    let leftMinSum = leftMin.reduce(CGFloat(0), +)
+                    let targetLeft = max(leftMinSum, resize.availableWidth - rightSum - wD)
+                    let leftWidths = KeelTableView.solveProportionalWidths(
+                        ownWidths: leftInitial,
+                        minWidths: leftMin,
+                        maxWidths: leftMax,
+                        targetTotal: targetLeft,
+                        allowShrinkBelowOne: true
+                    )
+                    for i in 0..<d { nextWidths[i] = leftWidths[i] }
+                }
+            }
+            owner.applyInteractiveColumnWidths(nextWidths, userResized: true)
             return
         }
 
@@ -781,11 +995,18 @@ private final class TableHeaderSurfaceView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        KeelPointer.cancelDrag = nil
         guard let owner else { return }
         let pt = convert(event.locationInWindow, from: nil)
 
-        if owner.activeColumnResize != nil {
+        if let resize = owner.activeColumnResize {
             owner.activeColumnResize = nil
+            if resize.hasExceededThreshold, resize.columnIndex < owner.columns.count {
+                let col = owner.columns[resize.columnIndex]
+                owner.onColumnWidthChanged?(col.id, col.width)
+            } else if let sortId = resize.pressedHeadColumnId {
+                scheduleEdgeSort(columnId: sortId)
+            }
             return
         }
 

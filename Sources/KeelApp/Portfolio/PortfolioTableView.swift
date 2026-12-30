@@ -70,6 +70,8 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     public var onBeginColumnResize: ((_ column: PortfolioColumnId, _ startX: Double) -> Void)?
     public var onUpdateColumnResize: ((_ currentX: Double) -> Void)?
     public var onEndColumnResize: ((_ cancelled: Bool) -> Void)?
+    public var onCommitColumnWidths: ((_ column: PortfolioColumnId, _ widths: [PortfolioColumnId: Double], _ displayedWidth: Double) -> Void)?
+    public var onSortColumn: ((PortfolioColumnId) -> Void)?
     public var onResetColumnWidth: ((PortfolioColumnId) -> Void)?
 
     // Hover Freeze & Selection
@@ -221,12 +223,12 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         var x: CGFloat
         var width: CGFloat
         let isNumeric: Bool
-        let isPinnedFirst: Bool
-        let isMovable: Bool
-        let hasResizeGrip: Bool
-        let sortDirection: SortDirection?
-        let isDragSource: Bool
-        let tooltip: String
+        var isPinnedFirst: Bool
+        var isMovable: Bool
+        var hasResizeGrip: Bool
+        var sortDirection: SortDirection?
+        var isDragSource: Bool
+        var tooltip: String
         /// The decimals of its prices, when one of them has more than cents.
         var decimals = 0
     }
@@ -252,8 +254,26 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     fileprivate var positionsTwoLineHeight: CGFloat {
         isPositionsWide ? PortfolioCanvasNSTableView.wideTwoLineHeight : PortfolioCanvasNSTableView.twoLineHeight
     }
-    /// Snapshot of column widths to the left of an actively dragged resize handle so they stand still while dragging (`ROW-BUTTONS.md` §6).
-    fileprivate var activeColumnResizeFixedWidths: (column: PortfolioColumnId, leftWidths: [PortfolioColumnId: CGFloat])?
+    /// Cached minimum widths (`need_i`, head + figures) for the current `positionsTracks` (`A241` P2).
+    fileprivate var positionsMinWidths: [CGFloat] = []
+    /// Cached available table width used when laying out `positionsTracks`.
+    fileprivate var positionsTableWidth: CGFloat = 0
+    /// Live interactive column-edge resize state (`A241` P1–P3): updates tracks directly without ViewModel rebuilds.
+    fileprivate struct InteractiveColumnResize {
+        let column: PortfolioColumnId
+        let trackIndex: Int
+        let columnIds: [PortfolioColumnId]
+        let pressedHeadColumn: PortfolioColumnId?
+        let startPointerX: CGFloat
+        let startScrollX: CGFloat
+        let initialWidths: [CGFloat]
+        let minWidths: [CGFloat]
+        let tableWidth: CGFloat
+        let initiallyOverflowed: Bool
+        var hasExceededThreshold: Bool = false
+        var currentWidths: [CGFloat]
+    }
+    fileprivate var activeColumnResize: InteractiveColumnResize?
     /// True while the row buttons must be hidden (open menu/popover or active column drag/resize, `ROW-BUTTONS.md` §5).
     fileprivate var areRowButtonsSuppressed: Bool {
         isOverlayMenuOrPopoverOpen || stickyHeaderView.isDraggingOrResizing
@@ -285,8 +305,6 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             let isPinnedFirst: Bool
             let isMovable: Bool
             let hasResizeGrip: Bool
-            let sortDirection: SortDirection?
-            let isDragSource: Bool
         }
         struct PositionRowKey: Equatable {
             let id: String
@@ -349,7 +367,6 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         let isWhatIfOpen: Bool
         let hasDefaultColumns: Bool
         let fontScale: Int
-        let activeResizeColumn: PortfolioColumnId?
         let positionHeaders: [PositionHeaderKey]
         let positionRows: [PositionRowKey]
         let orderWorking: [OrderWorkingKey]
@@ -611,8 +628,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
     public func positionHeaderRect(for column: PortfolioColumnId) -> CGRect? {
         guard let track = positionsTracks.first(where: { $0.columnId == column }) else { return nil }
+        let sx = track.isPinnedFirst ? 0 : positionsScrollView.contentView.bounds.origin.x
         return CGRect(
-            x: track.x - positionsScrollView.contentView.bounds.origin.x,
+            x: track.x - sx,
             y: stickyHeaderView.frame.minY,
             width: track.width,
             height: stickyHeaderView.frame.height
@@ -1250,12 +1268,11 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             isWhatIfOpen: vm.accountHeader.whatIf.isOpen,
             hasDefaultColumns: vm.positionsTab.hasDefaultColumns,
             fontScale: Int((KeelTypography.columnWidth(100) * 10).rounded()),
-            activeResizeColumn: activeColumnResizeFixedWidths?.column,
             positionHeaders: vm.activeTab == .positions ? posHeaders.map {
                 .init(
                     id: $0.id, label: $0.label, width: $0.width, hasCustomWidth: $0.hasCustomWidth,
                     isNumeric: $0.isNumeric, isPinnedFirst: $0.isPinnedFirst, isMovable: $0.isMovable,
-                    hasResizeGrip: $0.hasResizeGrip, sortDirection: $0.sortDirection, isDragSource: $0.isDragSource
+                    hasResizeGrip: $0.hasResizeGrip
                 )
             } : [],
             positionRows: vm.activeTab == .positions ? vm.positionsTab.rows.map { row in
@@ -1271,7 +1288,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                     isAdjusted: row.isAdjusted, isHalted: row.haltedHelp != nil, isDelayed: row.isDelayed,
                     quantityText: qtyText
                 )
-            } : [],
+            }.sorted { $0.id < $1.id } : [],
             orderWorking: vm.activeTab == .orders ? vm.ordersTab.workingRows.map {
                 .init(
                     orderId: $0.orderId, titleText: $0.titleText, symbolText: $0.instrumentDisplayLabel,
@@ -1307,13 +1324,31 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     private func rebuildColumnTracksIfNeeded(force: Bool = false, isPriceTriggered: Bool = false) {
         let key = currentColumnLayoutKey()
         let structuralChanged = (key != lastColumnLayoutKey)
-        if !force && !structuralChanged { return }
+        if !force && !structuralChanged {
+            // Keep header sort arrows, drag source dimming, tooltips, and row-indexed option forms current without moving any column (`A241` P4).
+            if portfolioViewModel.activeTab == .positions {
+                syncPositionTrackMetadataAndOptionForms()
+            }
+            return
+        }
         if structuralChanged {
             lastColumnLayoutKey = key
             priceHighWater = PriceHighWaterState()
             figureRoomsSeen = ([], [:], [:])
         }
         rebuildColumnTracks(isPriceTriggered: isPriceTriggered && !structuralChanged)
+    }
+
+    private func syncPositionTrackMetadataAndOptionForms() {
+        let headers = portfolioViewModel.positionsTab.headers
+        for (fOrd, origIdx) in positionsFittedColumnIndices.enumerated()
+            where fOrd < positionsTracks.count && origIdx < headers.count {
+            let h = headers[origIdx]
+            positionsTracks[fOrd].sortDirection = h.sortDirection
+            positionsTracks[fOrd].isDragSource = h.isDragSource
+            positionsTracks[fOrd].tooltip = h.tooltip
+        }
+        classifyPositionOptionFormsAndOverflowTags()
     }
 
     /// Updates multi-line option-mark row heights on Positions (`36 / 60 / 66 pt`) without ever growing rows for buttons (`A225`).
@@ -1376,10 +1411,269 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         }
     }
 
-    /// Shares `spare = tableWidth - sum(widths)` proportionally across eligible columns (`ROW-BUTTONS.md` §6):
-    /// `width = base + spare * base / sum(eligibleBases)`.
-    /// Columns with user-set custom widths (and columns to the left of an actively resized column) stay fixed,
-    /// unless every column has a custom width outside a resize drag, in which case all grow in proportion.
+    /// Solves `width_i = max(minWidths[i], ownWidths[i] * k)` so that `sum(width_i) == targetTotal` (`A241` P2–P3).
+    /// When `allowShrinkBelowOne == false`, enforces `k >= 1` (if `sum(max(min, own)) >= targetTotal`, returns `max(min, own)`).
+    fileprivate static func solveProportionalWidths(
+        ownWidths: [CGFloat],
+        minWidths: [CGFloat],
+        targetTotal: CGFloat,
+        allowShrinkBelowOne: Bool = false
+    ) -> [CGFloat] {
+        let n = ownWidths.count
+        guard n > 0 else { return [] }
+        if !allowShrinkBelowOne {
+            let sumAtOne = (0..<n).reduce(CGFloat(0)) { $0 + max(minWidths[$1], ownWidths[$1]) }
+            if sumAtOne >= targetTotal - 0.01 {
+                return (0..<n).map { max(minWidths[$0], ownWidths[$0]) }
+            }
+        } else {
+            let minSum = minWidths.reduce(CGFloat(0), +)
+            if minSum >= targetTotal - 0.01 {
+                return minWidths
+            }
+        }
+        var clamped = [Bool](repeating: false, count: n)
+        var k: CGFloat = 1
+        for _ in 0..<n {
+            var clampedSum: CGFloat = 0
+            var freeOwnSum: CGFloat = 0
+            for i in 0..<n {
+                if clamped[i] {
+                    clampedSum += minWidths[i]
+                } else {
+                    freeOwnSum += max(0.001, ownWidths[i])
+                }
+            }
+            guard freeOwnSum > 0 else { break }
+            k = (targetTotal - clampedSum) / freeOwnSum
+            if !allowShrinkBelowOne && k < 1 { k = 1 }
+            var newlyClamped = false
+            for i in 0..<n where !clamped[i] {
+                if minWidths[i] > ownWidths[i] * k + 0.0001 {
+                    clamped[i] = true
+                    newlyClamped = true
+                }
+            }
+            if !newlyClamped { break }
+        }
+        return (0..<n).map { i in clamped[i] ? minWidths[i] : max(minWidths[i], ownWidths[i] * k) }
+    }
+
+    /// True minimum width (`need_i`, head including sort arrow + figures) for each visible Positions column (`A241` P2, `A198`).
+    private func positionColumnMinimumWidths(
+        allHeaders: [PortfolioPositionsHeaderCellViewModel],
+        chosenIndices: [Int],
+        figureRooms: (widths: [String: CGFloat], decimals: [String: Int]),
+        isWideLayout: Bool
+    ) -> [CGFloat] {
+        let vm = portfolioViewModel
+        let sortedHeadFont = PortfolioStickyHeaderView.sortedHeadFont("", width: 0)
+        let numFont = KeelTypography.figures(ofSize: 13)
+        let textFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        var mins: [CGFloat] = []
+        mins.reserveCapacity(chosenIndices.count)
+
+        for origIdx in chosenIndices {
+            let h = allHeaders[origIdx]
+            let headerMin = ceil(KeelTypography.measureSingleLine(h.label, font: sortedHeadFont).width) + 18
+            if origIdx == 0 {
+                var rowMin: CGFloat = 64
+                for row in vm.positionsTab.rows where row.kind == .position {
+                    let shortest = row.symbolTitleForms.last ?? row.symbolTitle
+                    let font = PortfolioCanvasNSTableView.nameFont(of: row)
+                    rowMin = max(rowMin, ceil(KeelTypography.measureSingleLine(shortest, font: font).width) + 8)
+                }
+                mins.append(max(headerMin, rowMin))
+                continue
+            }
+            if h.columnId == .name {
+                mins.append(max(64, headerMin))
+                continue
+            }
+            let cellIdx = origIdx - 1
+            var cellMin: CGFloat = (h.columnId == .unrealized) ? 0 : (figureRooms.widths[h.id] ?? 0)
+            if h.columnId == .unrealized {
+                let unr = unrealizedRoom(allHeaders, dropPercent: positionsDropPercent, fontSize: 11)
+                let hw = positionsDropPercent ? priceHighWater.unrWidthWithoutPercent : priceHighWater.unrWidthWithPercent
+                cellMin = max(unr, hw)
+            } else if !isWideLayout, h.columnId == .dayPnL || h.columnId == .marketValue {
+                let colRoom = columnRoom(allHeaders, for: h.columnId ?? .dayPnL, fontSize: 11)
+                cellMin = max(cellMin, colRoom)
+            } else {
+                var texts: [String] = []
+                texts.reserveCapacity(vm.positionsTab.rows.count + 1)
+                for row in vm.positionsTab.rows where row.cells.indices.contains(cellIdx) {
+                    let cell = row.cells[cellIdx]
+                    guard !cell.text.isEmpty else { continue }
+                    let display = cell.text == KeelFormat.emDash ? "\u{2013}" : cell.extraLegCountBadge.map { "\(cell.text) \($0)" } ?? cell.text
+                    texts.append(display)
+                }
+                if h.columnId == .dayPnL || h.columnId == .marketValue,
+                   vm.positionsTab.totalFooterRow.cells.indices.contains(cellIdx),
+                   !vm.positionsTab.totalFooterRow.cells[cellIdx].text.isEmpty {
+                    texts.append(vm.positionsTab.totalFooterRow.cells[cellIdx].text)
+                }
+                let usesFigures = h.isNumeric && !(h.columnId.map(Self.dateColumns.contains) ?? false)
+                let measureFont = usesFigures ? numFont : textFont
+                if isPriceColumn(h), h.editableColumn != .quantity {
+                    let most = figureRooms.decimals[h.id] ?? Self.priceDecimals(texts)
+                    if most > 0 {
+                        cellMin = max(cellMin, Self.priceRoom(texts, decimals: most))
+                    }
+                }
+                for text in Set(texts) {
+                    let measured = ceil(KeelTypography.measureSingleLine(text, font: measureFont).width) + 10
+                    cellMin = max(cellMin, usesFigures ? measured : min(260, measured))
+                }
+            }
+            mins.append(max(headerMin, cellMin))
+        }
+        return mins
+    }
+
+    /// Reclassifies per-row option short-name forms and line-2 required tags for the current `positionsTracks[0].width`.
+    fileprivate func classifyPositionOptionFormsAndOverflowTags() {
+        positionsOptionNameForm = 0
+        positionsRowNameForms = [:]
+        positionsRowDateOnLine2 = []
+        positionsRowTagsOnLine2 = [:]
+        let vm = portfolioViewModel
+        guard let symTrack = positionsTracks.first, !vm.positionsTab.rows.isEmpty else { return }
+
+        func requiredNameLineWidth(_ row: PortfolioPositionsTableRowViewModel, form: Int) -> CGFloat {
+            let title = row.symbolTitleForms.indices.contains(form) ? row.symbolTitleForms[form] : row.symbolTitle
+            let font = PortfolioCanvasNSTableView.nameFont(of: row)
+            var w = ceil(KeelTypography.measureSingleLine(title, font: font).width)
+            let reqTags = PortfolioCanvasNSTableView.requiredLine1Tags(of: row, owner: self)
+            if !reqTags.isEmpty {
+                w += 6
+                for (i, tag) in reqTags.enumerated() {
+                    w += KeelTagView.measuredSize(for: tag).width + (i > 0 ? 4 : 0)
+                }
+            }
+            return w
+        }
+
+        let room = max(20, symTrack.width - 8)
+        let indexedOptionRows: [(Int, PortfolioPositionsTableRowViewModel)] = vm.positionsTab.rows.enumerated().compactMap { idx, row in
+            (row.kind == .position && row.symbolTitleForms.count > 1) ? (idx, row) : nil
+        }
+        let allFitForm0 = vm.positionsTab.rows.allSatisfy { row in
+            row.kind != .position || requiredNameLineWidth(row, form: 0) <= room
+        }
+        guard !allFitForm0 else { return }
+
+        var fittingForm2: [PortfolioPositionsTableRowViewModel] = []
+        var form3Overrides: [Int: Int] = [:]
+        var line2Dates: Set<Int> = []
+        for (idx, row) in indexedOptionRows {
+            if requiredNameLineWidth(row, form: 2) <= room {
+                fittingForm2.append(row)
+            } else {
+                form3Overrides[idx] = 3
+                if row.optionMustKeepDate {
+                    line2Dates.insert(idx)
+                }
+            }
+        }
+        var chosenForm = 2
+        if !fittingForm2.isEmpty {
+            for candidate in 0...2 {
+                if fittingForm2.allSatisfy({ requiredNameLineWidth($0, form: candidate) <= room }) {
+                    chosenForm = candidate
+                    break
+                }
+            }
+        }
+        positionsOptionNameForm = chosenForm
+        positionsRowNameForms = form3Overrides
+        positionsRowDateOnLine2 = line2Dates
+
+        for (idx, row) in vm.positionsTab.rows.enumerated() where row.kind == .position {
+            let reqTags = PortfolioCanvasNSTableView.requiredLine1Tags(of: row, owner: self)
+            guard !reqTags.isEmpty else { continue }
+            let form = positionsRowNameForms[idx] ?? (row.symbolTitleForms.count > 1 ? positionsOptionNameForm : 0)
+            let title = row.symbolTitleForms.indices.contains(form) ? row.symbolTitleForms[form] : row.symbolTitle
+            let font = PortfolioCanvasNSTableView.nameFont(of: row)
+            var x = ceil(KeelTypography.measureSingleLine(title, font: font).width) + 6
+            var overflow: [KeelTagModel] = []
+            for tag in reqTags {
+                let tw = KeelTagView.measuredSize(for: tag).width
+                if overflow.isEmpty && x + tw <= room {
+                    x += tw + 4
+                } else {
+                    overflow.append(tag)
+                }
+            }
+            if !overflow.isEmpty {
+                positionsRowTagsOnLine2[idx] = overflow
+            }
+        }
+    }
+
+    /// Fast O(n) in-place track update during an interactive column-edge resize drag (`A241` P2).
+    fileprivate func applyInteractiveColumnResizeWidths(_ widths: [CGFloat], changedSymbolWidth: Bool) {
+        guard widths.count == positionsTracks.count else { return }
+        let availW = max(320, positionsScrollView.frame.width > 0 ? positionsScrollView.contentSize.width : max(200, bounds.width - 28))
+        let tableW = availW - 8
+        var x: CGFloat = 4
+        for i in positionsTracks.indices {
+            positionsTracks[i].x = x
+            positionsTracks[i].width = widths[i]
+            x += widths[i]
+            if i < positionsTableView.tableColumns.count {
+                positionsTableView.tableColumns[i].width = widths[i]
+            }
+        }
+        let isFilled = (x - 4) <= tableW + 0.5
+        let headers = portfolioViewModel.positionsTab.headers
+        for i in positionsTracks.indices where i < positionsFittedColumnIndices.count {
+            let origIdx = positionsFittedColumnIndices[i]
+            if origIdx < headers.count {
+                positionsTracks[i].hasResizeGrip = headers[origIdx].hasResizeGrip && (!isFilled || i < positionsTracks.count - 1)
+            }
+        }
+        let nextContentW = max(availW, x + 4)
+        let contentChanged = abs(nextContentW - positionsContentWidth) > 0.1
+        positionsContentWidth = nextContentW
+        positionsTableView.contentWidth = nextContentW
+        if changedSymbolWidth {
+            classifyPositionOptionFormsAndOverflowTags()
+            if syncTwoLineRowHeights() && bounds.width > 0 && bounds.height > 0 {
+                sizeTables()
+            } else if contentChanged && bounds.width > 0 && bounds.height > 0 {
+                positionsTableView.frame.size.width = nextContentW
+            }
+        } else if contentChanged && bounds.width > 0 && bounds.height > 0 {
+            positionsTableView.frame.size.width = nextContentW
+        }
+        rebuildPositionsTrackCapacities()
+        stickyHeaderView.needsDisplay = true
+        positionsTableView.needsDisplay = true
+        stickyFooterView.needsDisplay = true
+    }
+
+    /// Converts displayed widths at the end of a drag into own-width units so `width = max(need, own * k)` reproduces them identically (`A241` P3).
+    fileprivate func storedOwnWidthsForCommit(columnIds: [PortfolioColumnId], displayedWidths: [CGFloat], tableWidth: CGFloat) -> [PortfolioColumnId: Double] {
+        guard columnIds.count == displayedWidths.count, !columnIds.isEmpty else { return [:] }
+        let sumDisplayed = displayedWidths.reduce(CGFloat(0), +)
+        let symRoom: CGFloat = localizer.language == .english ? 0 : 18
+        let sumDefault = columnIds.reduce(CGFloat(0)) { acc, cid in
+            acc + KeelTypography.columnWidth(CGFloat(cid.defaultWidth) + (cid == .symbol ? symRoom : 0))
+        }
+        let maxSafeK0 = displayedWidths.map { $0 / CGFloat(PortfolioColumnId.minColumnWidth) }.min() ?? 1.0
+        let k0: CGFloat = (sumDisplayed <= tableWidth + 0.5)
+            ? min(maxSafeK0, max(1.0, tableWidth / max(1, sumDefault)))
+            : 1.0
+        var out: [PortfolioColumnId: Double] = [:]
+        out.reserveCapacity(columnIds.count)
+        for (cid, w) in zip(columnIds, displayedWidths) {
+            out[cid] = Double(w / k0)
+        }
+        return out
+    }
+
+    /// Shares `spare = tableWidth - sum(widths)` proportionally across eligible columns (Orders, Filled, Cancelled).
     private static func distributeSpareWidth(
         tracks: inout [ResolvedTrack],
         tableWidth: CGFloat,
@@ -1439,6 +1733,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
         var widthOverrides: [String: CGFloat] = [:]
         let headFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+        let hasAnyCustomWidth = allHeaders.contains(where: \.hasCustomWidth)
 
         if !allHeaders.isEmpty && (vm.positionsTab.hasDefaultColumns || isWhatIf) {
             let unrH = allHeaders.first(where: { $0.columnId == .unrealized })
@@ -1458,13 +1753,20 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                dayNeed > KeelTypography.columnWidth(CGFloat(dayH.width)) {
                 figureRooms.widths[dayH.id] = max(figureRooms.widths[dayH.id] ?? 0, dayNeed)
             }
-            func colWidth(_ h: PortfolioPositionsHeaderCellViewModel) -> CGFloat {
+            // Decide which default columns fit in `tableW` using default widths (never custom widths),
+            // so dragging a column wider at 1440 or 1280 neither pops dropped columns back in nor drops shown columns (`A241`).
+            func defaultColWidth(_ h: PortfolioPositionsHeaderCellViewModel) -> CGFloat {
                 if let ov = widthOverrides[h.id] { return ov }
-                // A width the user chose is kept, but never narrower than its figures need: nothing is cut (`A198`).
-                if h.hasCustomWidth { return max(CGFloat(h.width), figureRooms.widths[h.id] ?? 0) }
-                return max(KeelTypography.columnWidth(CGFloat(h.width)), figureRooms.widths[h.id] ?? 0)
+                let baseW: CGFloat
+                if let cid = h.columnId {
+                    let symExtra: CGFloat = (cid == .symbol && localizer.language != .english) ? 18 : 0
+                    baseW = KeelTypography.columnWidth(CGFloat(cid.defaultWidth) + symExtra)
+                } else {
+                    baseW = KeelTypography.columnWidth(CGFloat(h.width))
+                }
+                return max(baseW, figureRooms.widths[h.id] ?? 0)
             }
-            func colsSum() -> CGFloat { chosenIndices.reduce(0) { $0 + colWidth(allHeaders[$1]) } }
+            func colsSum() -> CGFloat { chosenIndices.reduce(0) { $0 + defaultColWidth(allHeaders[$1]) } }
 
             // Step 1: Drop optional columns in `PortfolioColumnId.firstToLeave` order based on columns alone (`A225`).
             if !isWhatIf {
@@ -1477,7 +1779,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             // Step 2: Only if remaining core columns ALONE exceed `tableW` (narrow window, large text, or What-If):
             // drop `%` on Unrl. P&L if expanded, then Avg cost / Day P&L, then trim Symbol and drop `%`.
             if !isWhatIf, !positionsDropPercent, colsSum() > tableW,
-               let unrH, unrNeedFull > KeelTypography.columnWidth(CGFloat(unrH.width)) {
+               let unrH, unrNeedFull > KeelTypography.columnWidth(CGFloat(unrH.columnId?.defaultWidth ?? unrH.width)) {
                 positionsDropPercent = true
                 widthOverrides[unrH.id] = max(
                     KeelTypography.columnWidth(92),
@@ -1487,7 +1789,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             }
             // The extra room of a Chinese contract name gives way before a column does.
             if colsSum() > tableW, let symH = allHeaders.first, !symH.hasCustomWidth {
-                let curSym = colWidth(symH)
+                let curSym = defaultColWidth(symH)
                 let softMinSym = KeelTypography.columnWidth(localizer.language == .english ? 162 : 152)
                 if curSym > softMinSym {
                     widthOverrides[symH.id] = max(softMinSym, curSym - (colsSum() - tableW))
@@ -1505,7 +1807,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 }
             }
             if colsSum() > tableW, let symH = allHeaders.first, !symH.hasCustomWidth {
-                let curSym = colWidth(symH)
+                let curSym = defaultColWidth(symH)
                 let minSym = KeelTypography.columnWidth(130)
                 if curSym > minSym {
                     widthOverrides[symH.id] = max(minSym, curSym - (colsSum() - tableW))
@@ -1520,24 +1822,54 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 )
             }
             if colsSum() > tableW, let symH = allHeaders.first, !symH.hasCustomWidth {
-                let curSym = colWidth(symH)
+                let curSym = defaultColWidth(symH)
                 widthOverrides[symH.id] = max(64, curSym - (colsSum() - tableW))
             }
         }
         positionsFittedColumnIndices = chosenIndices
 
-        var posX: CGFloat = 4
-        var pTracks: [ResolvedTrack] = []
+        let computedMinWidths = positionColumnMinimumWidths(
+            allHeaders: allHeaders,
+            chosenIndices: chosenIndices,
+            figureRooms: figureRooms,
+            isWideLayout: isWidePositions
+        )
+        var ownWidths: [CGFloat] = []
+        ownWidths.reserveCapacity(chosenIndices.count)
         for idx in chosenIndices {
             let h = allHeaders[idx]
-            let w: CGFloat
-            if let ov = widthOverrides[h.id] {
-                w = ov
-            } else if h.hasCustomWidth {
-                w = max(CGFloat(h.width), figureRooms.widths[h.id] ?? 0)
+            if h.hasCustomWidth {
+                ownWidths.append(CGFloat(h.width))
+            } else if let ov = widthOverrides[h.id] {
+                ownWidths.append(ov)
             } else {
-                w = max(KeelTypography.columnWidth(CGFloat(h.width)), figureRooms.widths[h.id] ?? 0)
+                ownWidths.append(KeelTypography.columnWidth(CGFloat(h.width)))
             }
+        }
+
+        // ONE rule for Positions column widths (`A241` P3): `width_i = max(need_i, own_i * k)` with `k >= 1`
+        // so that the sum fills `tableW` (or overflows & scrolls when `sum(max(need_i, own_i)) > tableW`).
+        let solvedWidths: [CGFloat]
+        if let active = activeColumnResize,
+           active.hasExceededThreshold,
+           chosenIndices.compactMap({ allHeaders[$0].columnId }) == active.columnIds,
+           active.currentWidths.count == chosenIndices.count {
+            solvedWidths = active.currentWidths
+        } else {
+            solvedWidths = Self.solveProportionalWidths(
+                ownWidths: ownWidths,
+                minWidths: computedMinWidths,
+                targetTotal: tableW,
+                allowShrinkBelowOne: false
+            )
+        }
+
+        var posX: CGFloat = 4
+        var pTracks: [ResolvedTrack] = []
+        pTracks.reserveCapacity(chosenIndices.count)
+        for (i, idx) in chosenIndices.enumerated() {
+            let h = allHeaders[idx]
+            let w = solvedWidths[i]
             pTracks.append(
                 ResolvedTrack(
                     id: h.id,
@@ -1559,38 +1891,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             posX += w
         }
 
-        // Share spare width proportionally across non-custom columns; keep left columns still while dragging a resize handle (`ROW-BUTTONS.md` §6).
-        var fixedIndices = Set<Int>()
-        if let activeResize = activeColumnResizeFixedWidths,
-           let dragTrackIdx = pTracks.firstIndex(where: { $0.columnId == activeResize.column }) {
-            for i in 0..<dragTrackIdx {
-                if let cid = pTracks[i].columnId, let snapW = activeResize.leftWidths[cid] {
-                    pTracks[i].width = snapW
-                }
-                fixedIndices.insert(i)
-            }
-            fixedIndices.insert(dragTrackIdx)
-            for i in (dragTrackIdx + 1)..<pTracks.count where allHeaders[chosenIndices[i]].hasCustomWidth {
-                fixedIndices.insert(i)
-            }
-            posX = 4
-            for i in pTracks.indices {
-                pTracks[i].x = posX
-                posX += pTracks[i].width
-            }
-        } else {
-            for i in pTracks.indices where allHeaders[chosenIndices[i]].hasCustomWidth {
-                fixedIndices.insert(i)
-            }
-        }
-        let allCustom = (activeColumnResizeFixedWidths == nil)
-            && !pTracks.isEmpty
-            && chosenIndices.allSatisfy { allHeaders[$0].hasCustomWidth }
-        Self.distributeSpareWidth(tracks: &pTracks, tableWidth: tableW, fixedIndices: fixedIndices, allCustom: allCustom)
-        posX = pTracks.last.map { $0.x + $0.width } ?? 4
-
         // Option short-name ladder & right-edge preservation (`A195` rounds 2 & 3):
-        // Runs after proportional sharing so Symbol already has its full proportional width (`178.4 pt` at 1440).
+        // Widening Symbol from slack runs ONLY on untouched default layouts (`!hasAnyCustomWidth`) so user-sized
+        // columns never move by themselves (`A241` P3–P4). Form shortening & line-2 tags always run.
         positionsOptionNameForm = 0
         positionsRowNameForms = [:]
         positionsRowDateOnLine2 = []
@@ -1619,155 +1922,102 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             }
 
             if !allFitForm0Initially {
-                // Compute slack available from columns 1..<N without ever cutting headers/figures or widening past tableW.
-                let bodyNum = KeelTypography.figures(ofSize: 13)
-                let bodyTxt = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
-                let smallNum = KeelTypography.figures(ofSize: 11)
-                var minWidths = pTracks.map(\.width)
-                for j in 1..<pTracks.count {
-                    let tr = pTracks[j]
-                    let origIdx = chosenIndices[j]
-                    if allHeaders[origIdx].hasCustomWidth || fixedIndices.contains(j) {
-                        minWidths[j] = tr.width
-                        continue
-                    }
-                    let headPad: CGFloat = tr.sortDirection != nil ? 19 : 9
-                    var minW = ceil(KeelTypography.measureSingleLine(tr.title, font: headFont).width) + headPad
-                    let usesShrink = tr.columnId == .unrealized || tr.columnId == .dayPnL || tr.columnId == .marketValue
-                    let usesFigures = tr.isNumeric && !(tr.columnId.map(PortfolioTableView.dateColumns.contains) ?? false)
-                    let cellFont = usesShrink ? smallNum : (usesFigures ? bodyNum : bodyTxt)
-                    if origIdx > 0 {
-                        let cellIdx = origIdx - 1
-                        for row in vm.positionsTab.rows where row.cells.indices.contains(cellIdx) {
-                            let cell = row.cells[cellIdx]
-                            guard !cell.text.isEmpty else { continue }
-                            let isUnr = cell.columnKey == PortfolioColumnId.unrealized.rawValue
-                            let cellText = isUnr && positionsDropPercent && row.kind != .groupSubtotal
-                                ? cell.text.components(separatedBy: " ")[0]
-                                : cell.text
-                            let display = cell.text == KeelFormat.emDash ? "\u{2013}" : cell.extraLegCountBadge.map { "\(cellText) \($0)" } ?? cellText
-                            let inset = Self.pointInset(cellText, in: tr, font: cellFont)
-                            minW = max(minW, ceil(KeelTypography.measureSingleLine(display, font: cellFont).width) + inset + 8)
-                        }
-                    }
-                    let hwMin: CGFloat
-                    if tr.columnId == .unrealized {
-                        hwMin = positionsDropPercent ? priceHighWater.unrWidthWithoutPercent : priceHighWater.unrWidthWithPercent
-                    } else if tr.columnId != .quantity {
-                        hwMin = priceHighWater.columnWidths[tr.id] ?? 0
-                    } else {
-                        hwMin = 0
-                    }
-                    minWidths[j] = min(tr.width, max(ceil(minW), hwMin))
-                }
-
-                func remainingSlack() -> CGFloat {
-                    var total: CGFloat = 0
-                    for j in 1..<pTracks.count { total += max(0, pTracks[j].width - minWidths[j]) }
-                    return total
-                }
-
-                @discardableResult
-                func widenSymbolFromSlack(to targetWidth: CGFloat) -> Bool {
-                    guard !fixedIndices.contains(0) else { return false }
-                    var need = ceil(targetWidth - pTracks[0].width)
-                    guard need > 0 else { return false }
-                    var widened = false
-                    while need > 0 {
-                        var bestIdx = -1
-                        var bestSlack: CGFloat = 0
-                        for j in 1..<pTracks.count {
-                            let slack = pTracks[j].width - minWidths[j]
-                            if slack > bestSlack + 0.25 {
-                                bestSlack = slack
-                                bestIdx = j
+                let canWidenSymbol = !hasAnyCustomWidth && activeColumnResize == nil
+                if canWidenSymbol {
+                    let bodyNum = KeelTypography.figures(ofSize: 13)
+                    let bodyTxt = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+                    let smallNum = KeelTypography.figures(ofSize: 11)
+                    let sortedHeadFont = PortfolioStickyHeaderView.sortedHeadFont("", width: 0)
+                    var slackMins = pTracks.map(\.width)
+                    for j in 1..<pTracks.count {
+                        let tr = pTracks[j]
+                        let origIdx = chosenIndices[j]
+                        // Always reserve sort-arrow room so clicking a head to sort never alters column widths (`A241` P4).
+                        var minW = ceil(KeelTypography.measureSingleLine(tr.title, font: sortedHeadFont).width) + 19
+                        let usesShrink = tr.columnId == .unrealized || tr.columnId == .dayPnL || tr.columnId == .marketValue
+                        let usesFigures = tr.isNumeric && !(tr.columnId.map(PortfolioTableView.dateColumns.contains) ?? false)
+                        let cellFont = usesShrink ? smallNum : (usesFigures ? bodyNum : bodyTxt)
+                        if origIdx > 0 {
+                            let cellIdx = origIdx - 1
+                            for row in vm.positionsTab.rows where row.cells.indices.contains(cellIdx) {
+                                let cell = row.cells[cellIdx]
+                                guard !cell.text.isEmpty else { continue }
+                                let isUnr = cell.columnKey == PortfolioColumnId.unrealized.rawValue
+                                let cellText = isUnr && positionsDropPercent && row.kind != .groupSubtotal
+                                    ? cell.text.components(separatedBy: " ")[0]
+                                    : cell.text
+                                let display = cell.text == KeelFormat.emDash ? "\u{2013}" : cell.extraLegCountBadge.map { "\(cellText) \($0)" } ?? cellText
+                                let inset = Self.pointInset(cellText, in: tr, font: cellFont)
+                                minW = max(minW, ceil(KeelTypography.measureSingleLine(display, font: cellFont).width) + inset + 8)
                             }
                         }
-                        guard bestIdx >= 1 else { break }
-                        let step = min(need, 1)
-                        pTracks[bestIdx].width -= step
-                        pTracks[0].width += step
-                        need -= step
-                        widened = true
-                    }
-                    return widened
-                }
-
-                // Step A: Widen Symbol from slack for date-required options (`optionMustKeepDate`) whose Form 2 fits within slack.
-                let maxPossibleRoom = max(20, pTracks[0].width + remainingSlack() - 8)
-                var dateTargetSymW = pTracks[0].width
-                for (_, row) in indexedOptionRows where row.optionMustKeepDate {
-                    let req2 = requiredNameLineWidth(row, form: 2)
-                    if req2 > pTracks[0].width - 8 && req2 <= maxPossibleRoom {
-                        dateTargetSymW = max(dateTargetSymW, req2 + 8)
-                    }
-                }
-                _ = widenSymbolFromSlack(to: dateTargetSymW)
-
-                // Step B helper: Classify rows at the current Symbol width into shared Form 0..2 vs per-row Form 3 (+ line-2 date if required).
-                func assignOptionForms() {
-                    let room = max(20, pTracks[0].width - 8)
-                    var fittingForm2: [PortfolioPositionsTableRowViewModel] = []
-                    var form3Overrides: [Int: Int] = [:]
-                    var line2Dates: Set<Int> = []
-                    for (idx, row) in indexedOptionRows {
-                        if requiredNameLineWidth(row, form: 2) <= room {
-                            fittingForm2.append(row)
+                        let hwMin: CGFloat
+                        if tr.columnId == .unrealized {
+                            hwMin = positionsDropPercent ? priceHighWater.unrWidthWithoutPercent : priceHighWater.unrWidthWithPercent
+                        } else if tr.columnId != .quantity {
+                            hwMin = priceHighWater.columnWidths[tr.id] ?? 0
                         } else {
-                            form3Overrides[idx] = 3
-                            if row.optionMustKeepDate {
-                                line2Dates.insert(idx)
+                            hwMin = 0
+                        }
+                        slackMins[j] = min(tr.width, max(ceil(minW), hwMin))
+                    }
+
+                    func remainingSlack() -> CGFloat {
+                        var total: CGFloat = 0
+                        for j in 1..<pTracks.count { total += max(0, pTracks[j].width - slackMins[j]) }
+                        return total
+                    }
+
+                    @discardableResult
+                    func widenSymbolFromSlack(to targetWidth: CGFloat) -> Bool {
+                        var need = ceil(targetWidth - pTracks[0].width)
+                        guard need > 0 else { return false }
+                        var widened = false
+                        while need > 0 {
+                            var bestIdx = -1
+                            var bestSlack: CGFloat = 0
+                            for j in 1..<pTracks.count {
+                                let slack = pTracks[j].width - slackMins[j]
+                                if slack > bestSlack + 0.25 {
+                                    bestSlack = slack
+                                    bestIdx = j
+                                }
                             }
+                            guard bestIdx >= 1 else { break }
+                            let step = min(need, 1)
+                            pTracks[bestIdx].width -= step
+                            pTracks[0].width += step
+                            need -= step
+                            widened = true
+                        }
+                        return widened
+                    }
+
+                    let maxPossibleRoom = max(20, pTracks[0].width + remainingSlack() - 8)
+                    var dateTargetSymW = pTracks[0].width
+                    for (_, row) in indexedOptionRows where row.optionMustKeepDate {
+                        let req2 = requiredNameLineWidth(row, form: 2)
+                        if req2 > pTracks[0].width - 8 && req2 <= maxPossibleRoom {
+                            dateTargetSymW = max(dateTargetSymW, req2 + 8)
                         }
                     }
-                    var chosenForm = 2
-                    if !fittingForm2.isEmpty {
-                        for candidate in 0...2 {
-                            if fittingForm2.allSatisfy({ requiredNameLineWidth($0, form: candidate) <= room }) {
-                                chosenForm = candidate
-                                break
-                            }
-                        }
-                    }
-                    positionsOptionNameForm = chosenForm
-                    positionsRowNameForms = form3Overrides
-                    positionsRowDateOnLine2 = line2Dates
-                }
+                    _ = widenSymbolFromSlack(to: dateTargetSymW)
 
-                assignOptionForms()
+                    positionsTracks = pTracks
+                    classifyPositionOptionFormsAndOverflowTags()
 
-                // Step C: Widen Symbol from remaining slack for Form-3 rows and halted/adjusted rows (never past tableW).
-                var maxReq: CGFloat = 0
-                for (idx, row) in vm.positionsTab.rows.enumerated() where row.kind == .position {
-                    let form = positionsRowNameForms[idx] ?? (row.symbolTitleForms.count > 1 ? positionsOptionNameForm : 0)
-                    maxReq = max(maxReq, requiredNameLineWidth(row, form: form))
-                }
-                if widenSymbolFromSlack(to: maxReq + 8) {
-                    assignOptionForms()
-                }
-
-                // Step D: If zero slack remains and a row's required tags (`Halted`/`Adj`) still overflow line 1,
-                // move only the overflowing tag(s) to line 2 so neither the contract name nor the right edge is ever cut.
-                let finalRoom = max(20, pTracks[0].width - 8)
-                for (idx, row) in vm.positionsTab.rows.enumerated() where row.kind == .position {
-                    let reqTags = PortfolioCanvasNSTableView.requiredLine1Tags(of: row, owner: self)
-                    guard !reqTags.isEmpty else { continue }
-                    let form = positionsRowNameForms[idx] ?? (row.symbolTitleForms.count > 1 ? positionsOptionNameForm : 0)
-                    let title = row.symbolTitleForms.indices.contains(form) ? row.symbolTitleForms[form] : row.symbolTitle
-                    let font = PortfolioCanvasNSTableView.nameFont(of: row)
-                    var x = ceil(KeelTypography.measureSingleLine(title, font: font).width) + 6
-                    var overflow: [KeelTagModel] = []
-                    for tag in reqTags {
-                        let tw = KeelTagView.measuredSize(for: tag).width
-                        if overflow.isEmpty && x + tw <= finalRoom {
-                            x += tw + 4
-                        } else {
-                            overflow.append(tag)
-                        }
+                    var maxReq: CGFloat = 0
+                    for (idx, row) in vm.positionsTab.rows.enumerated() where row.kind == .position {
+                        let form = positionsRowNameForms[idx] ?? (row.symbolTitleForms.count > 1 ? positionsOptionNameForm : 0)
+                        maxReq = max(maxReq, requiredNameLineWidth(row, form: form))
                     }
-                    if !overflow.isEmpty {
-                        positionsRowTagsOnLine2[idx] = overflow
+                    if widenSymbolFromSlack(to: maxReq + 8) {
+                        positionsTracks = pTracks
+                        classifyPositionOptionFormsAndOverflowTags()
                     }
+                } else {
+                    positionsTracks = pTracks
+                    classifyPositionOptionFormsAndOverflowTags()
                 }
 
                 posX = 4
@@ -1778,7 +2028,15 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             }
         }
 
+        // Last column has no resize grip while the table is filled (`A241` P5).
+        let isPositionsFilled = (posX - 4) <= tableW + 0.5
+        for i in pTracks.indices {
+            pTracks[i].hasResizeGrip = allHeaders[chosenIndices[i]].hasResizeGrip && (!isPositionsFilled || i < pTracks.count - 1)
+        }
+
         positionsTracks = pTracks
+        positionsMinWidths = computedMinWidths
+        positionsTableWidth = tableW
         if isPriceTriggered {
             for tr in pTracks.dropFirst() where tr.columnId != .quantity {
                 if tr.columnId == .unrealized {
@@ -3284,13 +3542,29 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         case columnMove(PortfolioColumnId)
         case columnResize(PortfolioColumnId)
     }
+    private static let resizeThresholdPoints: CGFloat = 2.0
     private var activeDrag: DragKind = .none
     private var trackingAreaRef: NSTrackingArea?
+    private var pendingEdgeSortTask: Task<Void, Never>?
 
-    /// True while a column header is being moved or resized (`ROW-BUTTONS.md` §2).
+    /// True while a column header is actively being moved or resized (`ROW-BUTTONS.md` §2).
     var isDraggingOrResizing: Bool {
-        if case .none = activeDrag { return false }
-        return true
+        switch activeDrag {
+        case .none:
+            return false
+        case .columnMove:
+            return true
+        case .columnResize:
+            return owner?.activeColumnResize?.hasExceededThreshold == true
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            pendingEdgeSortTask?.cancel()
+            pendingEdgeSortTask = nil
+        }
     }
 
     override var acceptsFirstResponder: Bool { !isBeingClicked }
@@ -3310,11 +3584,23 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         return owner.positionsTableView.enclosingScrollView?.contentView.bounds.origin.x ?? 0
     }
 
+    private func pinnedRightEdge(in tracks: [PortfolioTableView.ResolvedTrack]) -> CGFloat {
+        tracks.first(where: \.isPinnedFirst).map { $0.x + $0.width } ?? 0
+    }
+
     private func gripTrack(at point: CGPoint) -> PortfolioTableView.ResolvedTrack? {
         guard let owner, owner.portfolioViewModel.activeTab == .positions else { return nil }
         let sx = scrollXOffset
-        for track in owner.positionsTracks where track.hasResizeGrip {
-            let edgeX = (track.isPinnedFirst ? (track.x + track.width) : (track.x + track.width - sx))
+        let tracks = owner.positionsTracks
+        if let pinned = tracks.first(where: \.isPinnedFirst), pinned.hasResizeGrip {
+            let edgeX = pinned.x + pinned.width
+            if abs(point.x - edgeX) <= 4.5 { return pinned }
+            if sx > 0 && point.x < edgeX { return nil }
+        }
+        let pinnedMax = pinnedRightEdge(in: tracks)
+        for track in tracks where track.hasResizeGrip && !track.isPinnedFirst {
+            let edgeX = track.x + track.width - sx
+            if sx > 0 && edgeX <= pinnedMax { continue }
             if abs(point.x - edgeX) <= 4.5 {
                 return track
             }
@@ -3324,13 +3610,42 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
 
     private func track(at point: CGPoint) -> PortfolioTableView.ResolvedTrack? {
         let sx = scrollXOffset
-        for track in currentTracks {
-            let minX = track.isPinnedFirst ? track.x : (track.x - sx)
-            if point.x >= minX && point.x <= minX + track.width {
+        let tracks = currentTracks
+        if let pinned = tracks.first(where: \.isPinnedFirst) {
+            if point.x >= pinned.x && point.x <= pinned.x + pinned.width { return pinned }
+        }
+        let pinnedMax = pinnedRightEdge(in: tracks)
+        for track in tracks where !track.isPinnedFirst {
+            let minX = track.x - sx
+            let maxX = minX + track.width
+            if sx > 0 && maxX <= pinnedMax { continue }
+            if point.x >= minX && point.x <= maxX {
                 return track
             }
         }
         return nil
+    }
+
+    private func cancelPendingEdgeSort() {
+        pendingEdgeSortTask?.cancel()
+        pendingEdgeSortTask = nil
+    }
+
+    private func scheduleEdgeSort(column: PortfolioColumnId) {
+        cancelPendingEdgeSort()
+        guard let owner else { return }
+        let clock = owner.clock
+        pendingEdgeSortTask = Task { @MainActor [weak self] in
+            do {
+                try await clock.sleep(for: .milliseconds(250))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self, let owner = self.owner,
+                  owner.portfolioViewModel.activeTab == .positions else { return }
+            self.pendingEdgeSortTask = nil
+            owner.onSortColumn?(column)
+        }
     }
 
     override func updateTrackingAreas() {
@@ -3361,28 +3676,44 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        cancelPendingEdgeSort()
         guard let owner, owner.portfolioViewModel.activeTab == .positions else { return }
         let pt = convert(event.locationInWindow, from: nil)
         KeelPointer.cancelDrag = { [weak self] in self?.cancelDrag() ?? false }
 
         if let grip = gripTrack(at: pt), let col = grip.columnId {
-            if event.clickCount == 2 {
+            if event.clickCount >= 2 {
                 owner.onResetColumnWidth?(col)
                 return
             }
+            guard let dragIdx = owner.positionsTracks.firstIndex(where: { $0.columnId == col }) else { return }
+            let tracks = owner.positionsTracks
+            let colIds = tracks.compactMap(\.columnId)
+            guard colIds.count == tracks.count else { return }
+            let initialWidths = tracks.map(\.width)
+            let minWidths = owner.positionsMinWidths.count == tracks.count
+                ? owner.positionsMinWidths
+                : initialWidths
+            let tableW = owner.positionsTableWidth > 0 ? owner.positionsTableWidth : max(320, bounds.width - 8)
+            let initiallyOverflowed = initialWidths.reduce(CGFloat(0), +) > tableW + 0.5
+            let pressedHead = track(at: pt)?.columnId ?? col
+
             activeDrag = .columnResize(col)
-            // Keep columns to the left of the resized column still while dragging (`ROW-BUTTONS.md` §6).
-            if let dragIdx = owner.positionsTracks.firstIndex(where: { $0.columnId == col }) {
-                var leftWidths: [PortfolioColumnId: CGFloat] = [:]
-                for i in 0..<dragIdx {
-                    if let cid = owner.positionsTracks[i].columnId {
-                        leftWidths[cid] = owner.positionsTracks[i].width
-                    }
-                }
-                owner.activeColumnResizeFixedWidths = (col, leftWidths)
-            }
-            owner.activeCanvasTableView.syncRowActionsOverlay()
-            owner.onBeginColumnResize?(col, Double(pt.x))
+            // Press moves nothing (`A241` P1): capture shown geometry and wait for > 2 pt movement.
+            owner.activeColumnResize = PortfolioTableView.InteractiveColumnResize(
+                column: col,
+                trackIndex: dragIdx,
+                columnIds: colIds,
+                pressedHeadColumn: pressedHead,
+                startPointerX: pt.x,
+                startScrollX: scrollXOffset,
+                initialWidths: initialWidths,
+                minWidths: minWidths,
+                tableWidth: tableW,
+                initiallyOverflowed: initiallyOverflowed,
+                hasExceededThreshold: false,
+                currentWidths: initialWidths
+            )
             return
         }
 
@@ -3402,7 +3733,62 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         case .none:
             break
         case .columnResize:
-            owner.onUpdateColumnResize?(Double(pt.x))
+            guard var resize = owner.activeColumnResize else { return }
+            let dx = pt.x - resize.startPointerX
+            if !resize.hasExceededThreshold {
+                guard abs(dx) > Self.resizeThresholdPoints else { return }
+                resize.hasExceededThreshold = true
+                owner.activeColumnResize = resize
+                owner.activeCanvasTableView.syncRowActionsOverlay()
+            }
+            let d = resize.trackIndex
+            let n = resize.initialWidths.count
+            let leftSum = resize.initialWidths[0..<d].reduce(CGFloat(0), +)
+            let maxW = max(CGFloat(PortfolioColumnId.maxColumnWidth), resize.minWidths[d])
+            let wD: CGFloat
+            if d == n - 1 {
+                let minLast = max(resize.minWidths[d], resize.tableWidth - leftSum)
+                wD = min(maxW, max(minLast, resize.initialWidths[d] + dx))
+            } else {
+                wD = min(maxW, max(resize.minWidths[d], resize.initialWidths[d] + dx))
+            }
+            var nextWidths = resize.initialWidths
+            nextWidths[d] = wD
+            if d + 1 < n {
+                let rightInitial = Array(resize.initialWidths[(d + 1)..<n])
+                let rightMin = Array(resize.minWidths[(d + 1)..<n])
+                let rightInitialSum = rightInitial.reduce(CGFloat(0), +)
+                let rightMinSum = rightMin.reduce(CGFloat(0), +)
+                let rightWidths: [CGFloat]
+                if !resize.initiallyOverflowed {
+                    let targetRight = max(rightMinSum, resize.tableWidth - leftSum - wD)
+                    rightWidths = PortfolioTableView.solveProportionalWidths(
+                        ownWidths: rightInitial,
+                        minWidths: rightMin,
+                        targetTotal: targetRight,
+                        allowShrinkBelowOne: true
+                    )
+                } else {
+                    let minTotal = resize.startScrollX + resize.tableWidth
+                    if leftSum + wD + rightInitialSum >= minTotal - 0.01 {
+                        rightWidths = rightInitial
+                    } else {
+                        let targetRight = max(rightMinSum, minTotal - leftSum - wD)
+                        rightWidths = PortfolioTableView.solveProportionalWidths(
+                            ownWidths: rightInitial,
+                            minWidths: rightMin,
+                            targetTotal: targetRight,
+                            allowShrinkBelowOne: true
+                        )
+                    }
+                }
+                for offset in 0..<rightWidths.count {
+                    nextWidths[d + 1 + offset] = rightWidths[offset]
+                }
+            }
+            resize.currentWidths = nextWidths
+            owner.activeColumnResize = resize
+            owner.applyInteractiveColumnResizeWidths(nextWidths, changedSymbolWidth: d == 0)
         case .columnMove:
             owner.activeHeaderDragPointerX = pt.x
             // Horizontal edge auto-scroll when table is wider than viewport (`FEATURE-SPEC.md` §2)
@@ -3433,12 +3819,27 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         let finished = activeDrag
         activeDrag = .none
         owner.activeHeaderDragPointerX = nil
-        owner.activeColumnResizeFixedWidths = nil
         switch finished {
         case .none:
             break
         case .columnResize:
-            owner.onEndColumnResize?(false)
+            guard let resize = owner.activeColumnResize else { break }
+            owner.activeColumnResize = nil
+            if !resize.hasExceededThreshold {
+                if let sortCol = resize.pressedHeadColumn {
+                    scheduleEdgeSort(column: sortCol)
+                }
+            } else {
+                let changed = zip(resize.currentWidths, resize.initialWidths).contains { abs($0 - $1) >= 0.05 }
+                if changed {
+                    let ownWidths = owner.storedOwnWidthsForCommit(
+                        columnIds: resize.columnIds,
+                        displayedWidths: resize.currentWidths,
+                        tableWidth: resize.tableWidth
+                    )
+                    owner.onCommitColumnWidths?(resize.column, ownWidths, Double(resize.currentWidths[resize.trackIndex]))
+                }
+            }
         case .columnMove:
             owner.onEndColumnDrag?(false)
         }
@@ -3448,14 +3849,22 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
 
     /// Esc while a column head is dragged.
     private func cancelDrag() -> Bool {
+        cancelPendingEdgeSort()
         let cancelled = activeDrag
         activeDrag = .none
         owner?.activeHeaderDragPointerX = nil
-        owner?.activeColumnResizeFixedWidths = nil
         switch cancelled {
-        case .columnResize: owner?.onEndColumnResize?(true)
-        case .columnMove: owner?.onEndColumnDrag?(true)
-        case .none: return false
+        case .columnResize:
+            if let owner, let resize = owner.activeColumnResize {
+                owner.activeColumnResize = nil
+                if resize.hasExceededThreshold {
+                    owner.applyInteractiveColumnResizeWidths(resize.initialWidths, changedSymbolWidth: resize.trackIndex == 0)
+                }
+            }
+        case .columnMove:
+            owner?.onEndColumnDrag?(true)
+        case .none:
+            return false
         }
         owner?.activeCanvasTableView.syncRowActionsOverlay()
         return true

@@ -64,9 +64,9 @@ struct PortfolioColumnsTests {
         #expect(all.visibleColumns.map(\.rawValue) == old && all.customWidths == [.averageCost: 120])
         let first = try read(#"{"customWidths":[],"visibleColumns":["sym","qty","avg","last","day","unr","mv","pct"]}"#)
         let second = try read(#"{"customWidths":["mv",120],"visibleColumns":["sym","qty","avg","tc","last","day","unr","mv","pct"],"defaults":2}"#)
-        let clamped = try read(#"{"customWidths":["mv",100],"visibleColumns":["sym","qty","avg","tc","last","day","unr","mv","pct"],"defaults":2}"#)
+        let clamped = try read(#"{"customWidths":["mv",10],"visibleColumns":["sym","qty","avg","tc","last","day","unr","mv","pct"],"defaults":2}"#)
         #expect(first.hasDefaultColumns && second.hasDefaultColumns && second.customWidths == [.marketValue: 120])
-        #expect(clamped.hasDefaultColumns && clamped.customWidths == [.marketValue: PortfolioColumnId.marketValue.defaultWidth])
+        #expect(clamped.hasDefaultColumns && clamped.customWidths == [.marketValue: PortfolioColumnId.minColumnWidth])
         // Without the earnings since this version: somebody has taken them away.
         let hidden = PortfolioColumnLayout().hiding(.earnings)
         let again = try JSONDecoder().decode(PortfolioColumnLayout.self, from: JSONEncoder().encode(hidden))

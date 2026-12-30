@@ -1070,7 +1070,12 @@ extension KeelStore {
     }
 
     /// Starts resizing a Watchlist column at its left edge (`ANSWERS.md`, `watchlist.js` `sizeDown`).
-    public func beginWatchlistColumnResize(column: WatchlistColumnId, startX: Double, shownWidth: Int? = nil) async {
+    public func beginWatchlistColumnResize(
+        column: WatchlistColumnId,
+        startX: Double,
+        shownWidth: Int? = nil,
+        maxAvailableRoom: Int? = nil
+    ) async {
         guard column != .symbol, let snap = (await log.attempt("read the lists") { try await watchlistStore.snapshot() }) else { return }
         let resolved = snap.columnLayout.resolved(
             forContainerWidth: watchlistUIState.sidebarWidth,
@@ -1078,7 +1083,8 @@ extension KeelStore {
         )
         // A column may be shown wider than its own width because its prices need it: the drag begins there.
         let w0 = shownWidth ?? snap.columnLayout.width(for: column)
-        let maxTop = min(column.maxWidth, w0 + resolved.availableResizeRoom)
+        let room = maxAvailableRoom ?? resolved.availableResizeRoom
+        let maxTop = min(column.maxWidth, w0 + room)
         watchlistUIState.columnResize = WatchlistColumnResizeSession(
             column: column,
             startX: startX,

@@ -129,8 +129,7 @@ public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
 
     public static func clampWidth(_ rawWidth: Double, for column: PortfolioColumnId) -> Double {
         guard rawWidth.isFinite else { return column.defaultWidth }
-        let rounded = rawWidth.rounded()
-        return min(PortfolioColumnId.maxColumnWidth, max(column.defaultWidth, rounded))
+        return min(PortfolioColumnId.maxColumnWidth, max(PortfolioColumnId.minColumnWidth, rawWidth))
     }
 
     public func moving(_ column: PortfolioColumnId, to destinationIndex: Int) -> PortfolioColumnLayout {
@@ -160,6 +159,15 @@ public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
     public func resizing(_ column: PortfolioColumnId, to newWidth: Double) -> PortfolioColumnLayout {
         var nextWidths = customWidths
         nextWidths[column] = Self.clampWidth(newWidth, for: column)
+        return PortfolioColumnLayout(visibleColumns: visibleColumns, customWidths: nextWidths)
+    }
+
+    /// Stores own-widths for multiple columns at once (e.g. every visible column at the end of a resize drag, `A241` P3).
+    public func settingWidths(_ widths: [PortfolioColumnId: Double]) -> PortfolioColumnLayout {
+        var nextWidths = customWidths
+        for (column, rawWidth) in widths where rawWidth.isFinite {
+            nextWidths[column] = Self.clampWidth(rawWidth, for: column)
+        }
         return PortfolioColumnLayout(visibleColumns: visibleColumns, customWidths: nextWidths)
     }
 
