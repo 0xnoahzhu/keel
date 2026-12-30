@@ -486,8 +486,12 @@ public final class KeelButton: NSView, KeelThemeable {
         needsDisplay = true
     }
 
+    /// Only for a button that changes nothing but the view, in a panel that never becomes the key window (`A239`: Back in the floating
+    /// preview). No other button takes the click that brings a window forward (`A137`).
+    public var takesFirstClickInPanel = false
+
     override public func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+        (takesFirstClickInPanel && window?.canBecomeKey == false) || super.acceptsFirstMouse(for: event)
     }
 
     override public func mouseDown(with event: NSEvent) {

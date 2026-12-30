@@ -135,6 +135,7 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         newsScrollView.documentView = newsDocumentView
         addSubview(newsScrollView)
 
+        backButton.takesFirstClickInPanel = true
         backButton.onAction = { [weak self] in
             self?.onBackgroundInteraction?()
             self?.onCloseArticle?()

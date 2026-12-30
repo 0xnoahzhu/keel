@@ -303,46 +303,6 @@ extension KeelStore {
         }
     }
 
-    /// Builds a `TradeNewsArticleReaderViewModel` shared by both Trade and Peek (`A239` P2).
-    internal func makeNewsArticleReaderViewModel(
-        id: String,
-        providerCode: String,
-        providerName: String,
-        timestamp: Date,
-        timeLabel: String,
-        headline: String,
-        relatedSymbols: [String],
-        paragraphs: [String],
-        isLoading: Bool = false,
-        isNoticeParagraph: Bool = false
-    ) -> TradeNewsArticleReaderViewModel {
-        let dayNames = WorkspaceDayNames(language: localizer.language)
-        let localToday = localizer.clock.wallTime(of: clock.now).date
-        let cleanHead = TradeDetailViewModel.stripIBHeadlineMetadata(headline)
-        let wall = EasternWallTime(date: timestamp)
-        let localWall = localizer.clock.wallTime(of: timestamp)
-        let dayPrefix = localWall.date == localToday
-            ? ""
-            : dayNames.date(localWall.date) + localizer.string("ticket.sentence.separator")
-        let timePart = localizer.clock.isDefault
-            ? explained("\(timeLabel) ET")
-            : localizer.formattedTimeWithZone(of: timestamp)
-        let meta = "\(providerName) \u{00B7} \(dayPrefix)\(timePart)"
-        return TradeNewsArticleReaderViewModel(
-            id: id,
-            providerCode: providerCode,
-            providerName: providerName,
-            cleanHeadline: cleanHead,
-            metadataLine: meta,
-            relatedSymbolsLine: relatedSymbols.joined(separator: " \u{00B7} "),
-            paragraphs: paragraphs,
-            dayOffset: replayDayIndex(of: wall.calendarDate),
-            minuteET: wall.minuteOfDay,
-            isLoading: isLoading,
-            isNoticeParagraph: isNoticeParagraph
-        )
-    }
-
     internal func makePeekNewsArticleReaderViewModel(
         from open: PeekOpenNewsArticleState
     ) -> TradeNewsArticleReaderViewModel {
