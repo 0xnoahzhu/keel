@@ -334,11 +334,16 @@ struct SilentFinishedOrdersA237Tests {
         let mNotesBefore = morningOnlyDesk.store.notificationEntries.count
         let mSoundsBefore = morningOnlyDesk.sounds.playedCues.count
         _ = await morningOnlyDesk.stepClock(upTo: 6.0, step: 0.25) { morningOnlyDesk.store.gatewayInfo?.knowsFinishedOrders == true }
+        // On a busy Mac the answer is due but still on its way: the clock stands while it arrives.
+        _ = await morningOnlyDesk.waitWithoutAdvancing { morningOnlyDesk.store.gatewayInfo?.knowsFinishedOrders == true }
         #expect(morningOnlyDesk.store.gatewayInfo?.knowsFinishedOrders == true)
         #expect(morningOnlyDesk.store.liveCompletedOrders.contains { $0.order.id == morningId })
         let mEvents = await morningOnlyDesk.log.since(mLogStart)
         #expect(!mEvents.contains { if case .orderCancelled = $0 { true } else if case .orderRejected = $0 { true } else { false } })
-        #expect(morningOnlyDesk.store.notificationEntries.count == mNotesBefore)
+        #expect(
+            morningOnlyDesk.store.notificationEntries.count == mNotesBefore,
+            "all notes=\(morningOnlyDesk.store.notificationEntries.map { "\($0.id):\($0.item.title)" })"
+        )
         #expect(morningOnlyDesk.sounds.playedCues.count == mSoundsBefore, "Morning cancelled order must play no sound")
         await morningOnlyDesk.end()
 
