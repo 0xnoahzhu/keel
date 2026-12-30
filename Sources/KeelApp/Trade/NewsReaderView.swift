@@ -344,12 +344,22 @@ enum PageSectionHeading {
 /// The open article: headline, provider, time and symbols, then the paragraphs, all of it selectable.
 @MainActor
 final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
+    enum PresentationStyle: Sendable, Hashable {
+        case trade
+        case peek
+    }
+
     var theme: KeelTheme {
         didSet {
             if let article { show(article, scrollsToTop: false) }
         }
     }
 
+    var onBackgroundInteraction: (() -> Void)? {
+        didSet { textView.onBackgroundInteraction = onBackgroundInteraction }
+    }
+
+    private let style: PresentationStyle
     private let scrollView = KeelScrollView()
     private let textView = ArticleBodyTextView(frame: .zero)
     private var article: TradeNewsArticleReaderViewModel?
@@ -358,13 +368,23 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
     private var needsTextRefit = true
     private var pendingScrollOriginY: CGFloat?
 
-    init(theme: KeelTheme) {
+    init(theme: KeelTheme, style: PresentationStyle = .trade) {
         self.theme = theme
+        self.style = style
         super.init(frame: .zero)
         textView.isEditable = false
         textView.isSelectable = true
         textView.drawsBackground = false
-        textView.textContainerInset = NSSize(width: 9, height: 4)
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.displaysLinkToolTips = false
+        textView.importsGraphics = false
+        textView.allowsImageEditing = false
+        textView.textContainerInset = style == .peek
+            ? NSSize(width: 11, height: 0)
+            : NSSize(width: 9, height: 4)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.textContainer?.widthTracksTextView = true
@@ -381,7 +401,13 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+    }
+
     var plainText: String { textView.string }
+
+    var bodyTextView: NSTextView { textView }
 
     var scrollOffsetY: CGFloat { scrollView.contentView.bounds.origin.y }
 
@@ -396,25 +422,45 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
         let savedY = scrollsToTop ? 0 : scrollView.contentView.bounds.origin.y
         self.article = article
         let text = NSMutableAttributedString()
-        func append(_ string: String, font: NSFont, color: NSColor, lineHeight: CGFloat, before: CGFloat) {
+        func append(_ string: String, font: NSFont, color: NSColor, lineHeight: CGFloat, before: CGFloat, after: CGFloat = 0) {
             let paragraph = NSMutableParagraphStyle()
             paragraph.minimumLineHeight = lineHeight
             paragraph.maximumLineHeight = lineHeight
             paragraph.paragraphSpacingBefore = before
+            paragraph.paragraphSpacing = after
             paragraph.alignment = .left
             text.append(NSAttributedString(
                 string: (text.length == 0 ? "" : "\n") + string,
                 attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
             ))
         }
-        append(article.cleanHeadline, font: KeelTypography.font(.title3, emphasized: true), color: theme.text, lineHeight: 20, before: 0)
+        let headlineFont = style == .peek
+            ? KeelTypography.systemFont(ofSize: 17, weight: .semibold, tabularDigits: false)
+            : KeelTypography.font(.title3, emphasized: true)
+        let headlineLineHeight: CGFloat = style == .peek ? 22 : 20
+        let metaFont = style == .peek
+            ? KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
+            : KeelTypography.font(.callout)
+        let metaLineHeight: CGFloat = style == .peek ? 14 : 15
+        let bodyColor = article.isNoticeParagraph ? theme.muted : theme.text
+        let bottomPad: CGFloat = style == .peek ? 14 : 0
+
+        append(article.cleanHeadline, font: headlineFont, color: theme.text, lineHeight: headlineLineHeight, before: 0)
         let meta = article.relatedSymbolsLine.isEmpty
             ? article.metadataLine
             : "\(article.metadataLine) \u{00B7} \(article.relatedSymbolsLine)"
-        append(meta, font: KeelTypography.font(.callout), color: theme.muted, lineHeight: 15, before: 4)
+        append(meta, font: metaFont, color: theme.muted, lineHeight: metaLineHeight, before: 4, after: article.paragraphs.isEmpty ? bottomPad : 0)
         for (index, paragraph) in article.paragraphs.enumerated() {
+            let isLast = index == article.paragraphs.count - 1
             // The text stands low in a line of 19: under the small line above it 9 look like the 10 between two paragraphs.
-            append(paragraph, font: KeelTypography.font(.body), color: theme.text, lineHeight: 19, before: index == 0 ? 9 : 10)
+            append(
+                paragraph,
+                font: KeelTypography.font(.body),
+                color: bodyColor,
+                lineHeight: 19,
+                before: index == 0 ? (style == .peek ? 10 : 9) : 10,
+                after: isLast ? bottomPad : 0
+            )
         }
         textView.textStorage?.setAttributedString(text)
         textView.selectedTextAttributes = [.backgroundColor: theme.selectionSoft]
@@ -464,6 +510,17 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
 
 /// The text can be read and marked: it uses the keys that move in it, and passes on every other one.
 private final class ArticleBodyTextView: NSTextView {
+    var onBackgroundInteraction: (() -> Void)?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onBackgroundInteraction?()
+        super.mouseDown(with: event)
+    }
+
     override func cancelOperation(_ sender: Any?) {}
 
     override func keyDown(with event: NSEvent) {

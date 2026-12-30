@@ -61,6 +61,8 @@ extension KeelStore {
             return localizer.string("tradeDetail.refused.fiveTradeStreams")
         case .gatewayError(-1, _):
             return localizer.string("market.askedAgain")
+        case .gatewayError(0, _) where refusal == .noAnswerInTime:
+            return localizer.string("gateway.fact.noAnswer")
         case .gatewayError(let code, _) where code != 0 && MarketHub.isSilence(refusal):
             return connectionState.isConnected ? (historyAwayNote ?? localizer.string("market.historySilent")) : noConnectionText
         case _ where MarketHub.isTakenElsewhere(refusal):

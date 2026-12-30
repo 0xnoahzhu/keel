@@ -411,6 +411,7 @@ extension PeekWorkspaceState {
         fillQuotes = [:]
         fillQuoteAskedFor = nil
         returnedReadings = [:]
+        openNewsArticle = nil
     }
 }
 

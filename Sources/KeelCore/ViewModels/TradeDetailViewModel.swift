@@ -168,7 +168,7 @@ public struct TradeNewsHeadlineRowViewModel: Sendable, Hashable, Codable, Identi
     public let directlyMentionsSymbol: Bool
 }
 
-/// Full article reader inside the `News` tab (`detail.js` `reader`).
+/// Full article reader inside the `News` tab (`detail.js` `reader`, shared with Peek `A239`).
 public struct TradeNewsArticleReaderViewModel: Sendable, Hashable, Codable {
     public let id: String
     public let providerCode: String
@@ -179,6 +179,49 @@ public struct TradeNewsArticleReaderViewModel: Sendable, Hashable, Codable {
     public let paragraphs: [String]
     public let dayOffset: Int
     public let minuteET: Int
+    public let isLoading: Bool
+    public let isNoticeParagraph: Bool
+
+    public init(
+        id: String,
+        providerCode: String,
+        providerName: String,
+        cleanHeadline: String,
+        metadataLine: String,
+        relatedSymbolsLine: String,
+        paragraphs: [String],
+        dayOffset: Int,
+        minuteET: Int,
+        isLoading: Bool = false,
+        isNoticeParagraph: Bool = false
+    ) {
+        self.id = id
+        self.providerCode = providerCode
+        self.providerName = providerName
+        self.cleanHeadline = cleanHeadline
+        self.metadataLine = metadataLine
+        self.relatedSymbolsLine = relatedSymbolsLine
+        self.paragraphs = paragraphs
+        self.dayOffset = dayOffset
+        self.minuteET = minuteET
+        self.isLoading = isLoading
+        self.isNoticeParagraph = isNoticeParagraph
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        providerCode = try c.decode(String.self, forKey: .providerCode)
+        providerName = try c.decode(String.self, forKey: .providerName)
+        cleanHeadline = try c.decode(String.self, forKey: .cleanHeadline)
+        metadataLine = try c.decode(String.self, forKey: .metadataLine)
+        relatedSymbolsLine = try c.decode(String.self, forKey: .relatedSymbolsLine)
+        paragraphs = try c.decode([String].self, forKey: .paragraphs)
+        dayOffset = try c.decode(Int.self, forKey: .dayOffset)
+        minuteET = try c.decode(Int.self, forKey: .minuteET)
+        isLoading = try c.decodeIfPresent(Bool.self, forKey: .isLoading) ?? false
+        isNoticeParagraph = try c.decodeIfPresent(Bool.self, forKey: .isNoticeParagraph) ?? false
+    }
 }
 
 /// IB system or exchange bulletin surfaced in the `News` tab (`liveBulletins`).
@@ -484,7 +527,7 @@ extension KeelStore {
         notifyT16StateChanged()
     }
 
-    /// Opens a news headline into the full article reader and marks it read (`detail.js` `dtOpen`).
+    /// Opens a news headline into the full article reader and marks it read (`detail.js` `dtOpen`, shared loader `A239`).
     @discardableResult
     public func openNewsArticle(id articleId: String) async -> Bool {
         let act = LoggedAct(log, "open-news-article", ["articleId": articleId]); defer { act.end() }
@@ -496,13 +539,24 @@ extension KeelStore {
         let resolvedArticleId = matchedHeadline?.articleId ?? trimmed
         let providerCode = matchedHeadline?.providerCode ?? ""
 
+        tradeArticleLoadToken &+= 1
+        let myToken = tradeArticleLoadToken
+
+        let outcome = await loadNewsArticle(
+            headline: matchedHeadline,
+            providerCode: providerCode,
+            articleId: resolvedArticleId
+        )
+        guard tradeArticleLoadToken == myToken else { return act.no("superseded") }
+
         let loaded: NewsArticleBody
-        do {
-            loaded = try await broker.newsArticle(providerCode: providerCode, articleId: resolvedArticleId)
-        } catch {
+        switch outcome {
+        case .loaded(let body):
+            loaded = body
+        case .noText(let sentence):
             // The reader opens all the same and says in one sentence why IB gives no text.
             guard let matchedHeadline else { return act.no() }
-            loaded = Self.articleWithoutText(of: matchedHeadline, sentence: refusalText(for: error))
+            loaded = Self.articleWithoutText(of: matchedHeadline, sentence: sentence)
         }
 
         tradeDetailState.activeTab = .news
@@ -510,13 +564,18 @@ extension KeelStore {
         tradeDetailState.loadedArticle = loaded
         tradeDetailState.selectedHeadlineId = matchedHeadline?.id ?? loaded.id
         tradeDetailState.readArticleIds.insert(matchedHeadline?.id ?? loaded.id)
+        if let matchedHeadline {
+            tradeDetailState.readArticleIds.insert(matchedHeadline.articleId)
+        }
         tradeDetailState.readArticleIds.insert(loaded.id)
+        tradeDetailState.readArticleIds.insert(loaded.articleId)
         notifyT16StateChanged()
         return true
     }
 
     public func closeNewsArticle() {
         let act = LoggedAct(log, "close-news-article"); defer { act.end() }
+        tradeArticleLoadToken &+= 1
         guard tradeDetailState.openArticleId != nil || tradeDetailState.loadedArticle != nil else { act.no("tradeDetailState.openArticleId != nil || tradeDetailState.loadedArticle != nil"); return }
         tradeDetailState.openArticleId = nil
         tradeDetailState.loadedArticle = nil
@@ -529,17 +588,26 @@ extension KeelStore {
             tradeDetailState.readArticleIds.insert(id)
         } else {
             tradeDetailState.readArticleIds.remove(id)
+            for h in mergedHeadlines(forSymbol: navigation.activeSymbol) where h.id == id || h.articleId == id {
+                tradeDetailState.readArticleIds.remove(h.id)
+                tradeDetailState.readArticleIds.remove(h.articleId)
+            }
         }
         notifyT16StateChanged()
     }
 
     public func markOpenNewsArticleUnreadAndClose() {
         let act = LoggedAct(log, "mark-open-news-article-unread-and-close"); defer { act.end() }
+        tradeArticleLoadToken &+= 1
         if let openId = tradeDetailState.openArticleId {
             tradeDetailState.readArticleIds.remove(openId)
         }
         if let selId = tradeDetailState.selectedHeadlineId {
             tradeDetailState.readArticleIds.remove(selId)
+        }
+        if let loaded = tradeDetailState.loadedArticle {
+            tradeDetailState.readArticleIds.remove(loaded.id)
+            tradeDetailState.readArticleIds.remove(loaded.articleId)
         }
         tradeDetailState.openArticleId = nil
         tradeDetailState.loadedArticle = nil
@@ -1201,24 +1269,21 @@ extension KeelStore {
         let readerVM: TradeNewsArticleReaderViewModel?
         if let openId = tradeDetailState.openArticleId,
            let body = tradeDetailState.loadedArticle, body.id == openId, isKnownYet(body.timestamp) {
-            let cleanHead = TradeDetailViewModel.stripIBHeadlineMetadata(body.headline)
-            let wall = EasternWallTime(date: body.timestamp)
-            let localWall = localizer.clock.wallTime(of: body.timestamp)
-            let dayPrefix = localWall.date == localToday ? "" : dayNames.date(localWall.date) + localizer.string("ticket.sentence.separator")
-            let timePart = localizer.clock.isDefault
-                ? explained("\(body.timeLabel) ET")
-                : localizer.formattedTimeWithZone(of: body.timestamp)
-            let meta = "\(body.providerName) \u{00B7} \(dayPrefix)\(timePart)"
-            readerVM = TradeNewsArticleReaderViewModel(
+            // Plain text already (`NewsArticleText` at the broker): only the metadata of IB's wire is left to take away.
+            let cleanParagraphs = body.paragraphs.map(TradeDetailViewModel.stripIBHeadlineMetadata).filter { !$0.isEmpty }
+            let paragraphs = cleanParagraphs.isEmpty
+                ? [localizer.string("tradeDetail.refused.headlineOnly")]
+                : cleanParagraphs
+            readerVM = makeNewsArticleReaderViewModel(
                 id: body.id,
                 providerCode: body.providerCode,
                 providerName: body.providerName,
-                cleanHeadline: cleanHead,
-                metadataLine: meta,
-                relatedSymbolsLine: body.relatedSymbols.joined(separator: " \u{00B7} "),
-                paragraphs: body.paragraphs.map(TradeDetailViewModel.stripIBHeadlineMetadata),
-                dayOffset: replayDayIndex(of: wall.calendarDate),
-                minuteET: wall.minuteOfDay
+                timestamp: body.timestamp,
+                timeLabel: body.timeLabel,
+                headline: body.headline,
+                relatedSymbols: body.relatedSymbols,
+                paragraphs: paragraphs,
+                isNoticeParagraph: cleanParagraphs.isEmpty
             )
         } else {
             readerVM = nil

@@ -6118,3 +6118,7 @@
 "dilutedCost.dividendsNotImported" = "Dividends for {days} are not imported yet.";
 "dilutedCost.spoken.more" = "{name} {amount}: {detail}.";
 "dilutedCost.spoken.moreNone" = "{name}: {reason}";
+
+/* A239 */
+"tradeDetail.refused.headlineOnly" = "IBKR gives only the headline of this article.";
+"tradeDetail.news.loadingArticle" = "Loading the article…";

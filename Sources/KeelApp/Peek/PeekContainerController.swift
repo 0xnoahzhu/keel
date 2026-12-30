@@ -119,6 +119,7 @@ public final class PeekContainerController: NSViewController {
             bookTab: initialVM.bookTab,
             newsItems: initialVM.newsItems,
             newsSourceCaption: initialVM.newsSourceCaption,
+            openNewsArticle: initialVM.openNewsArticle,
             localizer: loc,
             theme: cardTheme
         )
@@ -584,6 +585,14 @@ public final class PeekContainerController: NSViewController {
         stageCanvasView.onBackgroundInteraction = dismissClosure
         overviewLowerView.onBackgroundInteraction = dismissClosure
         bookAndNewsView.onBackgroundInteraction = dismissClosure
+        bookAndNewsView.onOpenHeadline = { [weak self] id in
+            self?.dismissMoreMenuIfOpen()
+            _ = self?.store.startOpeningPeekNewsArticle(id: id)
+        }
+        bookAndNewsView.onCloseArticle = { [weak self] in
+            self?.dismissMoreMenuIfOpen()
+            _ = self?.store.closePeekNewsArticle()
+        }
         detailsScrollView.onBackgroundInteraction = dismissClosure
         alertPreviewView.onBackgroundInteraction = dismissClosure
         commandBarView.onBackgroundInteraction = dismissClosure
@@ -760,7 +769,7 @@ public final class PeekContainerController: NSViewController {
         }
 
         let bookOrNewsHidden = isAlert || !(nextVM.isBookVisible || nextVM.isNewsVisible)
-        if bookAndNewsView.isHidden != bookOrNewsHidden { bookAndNewsView.isHidden = bookOrNewsHidden }
+        if bookAndNewsView.isHidden != bookOrNewsHidden { bookAndNewsView.hide(bookOrNewsHidden) }
         if !bookOrNewsHidden {
             bookAndNewsView.localizer = loc
             let nextMode: PeekBookAndNewsView.Mode = nextVM.isNewsVisible ? .news : .book
@@ -768,6 +777,7 @@ public final class PeekContainerController: NSViewController {
             if bookAndNewsView.bookTab != nextVM.bookTab { bookAndNewsView.bookTab = nextVM.bookTab }
             if bookAndNewsView.newsItems != nextVM.newsItems { bookAndNewsView.newsItems = nextVM.newsItems }
             if bookAndNewsView.newsSourceCaption != nextVM.newsSourceCaption { bookAndNewsView.newsSourceCaption = nextVM.newsSourceCaption }
+            if bookAndNewsView.openNewsArticle != nextVM.openNewsArticle { bookAndNewsView.openNewsArticle = nextVM.openNewsArticle }
         }
 
         let detailsHidden = isAlert || !nextVM.isDetailsVisible
@@ -822,6 +832,7 @@ public final class PeekContainerController: NSViewController {
             || previousVM.bookTab?.bids.count != nextVM.bookTab?.bids.count
             || previousVM.bookTab?.prints.count != nextVM.bookTab?.prints.count
             || previousVM.newsItems.count != nextVM.newsItems.count
+            || previousVM.openNewsArticle != nextVM.openNewsArticle
             || previousVM.detailGroups.count != nextVM.detailGroups.count
             || previousVM.optionTimeLeftStrip != nextVM.optionTimeLeftStrip
             || previousVM.stage.geometry != nextVM.stage.geometry

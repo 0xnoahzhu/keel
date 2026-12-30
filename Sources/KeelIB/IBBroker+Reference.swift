@@ -738,13 +738,7 @@ extension IBBroker {
 
     /// The paragraphs of an article, without its HTML.
     static func paragraphs(_ raw: String) -> [String] {
-        var text = raw.replacing(#/<(script|style)[^>]*>.*?<\/(script|style)>/#.ignoresCase().dotMatchesNewlines(), with: "")
-        text = text.replacing(#/<br\s*\/?>|<\/?(p|div|li|tr|h[1-6]|pre|table|ul|ol)[^>]*>/#.ignoresCase(), with: "\n")
-        text = text.replacing(#/<[^>]+>/#, with: "")
-        for (code, sign) in [
-            ("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&amp;", "&")
-        ] { text = text.replacingOccurrences(of: code, with: sign) }
-        return text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        NewsArticleText.plainParagraphs(from: raw)
     }
 
     public func bulletins() async -> [ExchangeBulletin] { bulletinList }

@@ -612,6 +612,7 @@ public struct EscapeStackSnapshot: Sendable, Hashable, Codable {
     public var activeTransientToolId: String?
     public var isReplayPlaying: Bool
     public var isPeekMoreMenuOpen: Bool
+    public var isPeekNewsArticleOpen: Bool
     public var isPeekOpen: Bool
     public var hasSelection: Bool
 
@@ -628,6 +629,7 @@ public struct EscapeStackSnapshot: Sendable, Hashable, Codable {
         activeTransientToolId: String? = nil,
         isReplayPlaying: Bool = false,
         isPeekMoreMenuOpen: Bool = false,
+        isPeekNewsArticleOpen: Bool = false,
         isPeekOpen: Bool = false,
         hasSelection: Bool = false
     ) {
@@ -643,6 +645,7 @@ public struct EscapeStackSnapshot: Sendable, Hashable, Codable {
         self.activeTransientToolId = activeTransientToolId
         self.isReplayPlaying = isReplayPlaying
         self.isPeekMoreMenuOpen = isPeekMoreMenuOpen
+        self.isPeekNewsArticleOpen = isPeekNewsArticleOpen
         self.isPeekOpen = isPeekOpen
         self.hasSelection = hasSelection
     }
@@ -662,6 +665,7 @@ public enum EscapeOutcome: Sendable, Hashable, Codable {
     case clearedTransientTool(id: String)
     case stoppedReplayPlayback
     case closedPeekMoreMenu
+    case closedPeekNewsArticle
     case closedPeekPanel
     case clearedSelection
     case none
@@ -1399,6 +1403,9 @@ public enum CommandRouter: Sendable {
         }
         if stack.isPeekOpen && stack.isPeekMoreMenuOpen {
             return .closedPeekMoreMenu
+        }
+        if stack.isPeekOpen && stack.isPeekNewsArticleOpen {
+            return .closedPeekNewsArticle
         }
         if stack.isPeekOpen {
             return .closedPeekPanel

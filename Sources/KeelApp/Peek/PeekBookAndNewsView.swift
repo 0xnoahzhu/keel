@@ -36,9 +36,24 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    public var openNewsArticle: TradeNewsArticleReaderViewModel? {
+        didSet {
+            let scrollsToTop = oldValue?.id != openNewsArticle?.id
+                || (oldValue?.isLoading == true && openNewsArticle?.isLoading == false)
+            if let article = openNewsArticle {
+                articleView.show(article, scrollsToTop: scrollsToTop)
+            }
+            syncModeVisibility()
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
     public var localizer: Localizer {
         didSet {
             newsDocumentView.localizer = localizer
+            syncLocalizedBackButton()
+            needsLayout = true
             needsDisplay = true
         }
     }
@@ -46,6 +61,9 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
             newsDocumentView.theme = theme
+            backBarView.theme = theme
+            backButton.theme = theme
+            articleView.theme = theme
             needsDisplay = true
         }
     }
@@ -53,17 +71,36 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
     public var onBackgroundInteraction: (() -> Void)? {
         didSet {
             newsDocumentView.onBackgroundInteraction = onBackgroundInteraction
+            articleView.onBackgroundInteraction = onBackgroundInteraction
         }
     }
 
+    public var onOpenHeadline: ((String) -> Void)? {
+        didSet {
+            newsDocumentView.onOpenHeadline = onOpenHeadline
+        }
+    }
+
+    public var onCloseArticle: (() -> Void)?
+
+    public let backButton: KeelButton
+    internal let articleView: NewsArticleTextView
+    internal var isReadingNews: Bool { mode == .news && openNewsArticle != nil }
+    internal var newsHeadlineRowViews: [NSView] { newsDocumentView.rowViews }
+
     private let newsScrollView = KeelScrollView()
     private let newsDocumentView: PeekNewsDocumentView
+    private let articleContainerView = KeelFlippedView()
+    private let backBarView: PeekNewsBackBarView
+
+    private static let backBarHeight: CGFloat = 40.0
 
     public init(
         mode: Mode = .book,
         bookTab: PeekBookTabViewModel? = nil,
         newsItems: [PeekNewsItemViewModel] = [],
         newsSourceCaption: String? = nil,
+        openNewsArticle: TradeNewsArticleReaderViewModel? = nil,
         localizer: Localizer,
         theme: KeelTheme = .default
     ) {
@@ -71,6 +108,7 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         self.bookTab = bookTab
         self.newsItems = newsItems
         self.newsSourceCaption = newsSourceCaption
+        self.openNewsArticle = openNewsArticle
         self.localizer = localizer
         self.theme = theme
         self.newsDocumentView = PeekNewsDocumentView(
@@ -79,6 +117,14 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
             localizer: localizer,
             theme: theme
         )
+        self.backBarView = PeekNewsBackBarView(theme: theme)
+        self.backButton = KeelButton(
+            title: localizer.string("tradeDetail.back"),
+            leadingIcon: .chevronLeft,
+            size: .small,
+            theme: theme
+        )
+        self.articleView = NewsArticleTextView(theme: theme, style: .peek)
         super.init(frame: .zero)
 
         newsScrollView.drawsBackground = false
@@ -89,6 +135,19 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         newsScrollView.documentView = newsDocumentView
         addSubview(newsScrollView)
 
+        backButton.onAction = { [weak self] in
+            self?.onBackgroundInteraction?()
+            self?.onCloseArticle?()
+        }
+        backBarView.addSubview(backButton)
+        articleContainerView.addSubview(backBarView)
+        articleContainerView.addSubview(articleView)
+        addSubview(articleContainerView)
+
+        syncLocalizedBackButton()
+        if let openNewsArticle {
+            articleView.show(openNewsArticle, scrollsToTop: true)
+        }
         syncModeVisibility()
     }
 
@@ -97,8 +156,20 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    override public func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+    }
+
+    private func syncLocalizedBackButton() {
+        backButton.title = localizer.string("tradeDetail.back")
+        backButton.customToolTip = localizer.string("tradeDetail.backTip")
+    }
+
     private func syncModeVisibility() {
-        newsScrollView.isHidden = (mode != .news)
+        let showList = (mode == .news && openNewsArticle == nil)
+        let showArticle = (mode == .news && openNewsArticle != nil)
+        newsScrollView.hide(!showList)
+        articleContainerView.hide(!showArticle)
     }
 
     private func updateNewsDocumentSize() {
@@ -112,6 +183,23 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         super.layout()
         newsScrollView.frame = bounds
         updateNewsDocumentSize()
+
+        articleContainerView.frame = bounds
+        let barH = min(Self.backBarHeight, bounds.height)
+        backBarView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: barH)
+        let backSize = backButton.intrinsicContentSize
+        backButton.frame = CGRect(
+            x: CGFloat(PeekPanelMetrics.contentInsetX),
+            y: ((barH - backSize.height) * 0.5).rounded(),
+            width: backSize.width,
+            height: backSize.height
+        )
+        articleView.frame = CGRect(
+            x: 0,
+            y: barH,
+            width: bounds.width,
+            height: max(0, bounds.height - barH)
+        )
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -429,18 +517,41 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
     }
 }
 
-// MARK: - News Tab Document View (`booknews.html` `.qp-news`)
+// MARK: - Sticky Back Bar Above Open News Article (`panel.css` `.qp-ab`)
+
+@MainActor
+private final class PeekNewsBackBarView: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        theme.panel.setFill()
+        dirtyRect.fill()
+    }
+}
+
+// MARK: - News Tab Document View (`booknews.html` `.qp-news`, `.qp-n.go`, `.qp-n.read`)
 
 @MainActor
 private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
-    struct PlacedNewsItem {
-        let item: PeekNewsItemViewModel
-        let frame: CGRect
-        let headlineHeight: CGFloat
-    }
-
     var items: [PeekNewsItemViewModel] {
         didSet {
+            syncRowViews()
             recomputeLayout(forWidth: bounds.width)
             needsDisplay = true
         }
@@ -454,16 +565,33 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
     }
 
     var localizer: Localizer {
-        didSet { needsDisplay = true }
+        didSet {
+            for row in rowViews { row.localizer = localizer }
+            needsDisplay = true
+        }
     }
 
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            for row in rowViews { row.theme = theme }
+            needsDisplay = true
+        }
     }
 
-    var onBackgroundInteraction: (() -> Void)?
+    var onBackgroundInteraction: (() -> Void)? {
+        didSet {
+            for row in rowViews { row.onBackgroundInteraction = onBackgroundInteraction }
+        }
+    }
+
+    var onOpenHeadline: ((String) -> Void)? {
+        didSet {
+            for row in rowViews { row.onOpen = onOpenHeadline }
+        }
+    }
+
     private(set) var measuredHeight: CGFloat = 0
-    private var placedItems: [PlacedNewsItem] = []
+    private(set) var rowViews: [PeekNewsHeadlineRowView] = []
 
     init(
         items: [PeekNewsItemViewModel],
@@ -476,6 +604,7 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
         self.localizer = localizer
         self.theme = theme
         super.init(frame: .zero)
+        syncRowViews()
         recomputeLayout(forWidth: CGFloat(PeekPanelMetrics.panelWidth))
     }
 
@@ -484,25 +613,63 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    override func accessibilityChildren() -> [Any]? {
-        var parts = placedItems.map {
-            PeekSpokenPart.text($0.item.headline, PeekSpokenPart.joined($0.item.tagText, $0.item.metaText), rect: $0.frame)
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+    }
+
+    private func syncRowViews() {
+        while rowViews.count > items.count {
+            let removed = rowViews.removeLast()
+            removed.removeFromSuperview()
         }
+        while rowViews.count < items.count {
+            let row = PeekNewsHeadlineRowView(
+                item: items[rowViews.count],
+                isLast: false,
+                localizer: localizer,
+                theme: theme
+            )
+            row.onOpen = onOpenHeadline
+            row.onBackgroundInteraction = onBackgroundInteraction
+            addSubview(row)
+            rowViews.append(row)
+        }
+        for (index, item) in items.enumerated() {
+            let row = rowViews[index]
+            row.item = item
+            row.isLast = (index == items.count - 1)
+            row.localizer = localizer
+            row.theme = theme
+            row.onOpen = onOpenHeadline
+            row.onBackgroundInteraction = onBackgroundInteraction
+        }
+    }
+
+    override func accessibilityChildren() -> [Any]? {
         let inset = CGFloat(PeekPanelMetrics.contentInsetX)
-        let foot = placedItems.isEmpty ? sourceCaption ?? localizer.string("peek.book.emptyNews") : sourceCaption ?? ""
-        parts.append(.text(foot, rect: CGRect(
-            x: inset, y: (placedItems.last?.frame.maxY ?? 6) + 6, width: max(0, bounds.width - 2 * inset), height: 14
-        )))
-        return parts.compactMap { $0.element(in: self) }
+        let foot = rowViews.isEmpty ? (sourceCaption ?? localizer.string("peek.book.emptyNews")) : (sourceCaption ?? "")
+        var children: [Any] = rowViews
+        if !foot.isEmpty {
+            let footRect = CGRect(
+                x: inset,
+                y: (rowViews.last?.frame.maxY ?? 6) + 6,
+                width: max(0, bounds.width - 2 * inset),
+                height: 14
+            )
+            if let captionElement = PeekSpokenPart.text(foot, rect: footRect).element(in: self) {
+                children.append(captionElement)
+            }
+        }
+        return children
     }
 
     func recomputeLayout(forWidth rawWidth: CGFloat) {
         let totalW = rawWidth > 0 ? rawWidth : CGFloat(PeekPanelMetrics.panelWidth)
         let insetX = CGFloat(PeekPanelMetrics.contentInsetX)
         let contentW = max(120.0, totalW - insetX * 2.0)
+        let hoverPadX: CGFloat = 8.0
 
         var cursorY: CGFloat = 0
-        var out: [PlacedNewsItem] = []
         let headlineAttrs = KeelTypography.attributes(
             style: .body,
             color: .white,
@@ -510,7 +677,7 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
             lineBreakMode: .byWordWrapping
         )
 
-        for item in items {
+        for (index, item) in items.enumerated() where index < rowViews.count {
             let box = (item.headline as NSString).boundingRect(
                 with: CGSize(width: contentW, height: 68.0),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
@@ -518,11 +685,14 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
             )
             let hh = max(17.0, min(36.0, ceil(box.height)))
             let rowH = 7.0 + hh + 3.0 + 16.0 + 8.0
-            out.append(PlacedNewsItem(
-                item: item,
-                frame: CGRect(x: insetX, y: cursorY, width: contentW, height: rowH),
-                headlineHeight: hh
-            ))
+            let row = rowViews[index]
+            row.headlineHeight = hh
+            row.frame = CGRect(
+                x: max(0, insetX - hoverPadX),
+                y: cursorY,
+                width: min(totalW, contentW + hoverPadX * 2.0),
+                height: rowH
+            )
             cursorY += rowH
         }
 
@@ -532,7 +702,6 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
             cursorY = 60.0
         }
 
-        placedItems = out
         measuredHeight = cursorY
     }
 
@@ -545,7 +714,7 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
         let insetX = CGFloat(PeekPanelMetrics.contentInsetX)
         let contentW = max(120.0, bounds.width - insetX * 2.0)
 
-        if placedItems.isEmpty {
+        if rowViews.isEmpty {
             // Whether there are none, they are on their way or IB refused them.
             _ = KeelTypography.drawWrapped(
                 sourceCaption ?? localizer.string("peek.book.emptyNews"),
@@ -556,53 +725,252 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
         let metaFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-
-        for placed in placedItems {
-            let rect = placed.frame
-            theme.separator.setFill()
-            CGRect(x: rect.minX, y: rect.maxY - 1, width: rect.width, height: 1).fill(using: .sourceOver)
-
-            _ = KeelTypography.drawWrapped(
-                placed.item.headline,
-                in: CGRect(x: rect.minX, y: rect.minY + 7.0, width: rect.width, height: placed.headlineHeight + 2.0),
-                style: .body,
-                color: theme.text
-            )
-
-            let metaY = rect.minY + 7.0 + placed.headlineHeight + 3.0
-            let tagW = ceil(KeelTypography.measureSingleLine(placed.item.tagText, font: tagFont).width + 12.0)
-            let tagRect = CGRect(x: rect.minX, y: metaY, width: tagW, height: 16.0)
-            let tagFill = placed.item.mentionsSymbol ? theme.accentSoft : theme.controlSubtleFill
-            let tagFg = placed.item.mentionsSymbol ? theme.accentInk : theme.muted
-            KeelDrawing.fillRoundedRect(tagRect, radius: 8.0, color: tagFill)
-            KeelTypography.drawSingleLine(
-                placed.item.tagText,
-                in: tagRect,
-                font: tagFont,
-                color: tagFg,
-                alignment: .center
-            )
-
-            let metaX = tagRect.maxX + 6.0
-            if rect.maxX > metaX + 8.0 {
-                KeelTypography.drawSingleLine(
-                    placed.item.metaText,
-                    in: CGRect(x: metaX, y: metaY, width: rect.maxX - metaX, height: 16.0),
-                    font: metaFont,
-                    color: theme.muted
-                )
-            }
-        }
-
-        if let src = sourceCaption, !src.isEmpty, let last = placedItems.last {
+        if let src = sourceCaption, !src.isEmpty, let last = rowViews.last {
             KeelTypography.drawSingleLine(
                 src,
                 in: CGRect(x: insetX, y: last.frame.maxY + 6.0, width: contentW, height: 14.0),
                 font: metaFont,
                 color: theme.muted
             )
+        }
+    }
+}
+
+/// Interactive headline row inside Peek's `News` tab (`.qp-n.go`, `.qp-n.read`, `PANEL.md` §4, `A239`).
+///
+/// Reachable with Tab (Return opens it; Up/Down pass through to walk the rows behind Peek),
+/// clickable in both docked and floating panels, and exposed to VoiceOver as a button with its read/unread state.
+@MainActor
+private final class PeekNewsHeadlineRowView: KeelFlippedView, KeelThemeable {
+    var item: PeekNewsItemViewModel {
+        didSet {
+            guard item != oldValue else { return }
+            syncAccessibility()
+            needsDisplay = true
+        }
+    }
+
+    var isLast: Bool {
+        didSet {
+            if isLast != oldValue { needsDisplay = true }
+        }
+    }
+
+    var headlineHeight: CGFloat = 17.0 {
+        didSet {
+            if abs(headlineHeight - oldValue) > 0.5 { needsDisplay = true }
+        }
+    }
+
+    var localizer: Localizer {
+        didSet {
+            guard localizer != oldValue else { return }
+            syncAccessibility()
+            needsDisplay = true
+        }
+    }
+
+    var theme: KeelTheme {
+        didSet {
+            if theme != oldValue { needsDisplay = true }
+        }
+    }
+
+    var onOpen: ((String) -> Void)?
+    var onBackgroundInteraction: (() -> Void)?
+
+    private var isHovered = false
+    private var isPressed = false
+    private var isTrackingPress = false
+    private var trackingAreaRef: NSTrackingArea?
+
+    private static let innerPadX: CGFloat = 8.0
+
+    init(
+        item: PeekNewsItemViewModel,
+        isLast: Bool,
+        localizer: Localizer,
+        theme: KeelTheme
+    ) {
+        self.item = item
+        self.isLast = isLast
+        self.localizer = localizer
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityEnabled(true)
+        syncAccessibility()
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            self?.cancelPointerState(clearHover: clearHover)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    private func syncAccessibility() {
+        let readState = localizer.string(item.isRead ? "tradeDetail.read" : "tradeDetail.unread")
+        setAccessibilityLabel([item.headline, item.tagText, item.metaText, readState].spokenList())
+    }
+
+    override var acceptsFirstResponder: Bool {
+        window.map { KeelKeyboard.of($0).isMousePress } != true
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        scrollToVisible(bounds)
+        needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onBackgroundInteraction?()
+        onOpen?(item.id)
+        return true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = KeelTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    private func cancelPointerState(clearHover: Bool) {
+        let changed = isTrackingPress || isPressed || (clearHover && isHovered)
+        isTrackingPress = false
+        isPressed = false
+        if clearHover { isHovered = false }
+        if changed { needsDisplay = true }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        if isTrackingPress { isPressed = true }
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        if isTrackingPress { isPressed = false }
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onBackgroundInteraction?()
+        isTrackingPress = true
+        isHovered = true
+        isPressed = true
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if isPressed != inside || isHovered != inside {
+            isPressed = inside
+            isHovered = inside
+            needsDisplay = true
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        isTrackingPress = false
+        isPressed = false
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isHovered = inside
+        needsDisplay = true
+        if inside {
+            onOpen?(item.id)
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let noMods = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+        if noMods, [36, 76].contains(event.keyCode) {
+            if !event.isARepeat {
+                onBackgroundInteraction?()
+                onOpen?(item.id)
+            }
+            return
+        }
+        // Up, Down, Space, Escape, and all other keys pass up so rows behind Peek walk as today (`A239` P6).
+        super.keyDown(with: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds
+        let contentX = Self.innerPadX
+        let contentW = max(80.0, rect.width - contentX * 2.0)
+
+        if isPressed {
+            KeelDrawing.fillRoundedRect(rect, radius: 7.0, color: theme.selectedRowOverlay)
+        } else if isHovered {
+            KeelDrawing.fillRoundedRect(rect, radius: 7.0, color: theme.controlSubtleFill)
+        }
+
+        if !isLast {
+            theme.separator.setFill()
+            CGRect(x: contentX, y: rect.maxY - 1.0, width: contentW, height: 1.0).fill(using: .sourceOver)
+        }
+
+        let headlineColor = item.isRead ? theme.muted : theme.text
+        _ = KeelTypography.drawWrapped(
+            item.headline,
+            in: CGRect(x: contentX, y: 7.0, width: contentW, height: headlineHeight + 2.0),
+            style: .body,
+            color: headlineColor
+        )
+
+        let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+        let metaFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
+        let metaY = 7.0 + headlineHeight + 3.0
+        let tagW = ceil(KeelTypography.measureSingleLine(item.tagText, font: tagFont).width + 12.0)
+        let tagRect = CGRect(x: contentX, y: metaY, width: tagW, height: 16.0)
+        let tagFill = item.mentionsSymbol ? theme.accentSoft : theme.controlSubtleFill
+        let tagFg = item.mentionsSymbol ? theme.accentInk : theme.muted
+        KeelDrawing.fillRoundedRect(tagRect, radius: 8.0, color: tagFill)
+        KeelTypography.drawSingleLine(
+            item.tagText,
+            in: tagRect,
+            font: tagFont,
+            color: tagFg,
+            alignment: .center
+        )
+
+        let metaX = tagRect.maxX + 6.0
+        let rightEdge = contentX + contentW
+        if rightEdge > metaX + 8.0 {
+            KeelTypography.drawSingleLine(
+                item.metaText,
+                in: CGRect(x: metaX, y: metaY, width: rightEdge - metaX, height: 16.0),
+                font: metaFont,
+                color: theme.muted
+            )
+        }
+
+        if window?.firstResponder === self {
+            KeelDrawing.drawFocusRing(rect.insetBy(dx: 1.5, dy: 1.5), radius: 7.0, color: theme.focusRing)
         }
     }
 }

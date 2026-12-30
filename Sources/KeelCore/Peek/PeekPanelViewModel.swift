@@ -419,6 +419,8 @@ internal struct PeekBuildContext: Sendable {
     var lateCandles: Set<String> = []
     /// The prices of the positions in the preview stand still, and so does what is reckoned from them.
     var isPositionStanding = false
+    /// Headline IDs and article IDs read on Trade or in the preview (shared set, `A239` P2).
+    var readArticleIds: Set<String> = []
 
     /// `Frozen since 1:53:48 PM`, for the kinds whose head has no price beside it.
     var frozenText: String? {
@@ -1242,6 +1244,8 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
     /// Selection kept for an open preview after a page or tab switch clears a table row selection (`A225`),
     /// so the open Space preview stays open with the same symbol and no row is selected on the new page or tab.
     var pinnedPreviewSelection: WorkspaceSelection? = nil
+    /// Currently opened headline text inside Peek's `News` tab (`PANEL.md` §4, `A239`).
+    public var openNewsArticle: PeekOpenNewsArticleState? = nil
 
     private enum CodingKeys: String, CodingKey {
         case preferredTab
@@ -1259,6 +1263,7 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
         case fillQuoteAskedFor
         case returnedReadings
         case alertPreviewChartIntervalId
+        case openNewsArticle
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1278,6 +1283,7 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
         fillQuoteAskedFor = try c.decodeIfPresent(String.self, forKey: .fillQuoteAskedFor)
         returnedReadings = try c.decodeIfPresent([String: PeekReturnedReading].self, forKey: .returnedReadings) ?? [:]
         alertPreviewChartIntervalId = try c.decodeIfPresent(String.self, forKey: .alertPreviewChartIntervalId) ?? "5m"
+        openNewsArticle = try c.decodeIfPresent(PeekOpenNewsArticleState.self, forKey: .openNewsArticle)
     }
 
     public init(
@@ -1321,6 +1327,7 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
             && returnedReadings == other.returnedReadings
             && alertPreviewChartIntervalId == other.alertPreviewChartIntervalId
             && pinnedPreviewSelection == other.pinnedPreviewSelection
+            && openNewsArticle == other.openNewsArticle
     }
 }
 
@@ -1398,6 +1405,8 @@ public struct PeekPanelViewModel: Sendable, Hashable, Codable {
     public let bookTab: PeekBookTabViewModel?
     public let newsItems: [PeekNewsItemViewModel]
     public let newsSourceCaption: String?
+    /// Open news article text displayed in place of the News headline list (`PANEL.md` §4, `A239`).
+    public let openNewsArticle: TradeNewsArticleReaderViewModel?
     public let detailGroups: [PeekDetailGroupViewModel]
     public let commandBar: PeekCommandBarViewModel
     public let footer: PeekFooterViewModel
@@ -1448,6 +1457,7 @@ public struct PeekPanelViewModel: Sendable, Hashable, Codable {
             bookTab: bookTab,
             newsItems: newsItems,
             newsSourceCaption: newsSourceCaption,
+            openNewsArticle: openNewsArticle,
             detailGroups: detailGroups,
             commandBar: commandBar,
             footer: footer,
@@ -1485,6 +1495,7 @@ public struct PeekPanelViewModel: Sendable, Hashable, Codable {
         bookTab: PeekBookTabViewModel?,
         newsItems: [PeekNewsItemViewModel],
         newsSourceCaption: String?,
+        openNewsArticle: TradeNewsArticleReaderViewModel? = nil,
         detailGroups: [PeekDetailGroupViewModel],
         commandBar: PeekCommandBarViewModel,
         footer: PeekFooterViewModel,
@@ -1519,6 +1530,7 @@ public struct PeekPanelViewModel: Sendable, Hashable, Codable {
         self.bookTab = bookTab
         self.newsItems = newsItems
         self.newsSourceCaption = newsSourceCaption
+        self.openNewsArticle = openNewsArticle
         self.detailGroups = detailGroups
         self.commandBar = commandBar
         self.footer = footer
@@ -1556,6 +1568,7 @@ public struct PeekPanelViewModel: Sendable, Hashable, Codable {
         bookTab = try c.decodeIfPresent(PeekBookTabViewModel.self, forKey: .bookTab)
         newsItems = try c.decode([PeekNewsItemViewModel].self, forKey: .newsItems)
         newsSourceCaption = try c.decodeIfPresent(String.self, forKey: .newsSourceCaption)
+        openNewsArticle = try c.decodeIfPresent(TradeNewsArticleReaderViewModel.self, forKey: .openNewsArticle)
         detailGroups = try c.decode([PeekDetailGroupViewModel].self, forKey: .detailGroups)
         commandBar = try c.decode(PeekCommandBarViewModel.self, forKey: .commandBar)
         footer = try c.decode(PeekFooterViewModel.self, forKey: .footer)
@@ -1783,7 +1796,8 @@ extension KeelStore {
             dilutedCost: previewed.flatMap(dilutedCostViewModel),
             priceReasons: peekPriceReasons(of: marketData),
             lateCandles: Set(market.lateCandles.values),
-            isPositionStanding: standingOfAll(posRows.filter { shownPositionIds.contains($0.id) }) != nil
+            isPositionStanding: standingOfAll(posRows.filter { shownPositionIds.contains($0.id) }) != nil,
+            readArticleIds: tradeDetailState.readArticleIds
         )
 
         let payload: PeekKindPayload
@@ -1897,6 +1911,17 @@ extension KeelStore {
         )
 
         let activeTab = localized.tabRow.activeTab
+        let openNewsArticleVM: TradeNewsArticleReaderViewModel?
+        if overlays.isPeekOpen,
+           !isLocked,
+           activeTab == .news,
+           resolved.supportsNewsTab,
+           let openArt = peekState.openNewsArticle,
+           openArt.target == resolved {
+            openNewsArticleVM = makePeekNewsArticleReaderViewModel(from: openArt)
+        } else {
+            openNewsArticleVM = nil
+        }
 
         let builtVM = PeekPanelViewModel(
             isOpen: overlays.isPeekOpen,
@@ -1926,6 +1951,7 @@ extension KeelStore {
             bookTab: localized.bookTab,
             newsItems: localized.newsItems,
             newsSourceCaption: localized.newsSourceCaption,
+            openNewsArticle: openNewsArticleVM,
             detailGroups: localized.detailGroups,
             commandBar: localized.commandBar,
             footer: localized.footer,
@@ -2041,6 +2067,7 @@ extension KeelStore {
             snapSelectionToGalleryTileIfNeeded()
         }
         settlePreviewSelection(isOpening: true)
+        cancelAndClearPeekNewsArticle()
         peekState.floatingOrigin = nil
         peekState.dragSessionStartOrigin = nil
         setT17PeekOverlayFlags(isOpen: true, isFloating: false, isMoreMenuOpen: false)
@@ -2049,6 +2076,7 @@ extension KeelStore {
     /// Closes Peek without committing navigation, restoring the Trade page's symbol selection if a Watchlist row was only previewed (`PANEL.md` R4).
     public func closePeek() {
         let act = LoggedAct(log, "close-peek"); defer { act.end() }
+        cancelAndClearPeekNewsArticle()
         peekState.floatingOrigin = nil
         peekState.dragSessionStartOrigin = nil
         closeQuickLook()
@@ -2134,6 +2162,8 @@ extension KeelStore {
 
     public func selectPeekTab(_ tab: PeekTabId) {
         let act = LoggedAct(log, "select-peek-tab", ["tab": String(describing: tab)]); defer { act.end() }
+        // Clicking any tab — including `News` while an article is open — returns to the list (`PANEL.md` §4, `A239`).
+        cancelAndClearPeekNewsArticle()
         peekState.preferredTab = tab
         setT17PeekOverlayFlags(isOpen: overlays.isPeekOpen, isFloating: overlays.isPeekFloating, isMoreMenuOpen: false)
     }
@@ -2396,6 +2426,7 @@ extension KeelStore {
             registerT16Contract(contract)
         }
         peekState.previewedOptionContract = contract
+        clearPeekNewsArticleIfTargetChanged()
         notifyT16StateChanged()
     }
 
@@ -2594,10 +2625,14 @@ extension KeelStore {
             return false
         }
 
-        // Escape: closes `More` menu first, then Peek panel (`PANEL.md` v2.3 #8, `Q-Peek.src.html` line 721)
+        // Escape: closes `More` menu first, then an open News article, then Peek panel (`PANEL.md` §4, `Q-Peek.src.html` line 982)
         if event.key == .escape && event.modifiers.isEmpty {
             if overlays.isPeekOpen && overlays.isPeekMoreMenuOpen {
                 setPeekMoreMenuOpen(false)
+                return true
+            }
+            if isPeekNewsArticleOpen {
+                _ = closePeekNewsArticle()
                 return true
             }
             if overlays.isPeekOpen {
@@ -2659,6 +2694,12 @@ extension KeelStore {
                     return true
                 }
             }
+        }
+
+        // While a news text is open in Peek, Up and Down step through headlines without walking the rows behind (`PANEL.md` §4, `A239`).
+        if overlays.isPeekOpen && !overlays.isPeekMoreMenuOpen && !isShift && !event.isTimelineFocused && isPeekNewsArticleOpen,
+           (event.key == .arrowUp || event.key == .arrowDown) {
+            return stepPeekNewsArticle(delta: event.key == .arrowUp ? -1 : 1)
         }
 
         // Arrow keys walk the active list, strip, option chain, or gallery

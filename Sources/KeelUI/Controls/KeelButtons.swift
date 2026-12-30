@@ -486,6 +486,10 @@ public final class KeelButton: NSView, KeelThemeable {
         needsDisplay = true
     }
 
+    override public func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+    }
+
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled, !isHiddenOrHasHiddenAncestor else { return }
         if let pointerGate, !pointerGate.beginPress(event.locationInWindow) { return }

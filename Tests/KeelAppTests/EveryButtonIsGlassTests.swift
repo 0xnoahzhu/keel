@@ -109,6 +109,7 @@ struct EveryButtonIsGlassTests {
 
         // 5. Table/list rows, order-book rows, chart tiles, account/market figures, replay chart pins, and option-chain bid/ask cells.
         if ownerType == "PageRowsDocumentView"
+            || ownerType == "PeekNewsHeadlineRowView"
             || (ownerType == "TradeDetailSurfaceView" && elementType == "PageAccessibilityElement")
             || ownerType == "NotificationRowView"
             || ownerType == "TradeGalleryTilesView"

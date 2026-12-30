@@ -745,10 +745,46 @@ public struct PeekBookTabViewModel: Sendable, Hashable, Codable {
 /// Single headline row in the `News` tab of Kinds 1 and 3 (`QP.news`, `booknews.html`).
 public struct PeekNewsItemViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
+    public let articleId: String
+    public let providerCode: String
     public let headline: String
     public internal(set) var tagText: String
     public let mentionsSymbol: Bool
     public internal(set) var metaText: String
+    public let isRead: Bool
+
+    public init(
+        id: String,
+        articleId: String? = nil,
+        providerCode: String = "",
+        headline: String,
+        tagText: String,
+        mentionsSymbol: Bool,
+        metaText: String,
+        isRead: Bool = false
+    ) {
+        self.id = id
+        self.articleId = articleId ?? id
+        self.providerCode = providerCode
+        self.headline = headline
+        self.tagText = tagText
+        self.mentionsSymbol = mentionsSymbol
+        self.metaText = metaText
+        self.isRead = isRead
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedId = try c.decode(String.self, forKey: .id)
+        id = decodedId
+        articleId = try c.decodeIfPresent(String.self, forKey: .articleId) ?? decodedId
+        providerCode = try c.decodeIfPresent(String.self, forKey: .providerCode) ?? ""
+        headline = try c.decode(String.self, forKey: .headline)
+        tagText = try c.decode(String.self, forKey: .tagText)
+        mentionsSymbol = try c.decode(Bool.self, forKey: .mentionsSymbol)
+        metaText = try c.decode(String.self, forKey: .metaText)
+        isRead = try c.decodeIfPresent(Bool.self, forKey: .isRead) ?? false
+    }
 }
 
 // MARK: - PeekStageBuilder (`QP` Pure Geometry, Stage, Coverage, Facts, Book & News Engine)
@@ -1404,12 +1440,17 @@ public enum PeekStageBuilder: Sendable {
                 ? loc.string("portfolio.range.today")
                 : loc.shortWeekday(localWall.date.weekday)
             let timeStr = loc.clock.time(minute: localWall.minuteOfDay)
+            let isRead = context.readArticleIds.contains(h.id)
+                || context.readArticleIds.contains(h.articleId)
             return PeekNewsItemViewModel(
                 id: h.id,
+                articleId: h.articleId,
+                providerCode: h.providerCode,
                 headline: cleanedHeadline,
                 tagText: mentions ? norm : loc.string("peek.news.marketTag"),
                 mentionsSymbol: mentions,
-                metaText: "\(h.providerName) \u{00B7} \(dayPrefix) \(timeStr)"
+                metaText: "\(h.providerName) \u{00B7} \(dayPrefix) \(timeStr)",
+                isRead: isRead
             )
         }
         let caption = anyMentionsSymbol

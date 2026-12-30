@@ -614,6 +614,12 @@ public final class KeelStore {
     /// Transient candle-length override chosen from the small menu for an alert with a natural length (`A164`).
     /// Holds for that alert only, cleared when the preview closes or moves to another alert.
     internal var alertPreviewIntervalOverride: (ruleId: String, intervalId: String)?
+    /// Shared bounded cache and in-flight load guards for news article texts across Trade and Peek (`A239`).
+    internal var newsArticleCache = BoundedNewsArticleCache()
+    internal var newsArticleTimeoutSeconds: TimeInterval = KeelStore.defaultNewsArticleTimeoutSeconds
+    internal var peekArticleLoadTask: Task<Void, Never>?
+    internal var peekArticleLoadToken: UInt64 = 0
+    internal var tradeArticleLoadToken: UInt64 = 0
     /// Which numbers alerts may be measured on, and since when nothing was watched (`KeelStore+AlertWatch.swift`).
     internal var alertWatch = AlertWatching()
     /// Which risks of held options were told (`KeelStore+OptionRisk.swift`).
@@ -1048,6 +1054,7 @@ public final class KeelStore {
         gatewayDesk.endRetry()
         outageDesk.endTasks()
         releaseUpdate.stop()
+        cancelAndClearPeekNewsArticle()
         abortActiveReviewForShutdown()
         collectedFlushTask?.cancel()
         collectedFlushTask = nil
@@ -2049,6 +2056,7 @@ public final class KeelStore {
             activeTransientToolId: overlays.activeTransientToolId,
             isReplayPlaying: replayEngine.isPlaying,
             isPeekMoreMenuOpen: overlays.isPeekMoreMenuOpen,
+            isPeekNewsArticleOpen: isPeekNewsArticleOpen,
             isPeekOpen: overlays.isPeekOpen,
             hasSelection: selection?.isRowSelection == true || !multiSelectedPositionIds.isEmpty
         )
@@ -2107,6 +2115,9 @@ public final class KeelStore {
             return outcome
         case .closedPeekMoreMenu:
             overlays.isPeekMoreMenuOpen = false
+        case .closedPeekNewsArticle:
+            _ = closePeekNewsArticle()
+            return outcome
         case .closedPeekPanel:
             closeQuickLook()
             return outcome
@@ -2157,6 +2168,7 @@ public final class KeelStore {
         navigation.page = page
         bellPreviewContext = nil
         settlePreviewSelection()
+        clearPeekNewsArticleIfTargetChanged()
         await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(page) }
         bumpVersion()
     }
@@ -2204,6 +2216,7 @@ public final class KeelStore {
             selectionPlace = placeInFront
             await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(targetPage) }
         }
+        clearPeekNewsArticleIfTargetChanged()
         bumpVersion()
     }
 
@@ -2277,6 +2290,7 @@ public final class KeelStore {
         if newSelection == nil {
             multiSelectedPositionIds.removeAll()
         }
+        clearPeekNewsArticleIfTargetChanged()
         bumpVersion()
     }
 
@@ -2287,6 +2301,7 @@ public final class KeelStore {
         followedSelection = next
         selection = next
         selectionPlace = place
+        clearPeekNewsArticleIfTargetChanged()
     }
 
     /// The selection is a row of the place in front, wherever it was made.
@@ -2307,10 +2322,12 @@ public final class KeelStore {
             multiSelectedPositionIds.removeAll()
         }
         selection = newSelection
+        clearPeekNewsArticleIfTargetChanged()
     }
 
     /// Atomically closes the open popover and opens Peek in one state update (`A170`).
     func closePopoverAndOpenPeek(isFloating: Bool) {
+        cancelAndClearPeekNewsArticle()
         overlays.popover = nil
         overlays.isPeekOpen = true
         overlays.isPeekFloating = isFloating
@@ -2326,6 +2343,7 @@ public final class KeelStore {
     public func closeQuickLook() {
         let act = LoggedAct(log, "close-quick-look"); defer { act.end() }
         alertPreviewIntervalOverride = nil
+        cancelAndClearPeekNewsArticle()
         peekState.pinnedPreviewSelection = nil
         overlays.isPeekOpen = false
         overlays.isPeekFloating = false
@@ -2342,6 +2360,10 @@ public final class KeelStore {
         guard overlays.isPeekOpen else { return }
         overlays.isPeekMoreMenuOpen = open
         bumpVersion()
+    }
+
+    internal func clearPeekMoreMenuFlag() {
+        overlays.isPeekMoreMenuOpen = false
     }
 
     // MARK: - Overlay Presentation Helpers (`menu`, `ctx`, `pop`, `sheet`, `aux`, `tip`, `alert`)
@@ -6341,6 +6363,9 @@ public final class KeelStore {
         isFloating: Bool,
         isMoreMenuOpen: Bool
     ) {
+        if !isOpen {
+            cancelAndClearPeekNewsArticle()
+        }
         overlays.isPeekOpen = isOpen
         overlays.isPeekFloating = isOpen && isFloating
         overlays.isPeekMoreMenuOpen = isOpen && isMoreMenuOpen
@@ -6361,6 +6386,7 @@ public final class KeelStore {
         peekState.pinnedPreviewSelection = nil
         selection = newSelection
         multiSelectedPositionIds = multiIds
+        clearPeekNewsArticleIfTargetChanged()
         bumpVersion()
     }
 

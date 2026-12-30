@@ -185,10 +185,11 @@ final class KeyRouter {
             }
             return
         }
-        // While Peek shows a bell list, Up and Down walk that list without moving the page behind (`A170`).
+        // While Peek shows a bell list or an open news article, Up and Down stay inside Peek without moving the page behind (`A170`, `A239`).
         if surface == nil,
            store.overlays.isPeekOpen,
-           store.isBellPreviewActive,
+           !store.overlays.isPeekMoreMenuOpen,
+           (store.isBellPreviewActive || store.isPeekNewsArticleOpen),
            !key.isEditingText,
            !key.isTimelineFocused,
            key.modifiers.isEmpty,
@@ -255,7 +256,7 @@ final class KeyRouter {
         let isWalk = [.arrowUp, .arrowDown, .arrowLeft, .arrowRight, .return].contains(key.key)
             || (store.navigation.page == .portfolio && [.delete, .forwardDelete].contains(key.key) && isKeyboardOnPage)
         guard isWalk, !key.isTimelineFocused, store.overlays.popover == nil, owner?.topSurfaceForKeys == nil else { return false }
-        if store.overlays.isPeekOpen, store.isBellPreviewActive { return false }
+        if store.overlays.isPeekOpen, store.isBellPreviewActive || (!store.overlays.isPeekMoreMenuOpen && store.isPeekNewsArticleOpen) { return false }
         if case .index = store.selection, store.overlays.isPeekOpen { return false }
         return store.optionPreview == nil
     }
