@@ -14,11 +14,27 @@ public enum SampleTradeHistory {
             account: CanonicalMarket.accountId,
             period: firstDay...max(firstDay, day),
             generatedAt: day.addingCalendarDays(1).easternDate(minuteOfDay: 7 * 60),
-            trades: trades.filter { $0.tradeDate <= day }
+            trades: trades.filter { $0.tradeDate <= day },
+            dividends: dividends.filter { $0.day <= day }
         )
     }
 
     static let trades: [RecordedTrade] = lines.split(separator: "\n").compactMap { trade(String($0)) }
+
+    /// The invented dividends of the sample account, after withholding tax (`design/mockup-src/app/parts/portfolio.js`, `DIVS`).
+    static let dividends: [RecordedDividend] = dividendLines.split(separator: "\n").compactMap { dividend(String($0)) }
+
+    private static func dividend(_ line: String) -> RecordedDividend? {
+        let parts = line.split(separator: " ").map(String.init)
+        guard parts.count == 3, let days = Int(parts[0]), let amount = Decimal(string: parts[2]) else { return nil }
+        return RecordedDividend(
+            account: CanonicalMarket.accountId,
+            kind: .dividend,
+            contract: RecordedContract(symbol: parts[1]),
+            day: CanonicalMarket.canonicalTradeDate.addingCalendarDays(days),
+            amount: amount
+        )
+    }
 
     /// `days before December 4`, `minute`, `quantity`, `price`, `commission`, `profit`, `how an option ended`, `contract`.
     private static func trade(_ line: String) -> RecordedTrade? {
@@ -157,6 +173,16 @@ public enum SampleTradeHistory {
         -2 845 -2 9.8 1.3 - - TSLA 20261218 340 P
         -1 80 200 136.4 1 - - AMD
         -1 912 -50 448.2 1 904 - MSFT
+        """
+
+    private static let dividendLines = """
+        -205 AAPL 34.43
+        -178 NVDA 85
+        -176 MSFT 92.82
+        -165 QQQ 67.15
+        -87 NVDA 42.5
+        -85 MSFT 131.5
+        -22 AAPL 80.33
         """
 }
 

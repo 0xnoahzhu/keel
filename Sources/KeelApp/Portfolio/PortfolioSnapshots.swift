@@ -210,7 +210,8 @@ extension PortfolioSnapshots {
     static func positionsWithBothStatements(_ ctx: SnapshotContext) async {
         let sample = SampleTradeHistory.statement(through: TradeDate(year: 2026, month: 12, day: 3))
         await ctx.store.tradeHistory.importStatement(ActivityStatement(
-            account: sample.account, period: sample.period, generatedAt: sample.generatedAt, trades: sample.trades
+            account: sample.account, period: sample.period, generatedAt: sample.generatedAt,
+            trades: sample.trades, dividends: sample.dividends
         ))
         ctx.store.setSelection(.position(id: "NVDA"))
     }

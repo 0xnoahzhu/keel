@@ -160,7 +160,7 @@ public enum PeekSnapshots {
         }
         await ctx.store.tradeHistory.importStatement(ActivityStatement(
             account: sample.account, period: TradeDate(year: 2025, month: 1, day: 2)...sample.period.upperBound,
-            generatedAt: sample.generatedAt, trades: trades.sorted { $0.time < $1.time }
+            generatedAt: sample.generatedAt, trades: trades.sorted { $0.time < $1.time }, dividends: sample.dividends
         ))
         showDilutedCost(of: "NVDA", in: ctx)
     }

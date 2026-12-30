@@ -26,6 +26,24 @@ private enum Words {
     // Financial Instrument Information
     static let instruments = ["Financial Instrument Information", "\u{91d1}\u{878d}\u{4ea7}\u{54c1}\u{4fe1}\u{606f}"]
 
+    // Dividends, Withholding Tax, Payment In Lieu Of Dividends (public descriptions; A238)
+    static let dividends = ["dividends", "dividend", "\u{80a1}\u{606f}", "\u{7ea2}\u{5229}", "\u{5206}\u{7ea2}"]
+    static let withholdingTax = ["withholding tax", "withholding taxes", "\u{9884}\u{6263}\u{7a0e}", "\u{4ee3}\u{6263}\u{7a0e}"]
+    static let paymentInLieu = [
+        "payment in lieu of dividends", "payments in lieu of dividends",
+        "payment in lieu of dividend", "payments in lieu of dividend",
+        "\u{4ee3}\u{66ff}\u{80a1}\u{606f}\u{652f}\u{4ed8}", "\u{80a1}\u{606f}\u{66ff}\u{4ee3}\u{6b3e}",
+        "\u{4ee3}\u{66ff}\u{7ea2}\u{5229}\u{652f}\u{4ed8}"
+    ]
+    static let dividendDate = [
+        "date", "pay date", "payment date", "date/time",
+        "\u{65e5}\u{671f}", "\u{652f}\u{4ed8}\u{65e5}\u{671f}", "\u{65e5}\u{671f}/\u{65f6}\u{95f4}"
+    ]
+    static let dividendDescription = ["description", "\u{63cf}\u{8ff0}", "\u{8bf4}\u{660e}"]
+    static let dividendAmount = ["amount", "\u{91d1}\u{989d}"]
+    static let securityId = ["security id", "isin", "\u{8bc1}\u{5238}\u{4ee3}\u{7801}", "\u{8bc1}\u{5238}id", "\u{8bc1}\u{5238} id"]
+    static let totals = ["\u{603b}\u{6570}", "\u{5408}\u{8ba1}", "\u{603b}\u{8ba1}", "\u{5c0f}\u{8ba1}"]
+
     /// The one number of the net asset value that Keel reads. The Chinese words of it are not known (`docs/dev/STATEMENT-CSV.md`).
     static let netAssetValue = "Net Asset Value"
     static let rateOfReturn = "Time Weighted Rate of Return"
@@ -140,6 +158,54 @@ private struct TradeLine {
     }
 }
 
+/// Where the columns of a dividend, withholding tax or payment-in-lieu table stand.
+private struct DividendColumns {
+    let count: Int
+    let account: Int?
+    let values: Values?
+
+    struct Values {
+        let currency, date, description, amount: Int
+    }
+
+    init(_ names: [String]) {
+        let lowered = names.map { Self.normalized($0) }
+        func place(_ words: [String]) -> Int? {
+            for word in words {
+                if let index = lowered.firstIndex(of: word) { return index }
+            }
+            return nil
+        }
+        count = names.count
+        account = place(Words.account.map { $0.lowercased() })
+        guard let currency = place(Words.currency.map { $0.lowercased() }),
+              let date = place(Words.dividendDate),
+              let description = place(Words.dividendDescription),
+              let amount = place(Words.dividendAmount) else {
+            values = nil
+            return
+        }
+        values = Values(currency: currency, date: date, description: description, amount: amount)
+    }
+
+    static func normalized(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+    }
+}
+
+private struct DividendLine {
+    let number: Int
+    let kind: RecordedDividend.Kind
+    let fields: [String]
+    let isWhole: Bool
+    let columns: DividendColumns?
+
+    func field(_ place: Int?) -> String? {
+        guard let place, place < fields.count else { return nil }
+        return fields[place]
+    }
+}
+
 /// What the table of the instruments says about one of them.
 private struct Instrument {
     var names: [String]
@@ -161,9 +227,12 @@ private struct Reading {
     private var accountInformation: [(name: String, value: String)] = []
     private var tradeColumns: [String: TradeColumns] = [:]
     private var tradeLines: [TradeLine] = []
+    private var dividendColumns: [String: DividendColumns] = [:]
+    private var dividendLines: [DividendLine] = []
     /// Lines that look like trades and stand in no table.
     private var lostLines: [Int] = []
     private var stocks: [String: Instrument] = [:]
+    private var stocksBySecurityId: [String: Instrument] = [:]
     private var options: [String: Instrument] = [:]
     private var rateOfReturn: Decimal?
 
@@ -171,7 +240,10 @@ private struct Reading {
 
     mutating func take(_ line: StatementLines.Line) {
         guard let section = line.fields.first, line.fields.count > 1 else {
-            if let only = line.fields.first, Words.trades.contains(only) || tradeLines.contains(where: { $0.table == only }) { lostLines.append(line.number) }
+            if let only = line.fields.first,
+               Words.trades.contains(only) || tradeLines.contains(where: { $0.table == only }) || Self.dividendKind(of: only) != nil {
+                lostLines.append(line.number)
+            }
             return
         }
         let kind = line.fields[1]
@@ -188,6 +260,9 @@ private struct Reading {
             if values.contains(Words.discriminator) || Words.trades.contains(section) {
                 tradeColumns[section] = TradeColumns(values)
             }
+            if Self.dividendKind(of: section) != nil {
+                dividendColumns[section] = DividendColumns(values)
+            }
         case "Data":
             if section == Words.statement || section == firstSection {
                 if values.count > 1 { about.append((values[0], values[1])) }
@@ -196,6 +271,10 @@ private struct Reading {
             } else if Words.trades.contains(section) || isTrade(values, in: section) {
                 tradeLines.append(TradeLine(
                     number: line.number, fields: values, isWhole: line.isWhole, columns: tradeColumns[section], table: section
+                ))
+            } else if let dividendKind = Self.dividendKind(of: section) {
+                dividendLines.append(DividendLine(
+                    number: line.number, kind: dividendKind, fields: values, isWhole: line.isWhole, columns: dividendColumns[section]
                 ))
             } else if Words.instruments.contains(section) {
                 if line.isWhole, let names = headers[section] { takeInstrument(names, values) }
@@ -211,6 +290,14 @@ private struct Reading {
             // Sums and notes are passed over. A trade whose kind of line was damaged is none of them.
             if let first = values.first, Detail(rawValue: first) != nil { lostLines.append(line.number) }
         }
+    }
+
+    private static func dividendKind(of section: String) -> RecordedDividend.Kind? {
+        let name = DividendColumns.normalized(section)
+        if Words.dividends.contains(name) { return .dividend }
+        if Words.withholdingTax.contains(name) { return .withholdingTax }
+        if Words.paymentInLieu.contains(name) { return .paymentInLieu }
+        return nil
     }
 
     /// Under a name that Keel does not know, the lines say whether a table holds trades. The open positions have a `DataDiscriminator`
@@ -239,6 +326,17 @@ private struct Reading {
                     stocks[name] = Instrument(names: known.names + names, conId: nil)
                 } else {
                     stocks[name] = instrument
+                }
+                if let normalized = try? Contract.normalizeUSSymbol(name), normalized != name, stocks[normalized] == nil {
+                    stocks[normalized] = instrument
+                }
+            }
+            if let securityId = columns.firstIndex(where: { Words.securityId.contains(DividendColumns.normalized($0)) })
+                .map({ values[$0].trimmingCharacters(in: .whitespaces).uppercased() }), !securityId.isEmpty {
+                if let known = stocksBySecurityId[securityId], known.conId != instrument.conId {
+                    stocksBySecurityId[securityId] = Instrument(names: known.names + names, conId: nil)
+                } else {
+                    stocksBySecurityId[securityId] = instrument
                 }
             }
         case .option:
@@ -282,14 +380,18 @@ private struct Reading {
         let generatedAt = value([Words.generated], in: about).flatMap(StatementValues.moment)
             ?? about.lazy.compactMap { StatementValues.moment($0.value) }.first
         let found = try trades(of: account)
+        let foundDividends = dividends(of: account)
         return ActivityStatement(
             account: account,
             period: period,
             generatedAt: generatedAt,
             trades: found.trades,
             cancelled: found.cancelled,
-            leftOut: (found.leftOut + lostLines.map { LeftOutLine(line: $0, reason: .unreadable) }).sorted { $0.line < $1.line },
-            rateOfReturn: rateOfReturn
+            leftOut: (found.leftOut + foundDividends.leftOut + lostLines.map { LeftOutLine(line: $0, reason: .unreadable) })
+                .sorted { $0.line < $1.line },
+            rateOfReturn: rateOfReturn,
+            dividends: foundDividends.dividends,
+            hasDividends: true
         )
     }
 
@@ -305,6 +407,7 @@ private struct Reading {
         }
         for row in accountInformation where Words.account.contains(row.name) || row.name == Words.accountsIncluded { add(row.value) }
         for line in tradeLines { if let account = line.field(line.columns?.account) { add(account) } }
+        for line in dividendLines { if let account = line.field(line.columns?.account) { add(account) } }
         guard found.count < 2 else { throw .severalAccounts(found) }
         return found
     }
@@ -422,6 +525,87 @@ private struct Reading {
         )
     }
 
+    // MARK: - Dividends
+
+    private func dividends(of account: AccountNumber) -> (dividends: [RecordedDividend], leftOut: [LeftOutLine]) {
+        var dividends: [RecordedDividend] = []
+        var leftOut: [LeftOutLine] = []
+        for line in dividendLines {
+            guard let columns = line.columns, let places = columns.values else {
+                if let first = line.fields.first, Self.isDividendTotal([first], currency: first, date: "", description: "") { continue }
+                leftOut.append(LeftOutLine(line: line.number, reason: .unreadable))
+                continue
+            }
+            let rawCurrency = line.field(places.currency) ?? ""
+            let rawDate = line.field(places.date) ?? ""
+            let rawDescription = line.field(places.description) ?? ""
+            if Self.isDividendTotal(line.fields, currency: rawCurrency, date: rawDate, description: rawDescription) { continue }
+            guard line.isWhole, line.fields.count == columns.count else {
+                leftOut.append(LeftOutLine(line: line.number, reason: .unreadable))
+                continue
+            }
+            guard rawCurrency == "USD" else {
+                leftOut.append(LeftOutLine(line: line.number, reason: rawCurrency.isEmpty ? .unreadable : .otherCurrency(rawCurrency)))
+                continue
+            }
+            guard let day = StatementValues.dividendDay(rawDate),
+                  let amount = StatementValues.number(line.fields[places.amount]),
+                  let parsed = StatementValues.dividendInstrument(
+                      rawDescription, knownSymbols: stocks.keys, knownSecurityIds: stocksBySecurityId.keys
+                  ) else {
+                leftOut.append(LeftOutLine(line: line.number, reason: .unreadable))
+                continue
+            }
+            let contract = dividendContract(symbol: parsed.symbol, securityId: parsed.securityId)
+            dividends.append(RecordedDividend(account: account, kind: line.kind, contract: contract, day: day, amount: amount))
+        }
+        return (Self.settledDividends(dividends), leftOut)
+    }
+
+    private func dividendContract(symbol: String, securityId: String) -> RecordedContract {
+        let knownBySecurity = stocksBySecurityId[securityId]
+        let upper = symbol.uppercased()
+        let normalized = (try? Contract.normalizeUSSymbol(upper)) ?? upper
+        let knownByName = stocks[symbol] ?? stocks[upper] ?? stocks[normalized]
+        let known = knownBySecurity ?? knownByName
+        let primary = known?.names.last ?? upper
+        var allNames = known?.names ?? []
+        let isDifferentCompany = knownBySecurity != nil && knownByName?.conId != nil && knownByName?.conId != knownBySecurity?.conId
+        if !isDifferentCompany {
+            allNames.append(upper)
+            allNames.append(normalized)
+        }
+        return RecordedContract(symbol: primary, names: allNames, conId: known?.conId)
+    }
+
+    /// IBKR writes totals in the dividend sections as `Data` lines (`Dividends,Data,Total,,,125.00`, `Total in USD`, …).
+    private static func isDividendTotal(_ fields: [String], currency: String, date: String, description: String) -> Bool {
+        guard StatementValues.dividendDay(date) == nil else { return false }
+        let isTotal: (String) -> Bool = { text in
+            let lower = text.lowercased()
+            if lower == "total" || lower.hasPrefix("total ") || lower == "subtotal" || lower.hasPrefix("subtotal ") { return true }
+            return Words.totals.contains { text == $0 || text.hasPrefix($0) }
+        }
+        if let first = fields.first, isTotal(first), currency.isEmpty || isTotal(currency) { return true }
+        return date.isEmpty && (isTotal(currency) || (currency.isEmpty && isTotal(description)))
+    }
+
+    /// Numbers equal payments of one day in one statement so they stay distinct, while overlapping statements agree on them.
+    private static func settledDividends(_ dividends: [RecordedDividend]) -> [RecordedDividend] {
+        struct Key: Hashable {
+            let kind: RecordedDividend.Kind
+            let day: TradeDate
+            let amount: Decimal
+            init(_ dividend: RecordedDividend) { (kind, day, amount) = (dividend.kind, dividend.day, dividend.amount) }
+        }
+        var places: [Key: [Int]] = [:]
+        for (place, dividend) in dividends.enumerated() { places[Key(dividend), default: []].append(place) }
+        return dividends.indices.map { place in
+            let alike = (places[Key(dividends[place])] ?? []).filter { $0 < place && dividends[$0].isSame(as: dividends[place]) }
+            return alike.isEmpty ? dividends[place] : dividends[place].numbered(alike.count + 1)
+        }
+    }
+
     private func stock(_ text: String) -> RecordedContract? {
         let names = StatementValues.names(text)
         guard let symbol = names.last else { return nil }
@@ -497,6 +681,59 @@ enum StatementValues {
         guard parts.count == 3, parts[0].utf8.count == 4, parts[1].utf8.count == 2, parts[2].utf8.count == 2,
               let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else { return nil }
         return TradeDate(validatingYear: year, month: month, day: day)
+    }
+
+    /// `2026-11-20`, `2026-11-20, 16:00:00` or `20261120`.
+    static func dividendDay(_ text: String) -> TradeDate? {
+        if let plain = day(text) { return plain }
+        if let wall = wallTime(text) { return wall.calendarDate }
+        if text.utf8.count == 8, text.allSatisfy(\.isASCII), text.allSatisfy(\.isNumber) {
+            return TradeDate(yyyymmdd: text)
+        }
+        return nil
+    }
+
+    /// `ABC(US0000000000) Cash Dividend USD 0.25 per Share (Ordinary Dividend)`: symbol before the bracket, security number inside.
+    static func dividendInstrument(
+        _ description: String,
+        knownSymbols: some Collection<String>,
+        knownSecurityIds: some Collection<String>
+    ) -> (symbol: String, securityId: String)? {
+        let trimmed = description.trimmingCharacters(in: .whitespaces)
+        guard let open = trimmed.firstIndex(where: { $0 == "(" || $0 == "\u{ff08}" }),
+              let close = trimmed[trimmed.index(after: open)...].firstIndex(where: { $0 == ")" || $0 == "\u{ff09}" }) else {
+            return nil
+        }
+        let symbol = trimmed[..<open].trimmingCharacters(in: .whitespaces)
+        let securityId = trimmed[trimmed.index(after: open)..<close].trimmingCharacters(in: .whitespaces).uppercased()
+        guard !symbol.isEmpty, !securityId.isEmpty else { return nil }
+        let securityValid = knownSecurityIds.contains(securityId)
+            || (securityId.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+                && securityId.contains(where: \.isNumber)
+                && (4...20).contains(securityId.count))
+        guard securityValid else { return nil }
+        let upper = symbol.uppercased()
+        let symbolValid = knownSymbols.contains(symbol) || knownSymbols.contains(upper) || isDividendSymbol(symbol)
+        guard symbolValid else { return nil }
+        return (symbol, securityId)
+    }
+
+    private static func isDividendSymbol(_ text: String) -> Bool {
+        guard text.allSatisfy(\.isASCII), text.contains(where: \.isLetter) else { return false }
+        let parts = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        func isTicker(_ token: String) -> Bool {
+            guard (1...15).contains(token.count), let first = token.first, first.isLetter else { return false }
+            return token.allSatisfy { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" || $0 == "/" }
+        }
+        func isShareClass(_ token: String) -> Bool {
+            (1...2).contains(token.count) && token.allSatisfy { $0.isLetter || $0.isNumber }
+        }
+        switch parts.count {
+        case 1: return isTicker(parts[0])
+        case 2: return isTicker(parts[0]) && isShareClass(parts[1])
+        case 3: return isTicker(parts[0]) && parts[1].uppercased() == "PR" && isShareClass(parts[2])
+        default: return false
+        }
     }
 
     /// `2026-07-07, 13:38:05`, in New York.

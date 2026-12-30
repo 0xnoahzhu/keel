@@ -82,7 +82,7 @@ public actor TradeHistoryStore {
                     WITH RECURSIVE own(id) AS (
                         SELECT id FROM statement WHERE id = ? AND account = ?
                         UNION SELECT statement.id FROM statement JOIN own ON statement.covered_by = own.id)
-                    SELECT id, first_day, last_day, generated, imported, rate FROM statement WHERE id IN (SELECT id FROM own) ORDER BY id
+                    SELECT id, first_day, last_day, generated, imported, rate, has_dividends FROM statement WHERE id IN (SELECT id FROM own) ORDER BY id
                     """,
                     [DatabaseValue(id), DatabaseValue(account.text)],
                     read: StatementRow.init
@@ -93,15 +93,23 @@ public actor TradeHistoryStore {
                         try Line($0, account: account)
                     }
                 }
+                let dividends = try rows.map { row in
+                    try connection.rows("SELECT \(DividendRow.columns) FROM dividend WHERE statement = ? ORDER BY id", [DatabaseValue(row.id)]) {
+                        try DividendRow($0, account: account)
+                    }
+                }
                 try connection.run("DELETE FROM statement WHERE id = ?", [DatabaseValue(id)])
                 let times = lines.joined().map(\.trade.time)
                 if let first = times.min(), let last = times.max() { try settle(account, first...last, connection) }
+                let dividendDays = dividends.joined().map(\.dividend.day)
+                if let first = dividendDays.min(), let last = dividendDays.max() { try settleDividends(account, first...last, connection) }
                 return RemovedStatement(
-                    statements: zip(rows, lines).map { row, lines in
-                        ActivityStatement(
+                    statements: rows.indices.map { place in
+                        let row = rows[place], rowLines = lines[place], rowDividends = dividends[place]
+                        return ActivityStatement(
                             account: account, period: row.period, generatedAt: row.generatedAt,
-                            trades: lines.filter { !$0.isCancelled }.map(\.trade), cancelled: lines.filter(\.isCancelled).map(\.trade),
-                            rateOfReturn: row.rateOfReturn
+                            trades: rowLines.filter { !$0.isCancelled }.map(\.trade), cancelled: rowLines.filter(\.isCancelled).map(\.trade),
+                            rateOfReturn: row.rateOfReturn, dividends: rowDividends.map(\.dividend), hasDividends: row.hasDividends
                         )
                     },
                     importedAt: rows.map(\.importedAt),
@@ -167,12 +175,35 @@ public actor TradeHistoryStore {
         }
     }
 
+    /// Newest first.
+    public func dividends(account: AccountNumber) throws -> [RecordedDividend] {
+        try database.use { connection in
+            try connection.rows(
+                "SELECT \(DividendRow.columns) FROM dividend WHERE account = ? AND number IS NOT NULL \(Self.dividendsNewestFirst)",
+                [DatabaseValue(account.text)]
+            ) { try DividendRow($0, account: account).dividend }
+        }
+    }
+
+    /// Days covered by statements imported before dividends were read and not covered by any statement that read them.
+    public func missingDividendDays(account: AccountNumber) throws -> [ClosedRange<TradeDate>] {
+        try database.use { connection in
+            let rows = try connection.rows(
+                "SELECT id, first_day, last_day, generated, imported, rate, has_dividends FROM statement WHERE account = ?",
+                [DatabaseValue(account.text)], read: StatementRow.init
+            )
+            let unknown = rows.filter { !$0.hasDividends }.map(\.period)
+            guard !unknown.isEmpty else { return [] }
+            return Self.subtract(rows.filter(\.hasDividends).map(\.period), from: unknown)
+        }
+    }
+
     /// The latest period first. One that a later statement covers is not in the list.
     public func statements(account: AccountNumber) throws -> [ImportedStatement] {
         try database.use { connection in
             try connection.rows(
                 """
-                SELECT id, first_day, last_day, generated, imported, rate, (SELECT count(*) FROM line WHERE line.account = statement.account
+                SELECT id, first_day, last_day, generated, imported, rate, has_dividends, (SELECT count(*) FROM line WHERE line.account = statement.account
                     AND line.number IS NOT NULL AND line.trade_date BETWEEN statement.first_day AND statement.last_day)
                 FROM statement WHERE account = ? AND covered_by IS NULL ORDER BY last_day DESC, first_day DESC, id DESC
                 """,
@@ -181,7 +212,7 @@ public actor TradeHistoryStore {
                 let statement = try StatementRow(row)
                 return ImportedStatement(
                     id: statement.id, account: account, period: statement.period, generatedAt: statement.generatedAt,
-                    importedAt: statement.importedAt, tradeCount: row.integer(6)
+                    importedAt: statement.importedAt, tradeCount: row.integer(7)
                 )
             }
         }
@@ -191,7 +222,7 @@ public actor TradeHistoryStore {
     public func returns(account: AccountNumber) throws -> [CardReturn] {
         try database.use { connection in
             try connection.rows(
-                "SELECT id, first_day, last_day, generated, imported, rate FROM statement WHERE account = ? AND rate IS NOT NULL ORDER BY generated DESC, id DESC",
+                "SELECT id, first_day, last_day, generated, imported, rate, has_dividends FROM statement WHERE account = ? AND rate IS NOT NULL ORDER BY generated DESC, id DESC",
                 [DatabaseValue(account.text)], read: StatementRow.init
             ).compactMap { row in row.rateOfReturn.map { CardReturn(period: row.period, percent: $0) } }
         }
@@ -278,10 +309,29 @@ extension TradeHistoryStore {
         CREATE INDEX line_statement ON line(statement);
         """,
         // A61: IBKR's own rate of return of the period, in percent.
-        "ALTER TABLE statement ADD COLUMN rate TEXT;"
+        "ALTER TABLE statement ADD COLUMN rate TEXT;",
+        // A238: dividends, withholding tax and payments in lieu, plus whether a statement was read with dividend support.
+        """
+        ALTER TABLE statement ADD COLUMN has_dividends INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE dividend (
+            id INTEGER PRIMARY KEY,
+            statement INTEGER NOT NULL REFERENCES statement(id) ON DELETE CASCADE,
+            account TEXT NOT NULL,
+            number INTEGER,
+            kind TEXT NOT NULL,
+            day INTEGER NOT NULL,
+            symbol TEXT NOT NULL,
+            names TEXT NOT NULL,
+            conid INTEGER,
+            amount TEXT NOT NULL
+        ) STRICT;
+        CREATE INDEX dividend_day ON dividend(account, day);
+        CREATE INDEX dividend_statement ON dividend(statement);
+        """
     ]
 
     fileprivate static let newestFirst = "ORDER BY time DESC, symbol, expiry, strike, right, quantity, price, number"
+    fileprivate static let dividendsNewestFirst = "ORDER BY day DESC, symbol, kind, amount, number"
 }
 
 private extension DatabaseValue {
@@ -307,6 +357,7 @@ private struct StatementRow {
     let generatedAt: Date?
     let importedAt: Date
     let rateOfReturn: Decimal?
+    let hasDividends: Bool
 
     init(_ row: DatabaseRow) throws(DatabaseError) {
         id = row.integer(0)
@@ -316,6 +367,7 @@ private struct StatementRow {
         generatedAt = row.isNull(3) ? nil : row.date(3)
         importedAt = row.date(4)
         rateOfReturn = try row.decimalOrNil(5)
+        hasDividends = row.integer(6) != 0
     }
 }
 
@@ -381,6 +433,48 @@ private struct Line {
     }
 }
 
+private struct DividendRow {
+    static let columns = "id, statement, number, kind, day, symbol, names, conid, amount"
+
+    let id: Int
+    let statement: Int
+    let number: Int?
+    let dividend: RecordedDividend
+
+    init(_ row: DatabaseRow, account: AccountNumber) throws(DatabaseError) {
+        id = row.integer(0)
+        statement = row.integer(1)
+        number = row.integerOrNil(2)
+        guard let kind = RecordedDividend.Kind(rawValue: row.text(3)) else {
+            throw .unexpectedValue(column: 3)
+        }
+        dividend = RecordedDividend(
+            account: account,
+            kind: kind,
+            contract: RecordedContract(
+                symbol: row.text(5), names: row.text(6).split(separator: "|").map(String.init), conId: row.integerOrNil(7)
+            ),
+            day: try row.day(4),
+            amount: try row.decimal(8),
+            number: number ?? 1
+        )
+    }
+
+    static func insert(_ dividend: RecordedDividend, statement: Int, _ connection: SQLiteConnection) throws {
+        try connection.run(
+            """
+            INSERT INTO dividend (statement, account, kind, day, symbol, names, conid, amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                DatabaseValue(statement), DatabaseValue(dividend.account.text), DatabaseValue(dividend.kind.rawValue),
+                DatabaseValue(dividend.day), DatabaseValue(dividend.contract.symbol),
+                .text("|" + dividend.contract.names.joined(separator: "|") + "|"),
+                DatabaseValue(dividend.contract.conId), DatabaseValue(dividend.amount)
+            ]
+        )
+    }
+}
+
 // MARK: - Which lines are the trades
 
 /// What `RecordedTrade.isSame` compares, without the contract.
@@ -391,6 +485,15 @@ private struct Kind: Hashable {
     init(_ trade: RecordedTrade) { (time, quantity, price) = (trade.time, trade.signedQuantity, trade.price) }
 }
 
+/// What `RecordedDividend.isSame` compares, without the contract.
+private struct DividendKindKey: Hashable {
+    let kind: RecordedDividend.Kind
+    let day: TradeDate
+    let amount: Decimal
+
+    init(_ dividend: RecordedDividend) { (kind, day, amount) = (dividend.kind, dividend.day, dividend.amount) }
+}
+
 private extension TradeHistoryStore {
     func insert(_ statement: ActivityStatement, importedAt: Date, _ connection: SQLiteConnection) throws -> StatementImportSummary {
         let account = DatabaseValue(statement.account.text)
@@ -399,24 +502,34 @@ private extension TradeHistoryStore {
 
         // The same statement again takes its own place.
         let known = try connection.first(
-            "SELECT id FROM statement WHERE account = ? AND first_day = ? AND last_day = ? AND generated IS ?", [account] + period + [generated]
-        ) { $0.integer(0) }
+            "SELECT id, has_dividends FROM statement WHERE account = ? AND first_day = ? AND last_day = ? AND generated IS ?",
+            [account] + period + [generated]
+        ) { (id: $0.integer(0), hasDividends: $0.integer(1) != 0) }
         var times = (statement.trades + statement.cancelled).map(\.time)
+        var dividendDays = statement.hasDividends ? statement.dividends.map(\.day) : []
         if let known {
-            times += try connection.rows("SELECT time FROM line WHERE statement = ?", [DatabaseValue(known)]) { $0.date(0) }
+            times += try connection.rows("SELECT time FROM line WHERE statement = ?", [DatabaseValue(known.id)]) { $0.date(0) }
+            if statement.hasDividends {
+                dividendDays += try connection.rows("SELECT day FROM dividend WHERE statement = ?", [DatabaseValue(known.id)]) { try $0.day(0) }
+            }
         }
         let range = times.min().flatMap { first in times.max().map { first...$0 } }
+        let dividendRange = dividendDays.min().flatMap { first in dividendDays.max().map { first...$0 } }
         let before = try range.map { try shown(statement.account, $0, connection) } ?? []
 
         let id: Int
         if let known {
-            id = known
-            try connection.run("DELETE FROM line WHERE statement = ?", [DatabaseValue(known)])
-            try connection.run("UPDATE statement SET imported = ? WHERE id = ?", [DatabaseValue(importedAt), DatabaseValue(known)])
+            id = known.id
+            try connection.run("DELETE FROM line WHERE statement = ?", [DatabaseValue(known.id)])
+            try connection.run("UPDATE statement SET imported = ? WHERE id = ?", [DatabaseValue(importedAt), DatabaseValue(known.id)])
+            if statement.hasDividends {
+                try connection.run("DELETE FROM dividend WHERE statement = ?", [DatabaseValue(known.id)])
+                try connection.run("UPDATE statement SET has_dividends = 1 WHERE id = ?", [DatabaseValue(known.id)])
+            }
         } else {
             try connection.run(
-                "INSERT INTO statement (account, first_day, last_day, generated, imported) VALUES (?, ?, ?, ?, ?)",
-                [account] + period + [generated, DatabaseValue(importedAt)]
+                "INSERT INTO statement (account, first_day, last_day, generated, imported, has_dividends) VALUES (?, ?, ?, ?, ?, ?)",
+                [account] + period + [generated, DatabaseValue(importedAt), .integer(statement.hasDividends ? 1 : 0)]
             )
             id = connection.lastInsertedId
         }
@@ -425,6 +538,9 @@ private extension TradeHistoryStore {
         }
         for trade in statement.trades { try Line.insert(trade, cancels: false, statement: id, connection) }
         for trade in statement.cancelled { try Line.insert(trade, cancels: true, statement: id, connection) }
+        if statement.hasDividends {
+            for dividend in statement.dividends { try DividendRow.insert(dividend, statement: id, connection) }
+        }
 
         // A later statement takes the place of those whose period it covers, whichever of them was imported first.
         try connection.run(
@@ -443,10 +559,14 @@ private extension TradeHistoryStore {
             [DatabaseValue(id), account] + period + [generated]
         )
         if let range { try settle(statement.account, range, connection) }
+        if let dividendRange { try settleDividends(statement.account, dividendRange, connection) }
         try connection.run(
             """
-            DELETE FROM statement WHERE account = ? AND covered_by IS NOT NULL AND NOT EXISTS (SELECT 1 FROM line WHERE statement = statement.id)
+            DELETE FROM statement WHERE account = ? AND covered_by IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM line WHERE statement = statement.id)
+                AND NOT EXISTS (SELECT 1 FROM dividend WHERE statement = statement.id)
                 AND NOT EXISTS (SELECT 1 FROM statement AS older WHERE older.covered_by = statement.id)
+                AND (has_dividends = 0 OR EXISTS (SELECT 1 FROM statement AS cover WHERE cover.id = statement.covered_by AND cover.has_dividends = 1))
             """,
             [account]
         )
@@ -547,6 +667,87 @@ private extension TradeHistoryStore {
         }
         return groups.count == 1 ? [lines] : groups.map { $0.sorted { $0.id < $1.id } }
     }
+
+    /// Works out the dividends of a span of days from the rows of all statements: overlapping statements count a payment once,
+    /// while equal payments of one day in one statement stay distinct.
+    func settleDividends(_ account: AccountNumber, _ range: ClosedRange<TradeDate>, _ connection: SQLiteConnection) throws {
+        let facts = try connection.rows("SELECT id, ifnull(generated, 0), covered_by FROM statement WHERE account = ?", [DatabaseValue(account.text)]) {
+            (id: $0.integer(0), generated: $0.integer(1), coveredBy: $0.integerOrNil(2))
+        }
+        let generated = Dictionary(uniqueKeysWithValues: facts.map { ($0.id, $0.generated) })
+        let coveredBy = Dictionary(uniqueKeysWithValues: facts.map { ($0.id, $0.coveredBy) })
+        let rows = try connection.rows(
+            "SELECT \(DividendRow.columns) FROM dividend WHERE account = ? AND day BETWEEN ? AND ? ORDER BY id",
+            [DatabaseValue(account.text), DatabaseValue(range.lowerBound), DatabaseValue(range.upperBound)]
+        ) { try DividendRow($0, account: account) }
+
+        for alike in Dictionary(grouping: rows, by: { DividendKindKey($0.dividend) }).values.flatMap(Self.byDividendContract) {
+            var statements: [Int: [DividendRow]] = [:]
+            for row in alike { statements[row.statement, default: []].append(row) }
+            let needless = statements.filter { id, own in
+                guard let later = coveredBy[id].flatMap({ $0 }).flatMap({ statements[$0] }) else { return false }
+                return later.count >= own.count
+            }
+            for (id, own) in needless {
+                for row in own { try connection.run("DELETE FROM dividend WHERE id = ?", [DatabaseValue(row.id)]) }
+                statements[id] = nil
+            }
+
+            let all = statements.values.map(\.count).max() ?? 0
+            let latestFirst = statements.sorted { (generated[$0.key] ?? 0, $0.key) > (generated[$1.key] ?? 0, $1.key) }.map(\.value)
+            var numbers: [Int: Int] = [:]
+            for place in 0..<all {
+                if let row = latestFirst.first(where: { $0.count > place })?[place] { numbers[row.id] = place + 1 }
+            }
+            for row in latestFirst.joined() where row.number != numbers[row.id] {
+                try connection.run("UPDATE dividend SET number = ? WHERE id = ?", [DatabaseValue(numbers[row.id]), DatabaseValue(row.id)])
+            }
+        }
+    }
+
+    static func byDividendContract(_ rows: [DividendRow]) -> [[DividendRow]] {
+        var groups: [[DividendRow]] = []
+        for row in rows {
+            let own = groups.indices.filter { groups[$0].contains { $0.dividend.contract.isSame(as: row.dividend.contract) } }
+            guard let first = own.first else {
+                groups.append([row])
+                continue
+            }
+            for other in own.dropFirst().reversed() { groups[first] += groups.remove(at: other) }
+            groups[first].append(row)
+        }
+        return groups.count == 1 ? [rows] : groups.map { $0.sorted { $0.id < $1.id } }
+    }
+
+    /// Disjoint sorted ranges of `unknown` not covered by any range in `known`.
+    static func subtract(_ known: [ClosedRange<TradeDate>], from unknown: [ClosedRange<TradeDate>]) -> [ClosedRange<TradeDate>] {
+        var merged: [ClosedRange<TradeDate>] = []
+        for range in unknown.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = merged.last, range.lowerBound <= last.upperBound.addingCalendarDays(1) {
+                merged[merged.count - 1] = last.lowerBound...max(last.upperBound, range.upperBound)
+            } else {
+                merged.append(range)
+            }
+        }
+        var remaining = merged
+        for cover in known {
+            var next: [ClosedRange<TradeDate>] = []
+            for range in remaining {
+                if cover.upperBound < range.lowerBound || cover.lowerBound > range.upperBound {
+                    next.append(range)
+                } else {
+                    if range.lowerBound < cover.lowerBound {
+                        next.append(range.lowerBound...cover.lowerBound.addingCalendarDays(-1))
+                    }
+                    if cover.upperBound < range.upperBound {
+                        next.append(cover.upperBound.addingCalendarDays(1)...range.upperBound)
+                    }
+                }
+            }
+            remaining = next
+        }
+        return remaining
+    }
 }
 
 // MARK: - Statements of another Mac (`PLAN.md` `A50`)
@@ -568,7 +769,7 @@ extension TradeHistoryStore {
     public func recordedStatementKeys() throws -> [String] {
         try database.use { connection in
             let owners = Dictionary(uniqueKeysWithValues: try connection.rows("SELECT id, account FROM statement", []) { ($0.integer(0), try AccountNumber($0.text(1))) })
-            return try connection.rows("SELECT id, first_day, last_day, generated, imported, rate FROM statement ORDER BY id", [], read: StatementRow.init).compactMap { row in
+            return try connection.rows("SELECT id, first_day, last_day, generated, imported, rate, has_dividends FROM statement ORDER BY id", [], read: StatementRow.init).compactMap { row in
                 owners[row.id].map { RecordedStatement(account: $0, period: row.period, generatedAt: row.generatedAt, trades: []).key }
             }
         }
@@ -588,9 +789,13 @@ extension TradeHistoryStore {
                     // Of one that both have, the lines can be fewer where a later statement covers it: the fuller one stays.
                     let new = incoming.filter { statement in
                         guard !removed.contains(statement.key) else { return false }
-                        if let here = known[statement.key], here.rateOfReturn == nil, statement.rateOfReturn != nil,
+                        guard let here = known[statement.key] else { return true }
+                        if here.trades.count + here.cancelled.count < statement.trades.count + statement.cancelled.count { return true }
+                        if here.rateOfReturn == nil, statement.rateOfReturn != nil,
                            here.trades.count + here.cancelled.count == statement.trades.count + statement.cancelled.count { return true }
-                        return known[statement.key].map { $0.trades.count + $0.cancelled.count < statement.trades.count + statement.cancelled.count } ?? true
+                        if here.dividends == nil, statement.dividends != nil { return true }
+                        if let hereDivs = here.dividends, let incomingDivs = statement.dividends, hereDivs.count < incomingDivs.count { return true }
+                        return false
                     }
                     let accounts = Set(incoming.map(\.account)).union(removed.compactMap { known[$0]?.account })
                     let before = try accounts.reduce(into: [:]) { $0[$1] = try trades($1, connection) }
@@ -632,17 +837,24 @@ extension TradeHistoryStore {
     private func recorded(_ connection: SQLiteConnection) throws -> [(statement: RecordedStatement, importedAt: Date)] {
         let accounts = try connection.rows("SELECT id, account FROM statement", []) { (id: $0.integer(0), account: try AccountNumber($0.text(1))) }
         let owner = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.account) })
-        let rows = try connection.rows("SELECT id, first_day, last_day, generated, imported, rate FROM statement ORDER BY id", [], read: StatementRow.init)
+        let rows = try connection.rows("SELECT id, first_day, last_day, generated, imported, rate, has_dividends FROM statement ORDER BY id", [], read: StatementRow.init)
         return try rows.compactMap { row in
             guard let account = owner[row.id] else { return nil }
             let lines = try connection.rows("SELECT \(Line.columns) FROM line WHERE statement = ? ORDER BY id", [DatabaseValue(row.id)]) {
                 try Line($0, account: account)
             }
+            let dividends: [RecordedDividend]? = if row.hasDividends {
+                try connection.rows("SELECT \(DividendRow.columns) FROM dividend WHERE statement = ? ORDER BY id", [DatabaseValue(row.id)]) {
+                    try DividendRow($0, account: account).dividend
+                }
+            } else {
+                nil
+            }
             return (
                 RecordedStatement(
                     account: account, period: row.period, generatedAt: row.generatedAt,
                     trades: lines.filter { !$0.isCancelled }.map(\.trade), cancelled: lines.filter(\.isCancelled).map(\.trade),
-                    rateOfReturn: row.rateOfReturn
+                    rateOfReturn: row.rateOfReturn, dividends: dividends
                 ),
                 row.importedAt
             )
@@ -658,16 +870,18 @@ extension TradeHistoryStore {
     /// Only these. One that had its place taken by them has it again.
     private func remove(_ keys: Set<String>, _ connection: SQLiteConnection) throws {
         guard !keys.isEmpty else { return }
-        let rows = try connection.rows("SELECT id, first_day, last_day, generated, imported, rate FROM statement", [], read: StatementRow.init)
+        let rows = try connection.rows("SELECT id, first_day, last_day, generated, imported, rate, has_dividends FROM statement", [], read: StatementRow.init)
         let owner = Dictionary(uniqueKeysWithValues: try connection.rows("SELECT id, account FROM statement", []) { ($0.integer(0), try AccountNumber($0.text(1))) })
         for row in rows {
             guard let account = owner[row.id],
                   keys.contains(RecordedStatement(account: account, period: row.period, generatedAt: row.generatedAt, trades: []).key) else { continue }
             let id = DatabaseValue(row.id)
             let times = try connection.rows("SELECT time FROM line WHERE statement = ?", [id]) { $0.date(0) }
+            let dividendDays = try connection.rows("SELECT day FROM dividend WHERE statement = ?", [id]) { try $0.day(0) }
             try connection.run("UPDATE statement SET covered_by = NULL WHERE covered_by = ?", [id])
             try connection.run("DELETE FROM statement WHERE id = ?", [id])
             if let first = times.min(), let last = times.max() { try settle(account, first...last, connection) }
+            if let first = dividendDays.min(), let last = dividendDays.max() { try settleDividends(account, first...last, connection) }
         }
     }
 
@@ -695,7 +909,8 @@ private extension ActivityStatement {
     init(_ statement: RecordedStatement) {
         self.init(
             account: statement.account, period: statement.firstDay...statement.lastDay, generatedAt: statement.generatedAt,
-            trades: statement.trades, cancelled: statement.cancelled, rateOfReturn: statement.rateOfReturn
+            trades: statement.trades, cancelled: statement.cancelled, rateOfReturn: statement.rateOfReturn,
+            dividends: statement.dividends ?? [], hasDividends: statement.dividends != nil
         )
     }
 }

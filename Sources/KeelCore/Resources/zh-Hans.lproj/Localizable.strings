@@ -6105,3 +6105,16 @@
 /* A236 */
 "about.ready" = "{v} 已下载完成";
 "about.restart" = "重新启动以更新";
+
+/* A238 */
+"dilutedCost.withOptionsAndDividends" = "含期权和股息";
+"dilutedCost.withOptions" = "含期权";
+"dilutedCost.withDividends" = "含股息";
+"dilutedCost.more.both" = "期权 {options}，股息 {dividends}";
+"dilutedCost.more.options" = "期权 {options}";
+"dilutedCost.more.dividends" = "股息 {dividends}";
+"dilutedCost.openOptions" = "未平仓的期权不计入。";
+"dilutedCost.optionsMismatch" = "期权交易对不上。";
+"dilutedCost.dividendsNotImported" = "{days}的股息尚未导入。";
+"dilutedCost.spoken.more" = "{name} {amount}：{detail}。";
+"dilutedCost.spoken.moreNone" = "{name}：{reason}";

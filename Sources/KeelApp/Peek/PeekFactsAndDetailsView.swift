@@ -1095,14 +1095,14 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
                 rows: laidOut.placed
             )
             if let cost = group.dilutedCost {
-                let lineHeight = KeelTypography.lineHeight(26)
-                for line in cost.lines {
-                    placed.costLines.append((line, CGRect(x: insetX, y: cursorY, width: contentW, height: lineHeight)))
-                    cursorY += lineHeight
+                let laidCost = PeekDilutedCostDrawing.layout(cost.lines, originX: insetX, startY: cursorY, width: contentW)
+                placed.costLines = laidCost.placed
+                cursorY = laidCost.endY
+                if !cost.note.isEmpty {
+                    let height = PeekDilutedCostDrawing.noteHeight(cost.note, width: contentW)
+                    placed.costNote = (cost.note, CGRect(x: insetX, y: cursorY + 4, width: contentW, height: height))
+                    cursorY += height + 6 // `.qp-tc-say`
                 }
-                let height = PeekDilutedCostDrawing.noteHeight(cost.note, width: contentW)
-                placed.costNote = (cost.note, CGRect(x: insetX, y: cursorY + 4, width: contentW, height: height))
-                cursorY += height + 6 // `.qp-tc-say`
             }
             outGroups.append(placed)
         }

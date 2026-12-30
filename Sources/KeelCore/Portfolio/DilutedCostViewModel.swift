@@ -14,8 +14,23 @@ public struct DilutedCostViewModel: Sendable, Hashable, Codable {
         public let sign: Int
         /// The last line, the calculation itself.
         public let isSum: Bool
+        /// The line below the sum: with options and dividends (`.qp-tc-l.more`).
+        public let isMore: Bool
         /// The line as one sentence for VoiceOver.
         public let spoken: String
+
+        public init(
+            id: String, days: String, text: String, value: String, sign: Int, isSum: Bool, isMore: Bool = false, spoken: String
+        ) {
+            self.id = id
+            self.days = days
+            self.text = text
+            self.value = value
+            self.sign = sign
+            self.isSum = isSum
+            self.isMore = isMore
+            self.spoken = spoken
+        }
     }
 
     /// `"145.46"`, or a dash.
@@ -38,7 +53,7 @@ public struct DilutedCostViewModel: Sendable, Hashable, Codable {
         let words = DilutedCostWords(localizer: localizer, today: today)
         let missing = words.history.missing(history.missingDays, today: today)
         let name = localizer.string("portfolio.col.dilutedCost")
-        guard case .number(let cost) = cost else {
+        guard case .number(let cost, let extras) = cost else {
             let reason = words.reason(cost, missing: missing)
             text = KeelFormat.emDash
             self.reason = reason
@@ -59,17 +74,25 @@ public struct DilutedCostViewModel: Sendable, Hashable, Codable {
         since = history.statements.map(\.period.lowerBound).min().map {
             localizer.slotted("dilutedCost.since", ["day": words.history.period($0...$0)])
         } ?? localizer.string("dilutedCost.since.today")
-        lines = words.lines(of: cost, name: name)
+        let extraLine = words.moreLine(of: cost, extras: extras, missing: missing, hasStatements: !history.statements.isEmpty)
+        lines = words.lines(of: cost, name: name) + (extraLine.map { [$0.line] } ?? [])
         var sentences: [String] = []
         if cost.perShare < 0 {
             let key = cost.quantity > 0 ? "dilutedCost.belowZero.long" : "dilutedCost.belowZero.short"
             sentences.append(localizer.slotted(key, ["symbol": position.contract.symbol]))
         }
-        sentences.append(localizer.string("dilutedCost.notCounted"))
-        if let missing {
-            sentences.append(missing)
-        } else if history.statements.isEmpty {
-            sentences.append(localizer.string("dilutedCost.earlierNotImported"))
+        if extras.hasOpenOptions {
+            sentences.append(localizer.string("dilutedCost.openOptions"))
+        }
+        if let missingDividends = words.missingDividends(history.missingDividendDays) {
+            sentences.append(missingDividends)
+        }
+        if extraLine?.namedGap != true {
+            if let missing {
+                sentences.append(missing)
+            } else if history.statements.isEmpty {
+                sentences.append(localizer.string("dilutedCost.earlierNotImported"))
+            }
         }
         note = words.joined(sentences)
     }
@@ -127,6 +150,81 @@ struct DilutedCostWords {
         lines.append(current(cost.currentRound))
         lines.append(sum(of: cost, name: name))
         return lines
+    }
+
+    func moreLine(
+        of cost: TrueCost, extras: TrueCostExtras, missing: String?, hasStatements: Bool
+    ) -> (line: DilutedCostViewModel.Line, namedGap: Bool)? {
+        guard extras.isShown else { return nil }
+        switch extras.options {
+        case .mismatch:
+            let label = localizer.string(extras.hasDividends ? "dilutedCost.withOptionsAndDividends" : "dilutedCost.withOptions")
+            let tail: String
+            let namedGap: Bool
+            if let missing {
+                tail = missing
+                namedGap = true
+            } else if !hasStatements {
+                tail = localizer.string("dilutedCost.earlierNotImported")
+                namedGap = true
+            } else {
+                tail = localizer.string("dilutedCost.importEarlier")
+                namedGap = false
+            }
+            let detail = joined([localizer.string("dilutedCost.optionsMismatch"), tail])
+            let line = DilutedCostViewModel.Line(
+                id: "tc-opt", days: label, text: detail, value: KeelFormat.emDash, sign: 0, isSum: true, isMore: true,
+                spoken: localizer.slotted("dilutedCost.spoken.moreNone", ["name": label, "reason": detail])
+            )
+            return (line, namedGap)
+        case .settled(let optionNet, let hasSettled):
+            guard let totalPerShare = cost.perShare(with: extras) else { return nil }
+            let label: String
+            let detail: String
+            if hasSettled && extras.hasDividends {
+                label = localizer.string("dilutedCost.withOptionsAndDividends")
+                detail = localizer.slotted("dilutedCost.more.both", [
+                    "options": KeelFormat.money(optionNet, signed: true),
+                    "dividends": KeelFormat.money(extras.dividends, signed: true)
+                ])
+            } else if hasSettled {
+                label = localizer.string("dilutedCost.withOptions")
+                detail = localizer.slotted("dilutedCost.more.options", [
+                    "options": KeelFormat.money(optionNet, signed: true)
+                ])
+            } else {
+                label = localizer.string("dilutedCost.withDividends")
+                detail = localizer.slotted("dilutedCost.more.dividends", [
+                    "dividends": KeelFormat.money(extras.dividends, signed: true)
+                ])
+            }
+            let value = price(totalPerShare)
+            let line = DilutedCostViewModel.Line(
+                id: "tc-opt", days: label, text: detail, value: value, sign: 0, isSum: true, isMore: true,
+                spoken: localizer.slotted("dilutedCost.spoken.more", ["name": label, "amount": value, "detail": detail])
+            )
+            return (line, false)
+        }
+    }
+
+    /// `"Dividends for Apr 1 – Nov 30 are not imported yet."` for statements imported before A238.
+    func missingDividends(_ ranges: [ClosedRange<TradeDate>]) -> String? {
+        guard !ranges.isEmpty else { return nil }
+        let named = ranges.suffix(3).map { range -> String in
+            if range.lowerBound.year != today.year || range.upperBound.year != today.year {
+                return history.period(range)
+            }
+            return range.lowerBound == range.upperBound
+                ? history.days.date(range.lowerBound)
+                : localizer.slotted("history.days", [
+                    "first": history.days.date(range.lowerBound), "last": history.days.date(range.upperBound)
+                ])
+        }
+        let list = (ranges.count == 4 ? [localizer.string("history.moreGapsOne")]
+            : ranges.count > 4 ? [localizer.format("history.moreGaps", ranges.count - 3)] : []) + named
+        return localizer.slotted("dilutedCost.dividendsNotImported", [
+            "days": list.joined(separator: localizer.string("history.listComma"))
+        ])
     }
 
     private func earned(id: String, days: String, text: String, net: Decimal) -> DilutedCostViewModel.Line {

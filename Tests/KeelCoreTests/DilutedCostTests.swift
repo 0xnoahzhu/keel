@@ -94,12 +94,13 @@ struct DilutedCostTests {
             let sample = SampleTradeHistory.statement(through: TradeDate(year: 2026, month: 12, day: 3))
             #expect(sample.trades.count == 104)
             await desk.store.tradeHistory.importStatement(ActivityStatement(
-                account: sample.account, period: sample.period, generatedAt: sample.generatedAt, trades: sample.trades
+                account: sample.account, period: sample.period, generatedAt: sample.generatedAt,
+                trades: sample.trades, dividends: sample.dividends
             ))
             let numbers = ["NVDA": "145.46", "AAPL": "218.19", "MSFT": "407.98", "META": "588.00", "QQQ": "390.33", "AMD": "133.38"]
             for (symbol, number) in numbers { #expect(desk.cost(symbol)?.text == number, "\(symbol)") }
             #expect(desk.cost("SPY")?.reason == "The imported trades add up to 100 shares, not 200. Import earlier statements.")
-            #expect(desk.cost("NVDA")?.note == "Options and dividends are not counted.")
+            #expect(desk.cost("NVDA")?.note == "")
 
             let fills = desk.store.liveExecutions
             for position in desk.store.livePositions where position.contract.kind != .option && position.contract.symbol != "SPY" {
@@ -122,15 +123,18 @@ struct DilutedCostTests {
             let cost = try #require(desk.cost("NVDA"))
             #expect(cost.headText == "Diluted cost 145.46" && cost.groupTitle == "How the diluted cost came about")
             #expect(cost.since == "Since Apr 1, 2026, commissions included")
-            #expect(cost.lines.map(\.days) == ["Apr 8 \u{2013} Jul 7", "Aug 25 \u{2013} Oct 7", "Since Oct 26", "Diluted cost"])
+            #expect(cost.lines.map(\.days) == [
+                "Apr 8 \u{2013} Jul 7", "Aug 25 \u{2013} Oct 7", "Since Oct 26", "Diluted cost", "With options and dividends"
+            ])
             #expect(cost.lines.map(\.text) == [
                 "Bought 400 @ 216.59, sold @ 274.05", "Bought 200 @ 215.55, sold @ 192.88", "Bought 600 @ 176.20",
-                "(105,720.25 \u{2212} 18,441.67) \u{00F7} 600 shares"
+                "(105,720.25 \u{2212} 18,441.67) \u{00F7} 600 shares", "Options \u{2212}143.90, dividends +127.50"
             ])
-            #expect(cost.lines.map(\.value) == ["+22,978.15", "\u{2212}4,536.48", "105,720.25 paid", "145.46"])
-            #expect(cost.lines.map(\.sign) == [1, -1, 0, 0])
+            #expect(cost.lines.map(\.value) == ["+22,978.15", "\u{2212}4,536.48", "105,720.25 paid", "145.46", "145.49"])
+            #expect(cost.lines.map(\.sign) == [1, -1, 0, 0, 0])
             #expect(cost.lines[1].spoken == "Aug 25 \u{2013} Oct 7: Bought 200 @ 215.55, sold @ 192.88, lost 4,536.48.")
-            #expect(cost.note == "Options and dividends are not counted. Dec 1 \u{2013} Dec 3 are not imported yet.")
+            #expect(cost.lines[4].spoken == "With options and dividends 145.49: Options \u{2212}143.90, dividends +127.50.")
+            #expect(cost.note == "Dec 1 \u{2013} Dec 3 are not imported yet.")
         }
     }
 
@@ -183,7 +187,7 @@ struct DilutedCostTests {
                 Self.trade("NFLX", "03-02", "100", "100"), Self.trade("NFLX", "05-04", "-100", "250"), Self.trade("NFLX", "10-26", "100", "125")
             ])
             #expect(below.text == "\u{2212}25.00")
-            #expect(below.note == "Below zero: NFLX earned more than these shares cost. Options and dividends are not counted.")
+            #expect(below.note == "Below zero: NFLX earned more than these shares cost.")
 
             let short = try await shows(-50, [
                 Self.trade("NFLX", "03-02", "100", "100", commission: "-1"), Self.trade("NFLX", "05-04", "-150", "120", commission: "-1.5")
@@ -272,7 +276,7 @@ struct DilutedCostTests {
             let cost = try #require(desk.cost("NFLX"))
             #expect(cost.text == "100.10" && cost.since == "Since today, commissions included")
             #expect(cost.lines.map(\.days) == ["Today", "Diluted cost"])
-            #expect(cost.note == "Options and dividends are not counted. Earlier trades are not imported.")
+            #expect(cost.note == "Earlier trades are not imported.")
 
             // Here too the last number stays until the position has followed its fill.
             await desk.say(.executionRecorded(try desk.fill("NFLX", .buy, 10, 110, commission: 1, id: "n2")))

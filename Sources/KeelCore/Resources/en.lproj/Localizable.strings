@@ -6105,3 +6105,16 @@
 /* A236 */
 "about.ready" = "{v} is ready";
 "about.restart" = "Restart to Update";
+
+/* A238 */
+"dilutedCost.withOptionsAndDividends" = "With options and dividends";
+"dilutedCost.withOptions" = "With options";
+"dilutedCost.withDividends" = "With dividends";
+"dilutedCost.more.both" = "Options {options}, dividends {dividends}";
+"dilutedCost.more.options" = "Options {options}";
+"dilutedCost.more.dividends" = "Dividends {dividends}";
+"dilutedCost.openOptions" = "Open options are not counted.";
+"dilutedCost.optionsMismatch" = "Option trades do not add up.";
+"dilutedCost.dividendsNotImported" = "Dividends for {days} are not imported yet.";
+"dilutedCost.spoken.more" = "{name} {amount}: {detail}.";
+"dilutedCost.spoken.moreNone" = "{name}: {reason}";

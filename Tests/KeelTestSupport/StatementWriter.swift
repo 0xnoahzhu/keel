@@ -47,6 +47,8 @@ public struct StatementWriter {
     public var rows: [Row] = []
     /// Symbol and Conid of the shares.
     public var stocks: [(symbol: String, conId: String)] = [("NVDA", "4815747"), ("AAPL", "265598")]
+    /// Optional `Security ID` (e.g. ISIN) keyed by stock `symbol`, written into `Financial Instrument Information`.
+    public var securityIds: [String: String] = [:]
     /// Symbol, Conid, Underlying, Multiplier, Expiry, Type, Strike.
     public var options: [[String]] = []
     /// Whole lines behind the trades.
@@ -57,12 +59,14 @@ public struct StatementWriter {
     public init(
         language: Language = .english, title: String = "Activity Statement", account: String = "DU0000000", baseCurrency: String = "USD",
         period: String = "January 1, 2026 - December 22, 2026", generated: String? = "2026-12-23, 01:25:23 EST", rows: [Row] = [],
-        stocks: [(symbol: String, conId: String)] = [("NVDA", "4815747"), ("AAPL", "265598")], options: [[String]] = [],
+        stocks: [(symbol: String, conId: String)] = [("NVDA", "4815747"), ("AAPL", "265598")],
+        securityIds: [String: String] = [:],
+        options: [[String]] = [],
         extraLines: [String] = [], lineEnd: String = "\n", hasByteOrderMark: Bool = true
     ) {
         (self.language, self.title, self.account, self.baseCurrency) = (language, title, account, baseCurrency)
         (self.period, self.generated, self.rows) = (period, generated, rows)
-        (self.stocks, self.options, self.extraLines) = (stocks, options, extraLines)
+        (self.stocks, self.securityIds, self.options, self.extraLines) = (stocks, securityIds, options, extraLines)
         (self.lineEnd, self.hasByteOrderMark) = (lineEnd, hasByteOrderMark)
     }
 
@@ -166,7 +170,7 @@ public struct StatementWriter {
             "Listing Exch", "Multiplier", "Type", "Code"
         ]))
         lines += stocks.map {
-            Self.line([instruments, "Data", word("Stocks"), $0.symbol, "SOMETHING, INC", $0.conId, "", "", "NASDAQ", "1", "COMMON", ""])
+            Self.line([instruments, "Data", word("Stocks"), $0.symbol, "SOMETHING, INC", $0.conId, securityIds[$0.symbol] ?? "", "", "NASDAQ", "1", "COMMON", ""])
         }
         if !options.isEmpty {
             lines.append(Self.line([

@@ -19,10 +19,12 @@ public struct RecordedStatement: PersonThing {
     public let cancelled: [RecordedTrade]
     /// In percent, where the statement says it (`A61`).
     public let rateOfReturn: Decimal?
+    /// Dividends, withholding tax and payments in lieu (`A238`); `nil` when imported before this step.
+    public let dividends: [RecordedDividend]?
 
     public init(
         account: AccountNumber, period: ClosedRange<TradeDate>, generatedAt: Date?, trades: [RecordedTrade], cancelled: [RecordedTrade] = [],
-        rateOfReturn: Decimal? = nil
+        rateOfReturn: Decimal? = nil, dividends: [RecordedDividend]? = nil
     ) {
         self.account = account
         firstDay = period.lowerBound
@@ -31,6 +33,7 @@ public struct RecordedStatement: PersonThing {
         self.trades = trades
         self.cancelled = cancelled
         self.rateOfReturn = rateOfReturn
+        self.dividends = dividends
     }
 
     /// The same statement has the same one on every Mac.
@@ -41,6 +44,7 @@ public struct RecordedStatement: PersonThing {
 
     var isWhole: Bool {
         firstDay <= lastDay && (trades + cancelled).allSatisfy { $0.account == account }
+            && (dividends ?? []).allSatisfy { $0.account == account }
     }
 }
 

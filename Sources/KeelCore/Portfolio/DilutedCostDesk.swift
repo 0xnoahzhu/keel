@@ -3,7 +3,7 @@ import KeelDomain
 
 /// What Keel can say about the diluted cost of a stock position (`design/r13/DILUTED-COST.md`).
 public enum DilutedCost: Sendable, Hashable {
-    case number(TrueCost)
+    case number(TrueCost, TrueCostExtras)
     /// The trades known add up to `sum`, not to the shares held.
     case mismatch(sum: Decimal, held: Decimal)
     /// Without a statement, and the fills of today are not all.
@@ -13,7 +13,11 @@ public enum DilutedCost: Sendable, Hashable {
     case unreadable
 
     public var cost: TrueCost? {
-        if case .number(let cost) = self { cost } else { nil }
+        if case .number(let cost, _) = self { cost } else { nil }
+    }
+
+    public var extras: TrueCostExtras? {
+        if case .number(_, let extras) = self { extras } else { nil }
     }
 
     /// The trades known do not explain the shares held.
@@ -32,12 +36,18 @@ final class DilutedCostDesk {
     /// How long the last number stays while a position and its fill come one after the other.
     static let patience: Duration = .seconds(2)
 
+    private struct HeldOptionKey: Equatable {
+        let contractId: String
+        let quantity: Decimal
+    }
+
     private struct Key: Equatable {
         let account: AccountNumber?
         let history: Int
         let fills: Int
         let fillCount: Int
         let held: Decimal
+        let heldOptions: [HeldOptionKey]
         let isReplaying: Bool
     }
 
@@ -48,11 +58,14 @@ final class DilutedCostDesk {
         var wait: Task<Void, Never>?
     }
 
-    /// The imported trades of stocks by name and by contract number: places in the history.
+    /// The imported trades of stocks, options and dividends by name and by contract number: places in the history.
     private struct Index {
         let history: Int
         var byName: [String: [Int]] = [:]
         var byNumber: [Int: [Int]] = [:]
+        var optionsByName: [String: [Int]] = [:]
+        var dividendsByName: [String: [Int]] = [:]
+        var dividendsByNumber: [Int: [Int]] = [:]
     }
 
     weak var store: KeelStore?
@@ -69,16 +82,21 @@ final class DilutedCostDesk {
         guard position.contract.kind != .option, position.quantity != 0, let store else { return nil }
         let isReplaying = store.replayEngine.isReplaying && !isOfNow
         let history = store.tradeHistory, fills = isOfNow ? store.historyFills : store.shownFills
+        let positions = isOfNow ? store.livePositions : store.effectivePositions
+        let heldOptions = positions.compactMap { option -> HeldOptionKey? in
+            guard option.accountId == store.shownAccount, option.contract.kind == .option, option.quantity != 0 else { return nil }
+            return HeldOptionKey(contractId: option.contract.id, quantity: option.quantity)
+        }.sorted { $0.contractId < $1.contractId }
         // In a replay the page and the panels beside it each keep their own.
         let place = isOfNow && store.replayEngine.isReplaying ? "\(position.id)|now" : position.id
         let key = Key(
             account: store.shownAccount, history: history.revision, fills: fillsRevision, fillCount: fills.count,
-            held: position.quantity, isReplaying: isReplaying
+            held: position.quantity, heldOptions: heldOptions, isReplaying: isReplaying
         )
         let last = entries[place]
         if let last, last.key == key { return last.shown }
 
-        let found = workOut(position, history: history, fills: fills, isReplaying: isReplaying, store: store)
+        let found = workOut(position, positions: positions, history: history, fills: fills, isReplaying: isReplaying, store: store)
         var entry = Entry(key: key, shown: found)
         if found.isIncomplete, let last, last.shown.cost != nil, last.key.account == key.account, last.key.history == key.history,
            !key.isReplaying, !last.key.isReplaying {
@@ -106,7 +124,9 @@ final class DilutedCostDesk {
         }
     }
 
-    private func workOut(_ position: Position, history: TradeHistory, fills: [OrderExecution], isReplaying: Bool, store: KeelStore) -> DilutedCost {
+    private func workOut(
+        _ position: Position, positions: [Position], history: TradeHistory, fills: [OrderExecution], isReplaying: Bool, store: KeelStore
+    ) -> DilutedCost {
         let content = history.content
         if content.isUnreadable { return .unreadable }
         guard let account = store.shownAccount, content.account == account else { return .reading }
@@ -115,12 +135,126 @@ final class DilutedCostDesk {
         let midnight = store.newYorkDay.easternDate(minuteOfDay: 0)
         let today = fills.filter { $0.accountId == account && Self.isSame(position.contract, $0.contract) }
             .sorted { ($0.timestamp, $0.id) < ($1.timestamp, $1.id) }
-        let recorded = trades(of: position.contract, in: history).filter { today.isEmpty || $0.time < midnight }
+        let matchedStockTrades = trades(of: position.contract, in: history)
+        let recorded = matchedStockTrades.filter { today.isEmpty || $0.time < midnight }
         let isShown: (RecordedTrade) -> Bool = { !isReplaying || $0.time <= store.replayEngine.moment.timestamp }
         switch TrueCost.outcome(of: recorded.filter(isShown).map(TrueCostTrade.init) + today.map(TrueCostTrade.init), held: position.quantity) {
-        case .cost(let cost): return .number(cost)
+        case .cost(let cost):
+            let extras = extras(
+                of: position.contract, stockTrades: matchedStockTrades, positions: positions, history: history,
+                fills: fills, account: account, midnight: midnight, isReplaying: isReplaying, isShown: isShown, store: store
+            )
+            return .number(cost, extras)
         case .mismatch(let sum, let held): return content.statements.isEmpty ? .nothingImported : .mismatch(sum: sum, held: held)
         }
+    }
+
+    private func extras(
+        of contract: Contract,
+        stockTrades: [RecordedTrade],
+        positions: [Position],
+        history: TradeHistory,
+        fills: [OrderExecution],
+        account: AccountNumber,
+        midnight: Date,
+        isReplaying: Bool,
+        isShown: (RecordedTrade) -> Bool,
+        store: KeelStore
+    ) -> TrueCostExtras {
+        var aliases: Set<String> = [Self.normalizedSymbol(contract.symbol)]
+        for trade in stockTrades {
+            for name in trade.contract.names { aliases.insert(Self.normalizedSymbol(name)) }
+        }
+        let directDividends = dividends(of: contract, aliases: aliases, in: history)
+        for dividend in directDividends {
+            for name in dividend.contract.names { aliases.insert(Self.normalizedSymbol(name)) }
+        }
+        let allDividends = dividends(of: contract, aliases: aliases, in: history)
+        let replayDay = isReplaying ? EasternWallTime(date: store.replayEngine.moment.timestamp).calendarDate : nil
+        let shownDividends = allDividends.filter { !isReplaying || $0.day <= (replayDay ?? store.newYorkDay) }
+
+        let series = optionSeries(
+            for: aliases, positions: positions, history: history, fills: fills,
+            account: account, midnight: midnight, isShown: isShown
+        )
+        return TrueCostExtras.evaluate(options: series, dividends: shownDividends.map(\.amount))
+    }
+
+    private func optionSeries(
+        for aliases: Set<String>,
+        positions: [Position],
+        history: TradeHistory,
+        fills: [OrderExecution],
+        account: AccountNumber,
+        midnight: Date,
+        isShown: (RecordedTrade) -> Bool
+    ) -> [TrueCostExtras.OptionSeries] {
+        struct Bucket {
+            var conIds: Set<Int>
+            var spec: RecordedContract.Option
+            var recorded: [RecordedTrade] = []
+            var today: [OrderExecution] = []
+            var held: Decimal = 0
+        }
+
+        var buckets: [Bucket] = []
+
+        func place(conId: Int?, spec: RecordedContract.Option) -> Int {
+            let matching = buckets.indices.filter { index in
+                if let conId, !buckets[index].conIds.isEmpty {
+                    return buckets[index].conIds.contains(conId)
+                }
+                return buckets[index].spec == spec
+            }
+            guard let first = matching.first else {
+                buckets.append(Bucket(conIds: conId.map { [$0] } ?? [], spec: spec))
+                return buckets.count - 1
+            }
+            for other in matching.dropFirst().reversed() {
+                let removed = buckets.remove(at: other)
+                buckets[first].conIds.formUnion(removed.conIds)
+                buckets[first].recorded += removed.recorded
+                buckets[first].today += removed.today
+                buckets[first].held += removed.held
+            }
+            if let conId { buckets[first].conIds.insert(conId) }
+            return first
+        }
+
+        for trade in optionTrades(for: aliases, in: history) where isShown(trade) {
+            guard let option = trade.contract.option else { continue }
+            buckets[place(conId: trade.contract.conId, spec: option)].recorded.append(trade)
+        }
+        let todayOptionFills = fills.filter {
+            $0.accountId == account && $0.contract.kind == .option && aliases.contains(Self.normalizedSymbol($0.contract.symbol))
+        }.sorted { ($0.timestamp, $0.id) < ($1.timestamp, $1.id) }
+        for fill in todayOptionFills {
+            guard let spec = Self.optionSpec(of: fill.contract) else { continue }
+            buckets[place(conId: fill.contract.conId, spec: spec)].today.append(fill)
+        }
+        for heldOption in positions where heldOption.accountId == account && heldOption.contract.kind == .option && heldOption.quantity != 0 {
+            guard aliases.contains(Self.normalizedSymbol(heldOption.contract.symbol)),
+                  let spec = Self.optionSpec(of: heldOption.contract) else { continue }
+            buckets[place(conId: heldOption.contract.conId, spec: spec)].held += heldOption.quantity
+        }
+
+        return buckets.map { bucket in
+            let recorded = bucket.recorded
+                .filter { bucket.today.isEmpty || $0.time < midnight }
+                .sorted { ($0.time, $0.number) < ($1.time, $1.number) }
+            let trades = recorded.map(TrueCostTrade.init) + bucket.today.map(TrueCostTrade.init)
+            return TrueCostExtras.OptionSeries(trades: trades, held: bucket.held)
+        }
+    }
+
+    private static func optionSpec(of contract: Contract) -> RecordedContract.Option? {
+        guard let option = contract.option, let expiry = TradeDate(yyyymmdd: option.expiry),
+              let strike = Decimal(string: "\(option.strike)") else { return nil }
+        return RecordedContract.Option(expiry: expiry, strike: strike, right: option.right, multiplier: option.multiplier)
+    }
+
+    private static func normalizedSymbol(_ raw: String) -> String {
+        (try? Contract.normalizeUSSymbol(raw)) ?? raw.uppercased()
     }
 
     private static func isSame(_ held: Contract, _ traded: Contract) -> Bool {
@@ -134,7 +268,7 @@ final class DilutedCostDesk {
         if index?.history != history.revision { index = Self.index(of: history) }
         guard let index else { return [] }
         let trades = history.content.trades
-        let named = (index.byName[contract.symbol] ?? []).filter { place in
+        let named = (index.byName[Self.normalizedSymbol(contract.symbol)] ?? []).filter { place in
             guard let number = contract.conId, let other = trades[place].contract.conId else { return true }
             return number == other
         }
@@ -143,17 +277,59 @@ final class DilutedCostDesk {
         return places.sorted(by: >).map { trades[$0] }
     }
 
+    /// Earliest first. Matches only options whose underlying symbol is one of the stock's aliases.
+    private func optionTrades(for aliases: Set<String>, in history: TradeHistory) -> [RecordedTrade] {
+        if index?.history != history.revision { index = Self.index(of: history) }
+        guard let index else { return [] }
+        let trades = history.content.trades
+        var places: Set<Int> = []
+        for alias in aliases {
+            if let found = index.optionsByName[alias] { places.formUnion(found) }
+        }
+        return places.sorted(by: >).map { trades[$0] }
+    }
+
+    private func dividends(of contract: Contract, aliases: Set<String>, in history: TradeHistory) -> [RecordedDividend] {
+        if index?.history != history.revision { index = Self.index(of: history) }
+        guard let index else { return [] }
+        let all = history.content.dividends
+        var places: Set<Int> = []
+        for alias in aliases {
+            for place in index.dividendsByName[alias] ?? [] {
+                if let number = contract.conId, let other = all[place].contract.conId, number != other { continue }
+                places.insert(place)
+            }
+        }
+        if let number = contract.conId, let byNumber = index.dividendsByNumber[number] {
+            places.formUnion(byNumber)
+        }
+        return places.sorted(by: >).map { all[$0] }
+    }
+
     private static func index(of history: TradeHistory) -> Index {
         var index = Index(history: history.revision), names: [String: String] = [:]
-        for (place, trade) in history.content.trades.enumerated() where trade.contract.option == nil {
-            var own: Set<String> = []
-            for name in trade.contract.names {
-                let symbol = names[name] ?? (try? Contract.normalizeUSSymbol(name)) ?? name
-                names[name] = symbol
-                own.insert(symbol)
+        func normalize(_ name: String) -> String {
+            if let cached = names[name] { return cached }
+            let symbol = (try? Contract.normalizeUSSymbol(name)) ?? name.uppercased()
+            names[name] = symbol
+            return symbol
+        }
+        for (place, trade) in history.content.trades.enumerated() {
+            if trade.contract.option == nil {
+                var own: Set<String> = []
+                for name in trade.contract.names { own.insert(normalize(name)) }
+                for name in own { index.byName[name, default: []].append(place) }
+                if let number = trade.contract.conId { index.byNumber[number, default: []].append(place) }
+            } else {
+                // Option trades are indexed by their underlying symbol (never by prefix).
+                index.optionsByName[normalize(trade.contract.symbol), default: []].append(place)
             }
-            for name in own { index.byName[name, default: []].append(place) }
-            if let number = trade.contract.conId { index.byNumber[number, default: []].append(place) }
+        }
+        for (place, dividend) in history.content.dividends.enumerated() {
+            var own: Set<String> = []
+            for name in dividend.contract.names { own.insert(normalize(name)) }
+            for name in own { index.dividendsByName[name, default: []].append(place) }
+            if let number = dividend.contract.conId { index.dividendsByNumber[number, default: []].append(place) }
         }
         return index
     }
@@ -162,11 +338,22 @@ final class DilutedCostDesk {
         guard !store.log.isSilent, !store.replayEngine.isReplaying else { return }
         store.log.writeWhenChanged(.state, "diluted-cost", of: position.id, {
             switch cost {
-            case .number(let cost): ["contract": position.contract.id, "result": "number", "closedRounds": cost.closedRounds.count]
-            case .mismatch(let sum, let held): ["contract": position.contract.id, "result": "mismatch", "sum": sum, "held": held]
-            case .nothingImported: ["contract": position.contract.id, "result": "nothing imported"]
-            case .reading: ["contract": position.contract.id, "result": "reading"]
-            case .unreadable: ["contract": position.contract.id, "result": "unreadable"]
+            case .number(let cost, let extras):
+                let optionsValue: (any LogWritable)? = switch extras.options {
+                case .mismatch: "mismatch"
+                case .settled(let net, let settled) where settled: net
+                case .settled: nil
+                }
+                return [
+                    "contract": position.contract.id, "result": "number", "closedRounds": cost.closedRounds.count,
+                    "options": optionsValue,
+                    "dividends": extras.hasDividends ? extras.dividends : nil,
+                    "openOptions": extras.hasOpenOptions ? true : nil
+                ]
+            case .mismatch(let sum, let held): return ["contract": position.contract.id, "result": "mismatch", "sum": sum, "held": held]
+            case .nothingImported: return ["contract": position.contract.id, "result": "nothing imported"]
+            case .reading: return ["contract": position.contract.id, "result": "reading"]
+            case .unreadable: return ["contract": position.contract.id, "result": "unreadable"]
             }
         }())
     }

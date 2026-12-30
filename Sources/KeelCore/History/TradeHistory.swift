@@ -31,6 +31,10 @@ public final class TradeHistory {
         public internal(set) var isSample = false
         /// Newest first.
         public internal(set) var trades: [RecordedTrade] = []
+        /// Dividends, withholding tax and payments in lieu (`A238`), newest first.
+        public internal(set) var dividends: [RecordedDividend] = []
+        /// Days covered by statements imported before A238, whose dividends are not yet known.
+        public internal(set) var missingDividendDays: [ClosedRange<TradeDate>] = []
         public internal(set) var statements: [ImportedStatement] = []
         public internal(set) var missingDays: [ClosedRange<TradeDate>] = []
         /// IBKR's own rates of return, as far as the statements have them (`A61`).
@@ -166,13 +170,15 @@ public final class TradeHistory {
             }
             if let account = next.account {
                 next.trades = try await source.trades(account: account)
+                next.dividends = try await source.dividends(account: account)
+                next.missingDividendDays = try await source.missingDividendDays(account: account)
                 next.statements = try await source.statements(account: account)
                 next.missingDays = try await source.missingDays(account: account)
                 next.returns = try await source.returns(account: account)
             }
             log.write(.data, "history", [
-                "trades": next.trades.count, "statements": next.statements.count, "missingDays": next.missingDays.count,
-                "account": next.account, "isSample": next.isSample
+                "trades": next.trades.count, "dividends": next.dividends.count, "statements": next.statements.count,
+                "missingDays": next.missingDays.count, "account": next.account, "isSample": next.isSample
             ])
         } catch {
             log.failed("read the history", error)
@@ -196,7 +202,8 @@ public final class TradeHistory {
             for account in try await target.accounts() { try await target.removeEverything(account: account) }
             for statement in await sample.sampleStatements() {
                 _ = try await target.importStatement(ActivityStatement(
-                    account: statement.account, period: statement.period, generatedAt: statement.generatedAt, trades: statement.trades
+                    account: statement.account, period: statement.period, generatedAt: statement.generatedAt,
+                    trades: statement.trades, dividends: statement.dividends
                 ))
             }
         }
@@ -428,11 +435,11 @@ public final class TradeHistory {
             store.historyChanged()
             return false
         case .success(let (statement, summary)):
-            let leftOut = Dictionary(grouping: summary.leftOut + statement.leftOut, by: \.kindInLog).mapValues(\.count)
+            let leftOut = Dictionary(grouping: statement.leftOut, by: \.kindInLog).mapValues(\.count)
             log.write(.data, "imported", [
                 "account": statement.account, "from": statement.period.lowerBound, "to": statement.period.upperBound,
-                "trades": statement.trades.count, "new": summary.new, "alreadyThere": summary.alreadyThere, "changed": summary.changed,
-                "takenOut": summary.takenOut, "leftOut": leftOut
+                "trades": statement.trades.count, "dividends": statement.dividends.count, "new": summary.new,
+                "alreadyThere": summary.alreadyThere, "changed": summary.changed, "takenOut": summary.takenOut, "leftOut": leftOut
             ])
             log.write(.do, "import-statement", ["result": "done"])
             importedInto.insert(statement.account)

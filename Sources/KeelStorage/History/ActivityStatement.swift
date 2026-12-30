@@ -14,6 +14,10 @@ public struct ActivityStatement: Sendable, Hashable {
     public let leftOut: [LeftOutLine]
     /// IBKR's own rate of return of the period (time weighted), in percent. `nil` when the statement does not have it.
     public let rateOfReturn: Decimal?
+    /// Paid dividends, withholding tax and payments in lieu, in the order of the file (`A238`).
+    public let dividends: [RecordedDividend]
+    /// `false` only for a statement kept in an older database or older Mac file before A238, whose dividends were not read.
+    public let hasDividends: Bool
 
     public init(
         account: AccountNumber,
@@ -22,7 +26,9 @@ public struct ActivityStatement: Sendable, Hashable {
         trades: [RecordedTrade],
         cancelled: [RecordedTrade] = [],
         leftOut: [LeftOutLine] = [],
-        rateOfReturn: Decimal? = nil
+        rateOfReturn: Decimal? = nil,
+        dividends: [RecordedDividend] = [],
+        hasDividends: Bool = true
     ) {
         self.account = account
         self.period = period
@@ -31,6 +37,8 @@ public struct ActivityStatement: Sendable, Hashable {
         self.cancelled = cancelled
         self.leftOut = leftOut
         self.rateOfReturn = rateOfReturn
+        self.dividends = dividends
+        self.hasDividends = hasDividends
     }
 }
 

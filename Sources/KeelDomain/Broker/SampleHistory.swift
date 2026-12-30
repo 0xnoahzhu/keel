@@ -6,12 +6,17 @@ public struct SampleStatement: Sendable, Hashable {
     public let period: ClosedRange<TradeDate>
     public let generatedAt: Date
     public let trades: [RecordedTrade]
+    public let dividends: [RecordedDividend]
 
-    public init(account: AccountNumber, period: ClosedRange<TradeDate>, generatedAt: Date, trades: [RecordedTrade]) {
+    public init(
+        account: AccountNumber, period: ClosedRange<TradeDate>, generatedAt: Date, trades: [RecordedTrade],
+        dividends: [RecordedDividend] = []
+    ) {
         self.account = account
         self.period = period
         self.generatedAt = generatedAt
         self.trades = trades
+        self.dividends = dividends
     }
 }
 
