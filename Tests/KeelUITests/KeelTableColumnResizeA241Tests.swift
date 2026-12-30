@@ -114,7 +114,8 @@ struct KeelTableColumnResizeA241Tests {
         let target = try #require(hitView(in: table, at: CGPoint(x: edgeX - 2, y: y)))
         target.mouseDown(with: try makeEvent(.leftMouseDown, in: window, table: table, headerPoint: CGPoint(x: edgeX - 2, y: y)))
         target.mouseUp(with: try makeEvent(.leftMouseUp, in: window, table: table, headerPoint: CGPoint(x: edgeX - 2, y: y)))
-        try await Task.sleep(for: .milliseconds(320))
+        // The sort waits 250 ms for a second click; a busy Mac may need longer.
+        for _ in 0..<100 where table.sortState == nil { try await Task.sleep(for: .milliseconds(50)) }
         #expect(table.sortState?.columnId == "last")
         #expect(table.columnFrames() == before)
 

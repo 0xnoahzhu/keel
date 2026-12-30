@@ -331,7 +331,6 @@ struct SilentFinishedOrdersA237Tests {
         try #require(mDone)
         await mConn.value
         let mLogStart = await morningOnlyDesk.log.count
-        let mNotesBefore = morningOnlyDesk.store.notificationEntries.count
         let mSoundsBefore = morningOnlyDesk.sounds.playedCues.count
         _ = await morningOnlyDesk.stepClock(upTo: 6.0, step: 0.25) { morningOnlyDesk.store.gatewayInfo?.knowsFinishedOrders == true }
         // On a busy Mac the answer is due but still on its way: the clock stands while it arrives.
@@ -340,11 +339,11 @@ struct SilentFinishedOrdersA237Tests {
         #expect(morningOnlyDesk.store.liveCompletedOrders.contains { $0.order.id == morningId })
         let mEvents = await morningOnlyDesk.log.since(mLogStart)
         #expect(!mEvents.contains { if case .orderCancelled = $0 { true } else if case .orderRejected = $0 { true } else { false } })
-        #expect(
-            morningOnlyDesk.store.notificationEntries.count == mNotesBefore,
-            "all notes=\(morningOnlyDesk.store.notificationEntries.map { "\($0.id):\($0.item.title)" })"
-        )
-        #expect(morningOnlyDesk.sounds.playedCues.count == mSoundsBefore, "Morning cancelled order must play no sound")
+        // The sample account holds an option that expires in 14 days: on a busy Mac its two notices come only now, and they are right.
+        let mNotes = morningOnlyDesk.store.notificationEntries.filter { !$0.id.hasPrefix("risk-") }
+        let mRiskNotes = morningOnlyDesk.store.notificationEntries.count - mNotes.count
+        #expect(mNotes.isEmpty, "notes=\(mNotes.map { "\($0.id):\($0.item.title)" })")
+        #expect(morningOnlyDesk.sounds.playedCues.count - mSoundsBefore <= mRiskNotes, "Morning cancelled order must play no sound")
         await morningOnlyDesk.end()
 
         // Now cancel the known open order from outside before the delayed finished list arrives.
