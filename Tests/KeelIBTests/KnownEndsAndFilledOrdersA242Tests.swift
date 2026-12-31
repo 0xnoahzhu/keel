@@ -118,6 +118,16 @@ struct KnownEndsAndFilledOrdersA242Tests {
             return done && store.connectionState.isConnected
         }
 
+        /// Only the way to a test: right after the connection the broker still opens its lines, which takes real time and none of the test
+        /// clock, and the first question for the orders of others waits behind them.
+        func waitUntilListed(_ permIds: [Int64]) async {
+            _ = await stepClock(upTo: 10.0, step: 0.25) {
+                if permIds.allSatisfy({ id in self.store.liveOpenOrders.contains { $0.permId == Int(id) } }) { return true }
+                try? await Task.sleep(for: .milliseconds(50))
+                return false
+            }
+        }
+
         func applyFinishedTiming(_ timing: FinishedTiming) async {
             switch timing {
             case .answering:
@@ -265,9 +275,7 @@ struct KnownEndsAndFilledOrdersA242Tests {
         let permId = try #require(await desk.gateway.addForeignOrder(
             orderId: 815, clientId: 7, "AAPL", "BUY", 100, "LMT", limit: 210, tif: "DAY"
         ))
-        _ = await desk.stepClock(upTo: 4.0, step: 0.25) {
-            desk.store.liveOpenOrders.contains { $0.permId == Int(permId) }
-        }
+        await desk.waitUntilListed([permId])
         let foreign = try #require(desk.store.liveOpenOrders.first { $0.permId == Int(permId) })
         #expect(foreign.orderId == 815 && foreign.clientId == 7 && foreign.totalQuantity == 100)
 
@@ -333,10 +341,7 @@ struct KnownEndsAndFilledOrdersA242Tests {
         let multiPerm = try #require(await desk.gateway.addForeignOrder(
             orderId: 817, clientId: 7, "AAPL", "BUY", 100, "LMT", limit: 206, tif: "DAY"
         ))
-        _ = await desk.stepClock(upTo: 4.0, step: 0.25) {
-            desk.store.liveOpenOrders.contains { $0.permId == Int(partialPerm) }
-                && desk.store.liveOpenOrders.contains { $0.permId == Int(multiPerm) }
-        }
+        await desk.waitUntilListed([partialPerm, multiPerm])
         let partialOrder = try #require(desk.store.liveOpenOrders.first { $0.permId == Int(partialPerm) })
         let multiOrder = try #require(desk.store.liveOpenOrders.first { $0.permId == Int(multiPerm) })
 
