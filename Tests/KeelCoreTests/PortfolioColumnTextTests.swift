@@ -79,6 +79,29 @@ struct PortfolioColumnTextTests {
         }
     }
 
+    @Test("The percentage of the unrealized P&L stands once: in its own column while that one is shown, else behind the amount (A248)")
+    func percentageStandsOnce() async throws {
+        try await withStore { store in
+            func cells() async -> [(amount: String, percent: String?)] {
+                await store.portfolioViewModel().positionsTab.rows.filter { $0.kind == .position }.compactMap { row in
+                    guard let amount = row.cells.first(where: { $0.columnKey == "unr" })?.text else { return nil }
+                    return (amount, row.cells.first { $0.columnKey == "unrp" }?.text)
+                }
+            }
+            let before = await cells()
+            #expect(before.count == 8 && before.allSatisfy { $0.amount.hasSuffix("%") && $0.percent == nil })
+
+            await store.setPortfolioColumnVisible(.unrealizedPercent, isVisible: true)
+            let both = await cells()
+            #expect(both.count == before.count)
+            // Nothing is lost: the two cells say together what the one said.
+            for (old, new) in zip(before, both) { #expect("\(new.amount) \(new.percent ?? "")" == old.amount) }
+
+            await store.setPortfolioColumnVisible(.unrealizedPercent, isVisible: false)
+            #expect(await cells().map(\.amount) == before.map(\.amount))
+        }
+    }
+
     @Test("Only the figures of the shown columns are worked out")
     func onlyShown() async throws {
         try await withStore { store in

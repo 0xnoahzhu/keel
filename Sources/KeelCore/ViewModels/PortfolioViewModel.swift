@@ -3004,6 +3004,7 @@ extension KeelStore {
             $0.localizer == localizer && $0.todayET == todayET && $0.localTodayEpochDay == localTodayEpochDay ? $0 : nil
         }
         var written = WrittenCells(localizer: localizer, todayET: todayET, localTodayEpochDay: localTodayEpochDay)
+        let hasPercentColumn = headers.contains { $0.columnId == .unrealizedPercent }
         defer { if !isScenarioMode { writtenCells[row.id] = written } }
         return headers.enumerated().map { idx, header in
             if isScenarioMode {
@@ -3095,7 +3096,9 @@ extension KeelStore {
             }
 
             let col = header.columnId ?? .last
-            let value = row.value(of: col, from: sources)
+            var value = row.value(of: col, from: sources)
+            // The percentage stands once: in its own column when that one is shown (A248).
+            if case .unrealized(let amount, _) = value, hasPercentColumn { value = .unrealized(amount, percent: nil) }
             let known = before?.text(at: written.cells.count, of: col, value)
             let (text, tone) = known.map { ($0.text, $0.tone) }
                 ?? columnText(value, isGain: col.isGain, isOption: row.isOption, todayET: todayET, localTodayEpochDay: localTodayEpochDay)
