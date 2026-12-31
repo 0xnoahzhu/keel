@@ -105,7 +105,10 @@ struct TwoMarketsTests {
         #expect(store.connectionBanner?.title == store.localizer.string("markets.alerts.title"))
         store.dismissConnectionBanner()
         #expect(store.connectionBanner == nil)
-        #expect(Set(store.tradeHistory.accounts).count == 2)
+        // The two with a statement, and the account of the Gateway, whose fill of today is kept (`A247`).
+        await store.tradeHistory.finishPendingWrites()
+        let ofTheLogin = try #require(store.shownAccount)
+        #expect(Set(store.tradeHistory.accounts).count == 3 && store.tradeHistory.accounts.contains(ofTheLogin))
         try await store.addOrReplaceAlertRule(alert("real", "ZZTA", above: 9_999, at: store.clock.now))
         await store.shutdown()
         #expect(bytes(root, "simulated/data/alerts.json") == simulatedAlerts)
@@ -312,7 +315,11 @@ struct TwoMarketsTests {
         let positions = store.livePositions
 
         #expect(store.shownAccount == connected && store.connectionState.accountId == connected && store.livePositions == positions)
-        #expect(store.tradeHistory.content.trades.isEmpty)
+        // The account of the login has no statement, only its own fill of today, which Keel keeps (`A247`).
+        await store.tradeHistory.finishPendingWrites()
+        #expect(store.tradeHistory.content.statementTrades.isEmpty && store.tradeHistory.content.statements.isEmpty)
+        #expect(store.tradeHistory.content.trades.map(\.contract.symbol) == ["ZZTA"])
+        #expect(store.tradeHistory.content.trades.allSatisfy { $0.account == connected })
         let trade = try #require(store.tradeHistory.shown.trades.first)
         #expect(store.tradeHistory.trade(trade.id) != nil && store.tradeHistory.trades(on: trade.tradeDate).isEmpty)
         let line = try #require(store.tradeHistory.accountViewModel(localizer: store.localizer).line)
@@ -327,7 +334,8 @@ struct TwoMarketsTests {
         await store.tradeHistory.load()
         #expect(store.tradeHistory.shown.account == Self.elsewhere)
         await store.tradeHistory.remove(try #require(store.tradeHistory.shown.statements.first))
-        #expect(store.tradeHistory.shown.trades.isEmpty && store.tradeHistory.shown.account == connected)
+        #expect(store.tradeHistory.shown.statementTrades.isEmpty && store.tradeHistory.shown.account == connected)
+        #expect(store.tradeHistory.shown.trades.map(\.contract.symbol) == ["ZZTA"])
         #expect(store.connectionState.isConnected && store.shownAccount == connected)
         await store.shutdown()
     }

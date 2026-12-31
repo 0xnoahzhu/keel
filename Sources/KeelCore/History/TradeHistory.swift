@@ -80,7 +80,7 @@ public final class TradeHistory {
     private static func hasTrades(_ content: Content, fills: [OrderExecution]?) -> Bool {
         !content.trades.isEmpty || !content.statements.isEmpty || fills?.contains { $0.accountId == content.account } == true
     }
-    /// The accounts whose statements the person has imported.
+    /// The accounts whose statements the person has imported, and those with fills that Keel has kept (`A247`).
     public private(set) var accounts: [AccountNumber] = []
     /// Changes with the content.
     public private(set) var revision = 0

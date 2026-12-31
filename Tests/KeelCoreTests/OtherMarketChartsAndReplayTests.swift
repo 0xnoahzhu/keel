@@ -330,7 +330,9 @@ struct OtherMarketChartsAndReplayTests {
             #expect(store.replayEngine.timelineEvents().filter { $0.kind == .fill }.compactMap(\.symbol).sorted() == ["QRNX", "ZZTA", "ZZTA"])
             let calendar = store.replayEngine.calendarViewModel(localizer: store.localizer)
             let days = calendar.weeks.flatMap { $0 }
-            #expect(days.filter { $0.tradeCount > 0 }.map(\.dayOffset) == [-4])
+            // Today has its dot too, for the fill that Keel has kept (`A247`), although the replay stands on an earlier day.
+            #expect(days.filter { $0.tradeCount > 0 }.map(\.dayOffset) == [-4, 0])
+            #expect(days.first { $0.dayOffset == 0 }?.tradeCount == 1)
             let day = try #require(days.first { $0.dayOffset == -4 })
             #expect(day.tradeCount == 3 && day.tooltip.contains("3 trades"))
         }
