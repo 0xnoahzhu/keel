@@ -27,6 +27,8 @@ public actor SocketTransport: IBTransport {
 
     /// How long one attempt may take in all.
     public static let attemptSeconds: TimeInterval = 10
+    /// How long the system may take to say what arrived.
+    private static let reportSeconds: TimeInterval = 1
 
     private let host: String
     private let port: Int
@@ -36,6 +38,7 @@ public actor SocketTransport: IBTransport {
     private var stage = Stage.fresh
     private var connection: NWConnection?
     private var hasEnded = false
+    private var report: NWConnection.PendingDataTransferReport?
 
     public init(host: String, port: Int, clock: any KeelClock, attemptSeconds: TimeInterval = SocketTransport.attemptSeconds) {
         self.host = host
@@ -180,6 +183,36 @@ public actor SocketTransport: IBTransport {
         throw Self.failure(error)
     }
 
+    // MARK: - What arrived
+
+    // `async` like the one of the protocol: otherwise a call on this type finds the empty one of `IBTransport`.
+    public func beginArrivals() async {
+        report = stage == .open ? connection?.startDataTransferReport() : nil
+    }
+
+    public func arrivals() async -> IBTransportArrivals? {
+        guard let report else { return nil }
+        self.report = nil
+        let (answers, teller) = AsyncStream.makeStream(of: IBTransportArrivals?.self)
+        report.collect(queue: queue) { report in
+            let path = report.aggregatePathReport
+            teller.yield(IBTransportArrivals(
+                bytes: Int(clamping: path.receivedTransportByteCount), packets: Int(clamping: path.receivedIPPacketCount),
+                bytesResent: Int(clamping: path.retransmittedTransportByteCount)
+            ))
+        }
+        let limit = Task { [clock] in
+            guard (try? await clock.sleep(seconds: Self.reportSeconds)) != nil else { return }
+            teller.yield(nil)
+        }
+        defer {
+            limit.cancel()
+            teller.finish()
+        }
+        for await answer in answers { return answer }
+        return nil
+    }
+
     /// The kind of the error and its number: enough to look it up, and nothing of the address.
     static func code(of error: NWError) -> String {
         switch error {
@@ -200,5 +233,6 @@ public actor SocketTransport: IBTransport {
         // Wakes who reads and who writes.
         connection?.cancel()
         connection = nil
+        report = nil
     }
 }

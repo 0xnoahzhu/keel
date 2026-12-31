@@ -31,6 +31,12 @@ public struct IBClientConfiguration: Sendable, Equatable {
     public var silenceSeconds: TimeInterval = 10
     /// How long it then has to say anything.
     public var silenceAnswerSeconds: TimeInterval = 5
+    /// How often it is asked again before it counts as lost, when the silence may be this Mac's own doing (`A246`).
+    public var silenceMoreQuestions = 3
+    /// How long after a standstill of Keel a silence may still be this Mac's own doing.
+    public var standstillCountsSeconds: TimeInterval = 60
+    /// When this Mac last held Keel up. Without one, silence is always the Gateway's.
+    public var standstill: Standstill?
     /// Maximum wait for the second `openOrder` carrying margin figures during a two-step what-if preview (`3.0 s`; `GATEWAY-FACTS.md` §Previews).
     public var previewMarginWaitTimeoutSeconds: TimeInterval
     /// Grace window to join a trailing `201` rejection after a margin-deficient / `suggestedSize` preview (`0.25 s`; `GATEWAY-FACTS.md` §Previews).
@@ -744,7 +750,7 @@ public actor IBClient {
     private let transportFactory: (@Sendable (GatewayPlace) async throws -> any IBTransport)?
     /// Where the next attempt goes. `nil` for a client that was handed its transport.
     private var place: GatewayPlace?
-    private var frameConnection: IBFrameConnection?
+    private(set) var frameConnection: IBFrameConnection?
     var connectionGeneration: UInt64 = 0
     /// Asks for every line again after 1101, beside the loop that reads.
     private var restoreReplayTask: Task<Void, Never>?

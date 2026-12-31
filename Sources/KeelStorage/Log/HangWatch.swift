@@ -37,6 +37,8 @@ public final class HangWatch: Sendable {
     private let minutes: LastMinutes?
     private let limits: Limits
     private let macClock: any KeelClock
+    /// Who else has to know that Keel was held up (`A246`).
+    private let standstill: Standstill?
     private let state = Mutex(State())
     private let isEnded = Atomic<Bool>(false)
 
@@ -44,9 +46,11 @@ public final class HangWatch: Sendable {
         writer: LogWriter,
         minutes: LastMinutes?,
         limits: Limits = Limits(),
-        macClock: any KeelClock = SystemClock()
+        macClock: any KeelClock = SystemClock(),
+        standstill: Standstill? = nil
     ) {
         self.macClock = macClock
+        self.standstill = standstill
         self.writer = writer
         self.minutes = minutes
         self.limits = limits
@@ -84,6 +88,8 @@ public final class HangWatch: Sendable {
             return
         }
         guard !isEnded.load(ordering: .relaxed) else { return }
+        standstill?.begins()
+        defer { standstill?.ends(at: macClock.uptime) }
         let command = state.withLock { $0.command }
         var fields: LogFields = [:]
         if let command {

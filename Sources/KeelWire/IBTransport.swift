@@ -46,6 +46,20 @@ public enum IBWireError: Error, Sendable, Equatable {
     case protoRecursionLimitExceeded(maxDepth: Int)
 }
 
+/// What the system saw of a connection between two moments, whether or not Keel has read it yet (`A246`).
+public struct IBTransportArrivals: Sendable, Equatable {
+    public var bytes: Int
+    public var packets: Int
+    /// Bytes of Keel that had to be sent once more, because nobody confirmed them.
+    public var bytesResent: Int
+
+    public init(bytes: Int, packets: Int, bytesResent: Int) {
+        self.bytes = bytes
+        self.packets = packets
+        self.bytesResent = bytesResent
+    }
+}
+
 /// Byte-stream transport boundary for IB Gateway wire sessions (`PLAN.md` §1.1, `T09`; rule 13).
 ///
 /// `SocketTransport` of `KeelGateway` and in-memory `MockTransport` pipes conform to
@@ -65,9 +79,18 @@ public protocol IBTransport: Sendable {
 
     /// Closes this endpoint of the byte stream and wakes any suspended `receive()` call cleanly.
     func close() async
+
+    /// Begins to count what arrives.
+    func beginArrivals() async
+
+    /// What arrived since `beginArrivals()`, or `nil` when nobody knows.
+    func arrivals() async -> IBTransportArrivals?
 }
 
 extension IBTransport {
+    public func beginArrivals() async {}
+    public func arrivals() async -> IBTransportArrivals? { nil }
+
     /// Convenience helper writing a sequence of `UInt8` bytes onto the transport.
     public func send(_ bytes: some Sequence<UInt8>) async throws {
         try await send(Data(bytes))

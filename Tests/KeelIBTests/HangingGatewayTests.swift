@@ -142,6 +142,88 @@ struct HangingGatewayTests {
         await rig.end()
     }
 
+    // MARK: - A silence of this Mac's own doing (`A246`)
+
+    private static func watching(after standstill: Standstill) async throws -> MockGatewayRig {
+        var configuration = MockGatewayRig.wideOpen()
+        configuration.silenceSeconds = 10
+        configuration.standstill = standstill
+        let rig = await MockGatewayRig(configuration: configuration)
+        _ = try await rig.client.connect()
+        try await openLine(rig)
+        try await pass(3, on: rig)
+        await rig.gateway.trade("NVDA", price: 184)
+        _ = try await rig.heard()
+        return rig
+    }
+
+    private static func outages(_ rig: MockGatewayRig) async -> Int {
+        await rig.log.all.count { if case .outageBegan = $0 { true } else { false } }
+    }
+
+    @Test("Keel was held up: a silence of 24 seconds costs questions and not the connection")
+    func heldUpAndBack() async throws {
+        let standstill = Standstill()
+        let rig = try await Self.watching(after: standstill)
+        standstill.ends(at: rig.clock.uptime)
+        await rig.gateway.hang()
+        try await Self.pass(24, on: rig)
+        #expect(await Self.isUp(rig))
+        await rig.gateway.resume()
+        await rig.gateway.trade("NVDA", price: 185)
+        // As long again, in which it is asked and answers: nothing of the silence is left.
+        try await Self.pass(40, on: rig)
+        #expect(await Self.isUp(rig))
+        #expect(await Self.outages(rig) == 0)
+        await rig.end()
+    }
+
+    @Test("Held up, and the Gateway is really gone: lost after thirty seconds, and the outage began with the last message", arguments: [true, false])
+    func heldUpAndGone(isStillHeldUp: Bool) async throws {
+        let standstill = Standstill()
+        let rig = try await Self.watching(after: standstill)
+        let last = rig.clock.now
+        if isStillHeldUp { standstill.begins() } else { standstill.ends(at: rig.clock.uptime) }
+        await rig.gateway.hang()
+        var lostAt: Int?
+        try await Self.pass(40, on: rig) { second in
+            if lostAt == nil, await !Self.isUp(rig) { lostAt = second }
+        }
+        let lost = try #require(lostAt)
+        #expect((29...33).contains(lost), "\(lost)")
+        guard case .outageBegan(let began) = try await rig.log.first(where: { if case .outageBegan = $0 { true } else { false } }) else { return }
+        #expect(began == last)
+        await rig.end()
+    }
+
+    @Test("Held up more than a minute ago, or never: lost after fifteen seconds as before", arguments: [true, false])
+    func longAgo(wasHeldUp: Bool) async throws {
+        let standstill = Standstill()
+        let rig = try await Self.watching(after: standstill)
+        if wasHeldUp { standstill.ends(at: rig.clock.uptime - 60) }
+        await rig.gateway.hang()
+        var lostAt: Int?
+        try await Self.pass(25, on: rig) { second in
+            if lostAt == nil, await !Self.isUp(rig) { lostAt = second }
+        }
+        #expect((15...17).contains(try #require(lostAt)), "\(lostAt ?? 0)")
+        await rig.end()
+    }
+
+    @Test("A standstill counts from its end, and is 0 seconds old while it lasts")
+    func standstillAge() {
+        let standstill = Standstill()
+        #expect(standstill.age(at: 100) == nil)
+        standstill.begins()
+        #expect(standstill.age(at: 100) == 0)
+        standstill.ends(at: 105)
+        #expect(standstill.age(at: 112) == 7)
+        standstill.ends(at: 101)
+        #expect(standstill.age(at: 112) == 7)
+        standstill.begins()
+        #expect(standstill.age(at: 300) == 0)
+    }
+
     // MARK: - Nothing is ended twice (`REH-X11`, `REH-C7`)
 
     @Test("A line that is given back while IB's servers are away is ended once, when they are back")

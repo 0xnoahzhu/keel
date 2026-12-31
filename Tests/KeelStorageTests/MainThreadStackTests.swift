@@ -339,6 +339,34 @@ struct MainThreadStackTests {
         #expect(!lines.contains { $0.event == "sampled" } && LastMinutes.aside(in: root.appending(path: "logs")).count == 2)
     }
 
+    @Test("Whoever judges the silence of the Gateway hears of a hang while it lasts and after it (`A246`)")
+    @MainActor
+    func hangIsNoted() async throws {
+        let root = try Self.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let writer = Self.writer(root)
+        let standstill = Standstill()
+        let watch = HangWatch(writer: writer, minutes: nil, limits: .init(pause: 0.01, toSayIt: 0.1, toSample: 30), standstill: standstill)
+        watch.start()
+        try await Task.sleep(for: .milliseconds(50))
+        // The main thread is held on purpose, and looks for itself.
+        let end = Date().addingTimeInterval(5)
+        var seen: TimeInterval?
+        while seen == nil, Date() < end {
+            usleep(20_000)
+            seen = standstill.age(at: SystemClock().uptime)
+        }
+        #expect(seen == 0)
+        watch.end()
+        var age: TimeInterval = 0
+        for _ in 0..<200 where age == 0 {
+            try await Task.sleep(for: .milliseconds(20))
+            age = standstill.age(at: SystemClock().uptime) ?? 0
+        }
+        #expect(age > 0)
+        writer.end(why: "test")
+    }
+
     @Test("Keel starts no other program: macOS would ask the person about it")
     func noOtherProgram() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Sources").standardizedFileURL

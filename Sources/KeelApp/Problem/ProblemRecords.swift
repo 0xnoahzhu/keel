@@ -16,7 +16,7 @@ final class ProblemRecords {
         self.writer = writer
         let minutes = minutes ?? LastMinutes(writer: writer)
         self.minutes = minutes
-        watch = HangWatch(writer: writer, minutes: minutes)
+        watch = HangWatch(writer: writer, minutes: minutes, standstill: .ofThisProgram)
         watch.start()
         guard !writer.unfinishedRuns.isEmpty else { return }
         let program = ProcessInfo.processInfo.processName

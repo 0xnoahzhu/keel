@@ -551,6 +551,10 @@ public actor IBFrameConnection {
         self.decoder = IBFrameStreamDecoder(mode: mode)
     }
 
+    public func beginArrivals() async { await transport.beginArrivals() }
+
+    public func arrivals() async -> IBTransportArrivals? { await transport.arrivals() }
+
     // MARK: - Outbound Helpers
 
     public func sendClientHandshake(

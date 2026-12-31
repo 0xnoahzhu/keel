@@ -97,6 +97,37 @@ struct SocketTransportTests {
         await listener.end()
     }
 
+    // MARK: - What arrived (`A246`)
+
+    @Test("Bytes that nobody has read yet are counted, and a Gateway that only confirms ours has sent none")
+    func arrivals() async throws {
+        let listener = try await SocketListener(.echoes)
+        let transport = Self.transport(listener.port)
+        #expect(await transport.arrivals() == nil)
+        try await transport.connect()
+        #expect(await transport.arrivals() == nil, "Nobody began to count.")
+        await transport.beginArrivals()
+        try await transport.send(Data(repeating: 7, count: 500))
+        try await Task.sleep(for: .milliseconds(300))
+        let unread = try #require(await transport.arrivals())
+        #expect(unread.bytes == 500 && unread.packets > 0, "\(unread)")
+        #expect(await transport.arrivals() == nil, "One count, one answer.")
+        await transport.close()
+        #expect(await transport.arrivals() == nil)
+        await listener.end()
+
+        let silent = try await SocketListener(.silent)
+        let other = Self.transport(silent.port)
+        try await other.connect()
+        await other.beginArrivals()
+        try await other.send(Data(repeating: 7, count: 500))
+        try await Task.sleep(for: .milliseconds(300))
+        let nothing = try #require(await other.arrivals())
+        #expect(nothing.bytes == 0, "\(nothing)")
+        await other.close()
+        await silent.end()
+    }
+
     // MARK: - Attempts that fail
 
     @Test("Nobody listens: refused, at once")

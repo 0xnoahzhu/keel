@@ -6,7 +6,7 @@ import KeelWire
 ///
 /// A Gateway can hang: its socket stays open and nothing comes any more. Silence alone never counts as that, because a real Gateway is
 /// silent for long stretches at night and at weekends. It is asked for its time, and only one that says nothing at all after it was
-/// asked is lost.
+/// asked is lost. When this Mac has just held Keel up, it is asked more than once (`A246`).
 struct IBLiveness {
     /// Between two questions beside the heartbeat.
     static let pauseSeconds: TimeInterval = 10
@@ -65,7 +65,8 @@ extension IBClient {
         return limit
     }
 
-    /// Sends the heartbeat out of its turn. When nothing at all comes within five seconds after it has left, the Gateway hangs.
+    /// Sends the heartbeat out of its turn. When nothing at all comes within five seconds after it has left, the Gateway hangs, or is
+    /// asked again (`isAskedAgain`).
     /// While IBKR's servers are away nobody answers questions, and the heartbeat of thirty seconds is enough.
     func askWhetherItIsThere(_ why: String) {
         let now = clock.now
@@ -76,12 +77,18 @@ extension IBClient {
         let wait = configuration.silenceAnswerSeconds
         log.write(.gateway, "asked-whether-there", ["connection": logbook.connection, "why": why, "lastMessage": liveness.lastMessage])
         liveness.question = Task { [weak self] in
-            // It may wait behind other messages: the five seconds count from when it has left.
-            guard (try? await self?.send(.reqCurrentTime)) != nil, (try? await clock.sleep(seconds: wait)) != nil else {
-                await self?.forgetQuestion(generation: generation)
-                return
+            var asked = 1
+            while true {
+                await self?.frameConnection?.beginArrivals()
+                // It may wait behind other messages: the five seconds count from when it has left.
+                guard (try? await self?.send(.reqCurrentTime)) != nil else { break }
+                let left = clock.uptime
+                guard (try? await clock.sleep(seconds: wait)) != nil else { break }
+                let late = clock.uptime - left - wait
+                guard await self?.isAskedAgain(generation: generation, messages: messages, asked: asked, late: late) == true else { return }
+                asked += 1
             }
-            await self?.answerIsDue(generation: generation, messages: messages)
+            await self?.forgetQuestion(generation: generation)
         }
     }
 
@@ -89,11 +96,36 @@ extension IBClient {
         if generation == connectionGeneration { liveness.question = nil }
     }
 
-    private func answerIsDue(generation: UInt64, messages: Int) async {
-        guard isStanding(generation) else { return }
+    /// The time for an answer is over. A Gateway that said anything is there. One that said nothing is lost, unless the silence may be
+    /// this Mac's own doing (`A246`): then it is asked again, a few times and no more.
+    ///
+    /// On December 29 and 30, 2026, Keel gave up eleven connections that worked again a second later. Before every one of them the Mac
+    /// had held Keel up within the minute.
+    private func isAskedAgain(generation: UInt64, messages: Int, asked: Int, late: TimeInterval) async -> Bool {
+        guard isStanding(generation) else { return false }
+        // A second too late: Keel itself did not get its turn.
+        if late >= 1 { configuration.standstill?.ends(at: clock.uptime) }
+        let arrivals = liveness.messages == messages ? await frameConnection?.arrivals() : nil
+        guard isStanding(generation) else { return false }
+
+        let isThere = liveness.messages != messages
+        let heldUp = configuration.standstill?.age(at: clock.uptime)
+        let mayBeOurs = heldUp.map { $0 <= configuration.standstillCountsSeconds } == true || (arrivals?.bytes ?? 0) > 0
+        let again = !isThere && mayBeOurs && asked <= configuration.silenceMoreQuestions
+        if !isThere || asked > 1 {
+            log.write(.gateway, "silence-judged", [
+                "connection": logbook.connection, "result": isThere ? "there" : again ? "asked-again" : "lost", "asked": asked,
+                "sinceStandstill": heldUp, "late": late, "bytesArrived": arrivals?.bytes, "packetsArrived": arrivals?.packets,
+                "bytesResent": arrivals?.bytesResent
+            ])
+        }
+        if again {
+            liveness.lastAsked = clock.now
+            return true
+        }
         liveness.question = nil
-        guard liveness.messages == messages else { return }
-        await gatewayHangs(missed: 1)
+        if !isThere { await gatewayHangs(missed: asked) }
+        return false
     }
 }
 

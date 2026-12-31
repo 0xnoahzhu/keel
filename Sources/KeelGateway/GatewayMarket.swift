@@ -26,6 +26,7 @@ public enum GatewayMarket {
         session.admitsLiveAccounts = !isForced && rehearsal == nil
         if rehearsal?.maySend == true { session.onlyAccounts = Rehearsal.accounts }
         session.budget.softMarketDataLinesLimit = linesAtFirst
+        session.standstill = .ofThisProgram
         var configuration = IBBrokerConfiguration(host: place.host, port: place.port)
         configuration.autoReconnect = autoReconnect
         configuration.quotesAtOnce = quotesAtOnceAtFirst
