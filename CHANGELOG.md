@@ -3,6 +3,14 @@
 What changed in each released version of Keel, newest first.
 Release notes in English and Simplified Chinese stay on GitHub.
 
+## 0.0.8 - 2026-12-31
+
+- Every fill is saved the moment it happens; Diluted cost stays the next day.
+- An imported statement that covers the day still has the last word.
+- Export and import for another Mac carry these fills too.
+- A silent Gateway is asked again before Keel calls the connection lost.
+- The percentage of Unrl. P&L is no longer shown twice.
+
 ## 0.0.7 - 2026-12-30
 
 - In Positions the mark of an order always stays on the line of its symbol.
