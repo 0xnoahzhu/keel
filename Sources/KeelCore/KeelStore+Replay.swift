@@ -358,26 +358,28 @@ public final class ReplayHistorySource: ReplayDataSource {
     /// IB's fills of the date. Those of the evening before count only until a statement has them.
     private func ibFills(on tradeDate: TradeDate) -> [OrderExecution] {
         guard let store else { return [] }
-        let midnight = midnight(store), isImported = !importedTrades(on: tradeDate).isEmpty
+        let midnight = midnight(store), isImported = !store.tradeHistory.statementTrades(on: tradeDate).isEmpty
         return fills.filter {
             SessionSchedule.usEquities.tradeDate(at: $0.timestamp) == tradeDate && ($0.timestamp >= midnight || !isImported)
         }
     }
 
-    /// The imported trades of the date and, as far as it is today, IB's fills.
+    /// The imported trades and uncovered kept fills of the date and, as far as it is today, IB's fills.
     public func replayTradeCount(on tradeDate: TradeDate) -> Int {
         guard let store else { return 0 }
         return importedTrades(on: tradeDate).count + (store.isPortfolioKnown && knownDates.contains(tradeDate)
             ? ibFills(on: tradeDate).count { store.isKnownYet($0.timestamp) } : 0)
     }
 
-    /// Without those of today, which IB gives itself.
+    /// Statement trades and uncovered kept fills of `tradeDate`, without fills already covered by live `ibFills`.
     private func importedTrades(on tradeDate: TradeDate) -> [RecordedTrade] {
         guard let store else { return [] }
-        let trades = store.tradeHistory.trades(on: tradeDate)
-        guard knownDates.contains(tradeDate) else { return trades }
+        let live = knownDates.contains(tradeDate) && store.isPortfolioKnown ? ibFills(on: tradeDate) : []
         let midnight = midnight(store)
-        return trades.filter { $0.time < midnight }
+        let statements = store.tradeHistory.statementTrades(on: tradeDate).filter { live.isEmpty || $0.time < midnight }
+        let liveIds = Set(live.map(\.fillId))
+        let kept = store.tradeHistory.keptFills(on: tradeDate).filter { !liveIds.contains($0.fillId) }
+        return TradeSums.joined(statements: statements, keptFills: kept).trades.sorted { ($0.time, $0.number) > ($1.time, $1.number) }
     }
 
     // MARK: - Quotes

@@ -3,7 +3,7 @@ import Foundation
 
 /// The kinds of things in the file.
 public enum PersonKind: String, Sendable, Hashable, CaseIterable {
-    case lists, listSymbols, alerts, lockStocks, settings, riskPerTrade, history
+    case lists, listSymbols, alerts, lockStocks, settings, riskPerTrade, history, fills
 }
 
 /// An imported activity statement with its lines, as the store of the trade history keeps it. The file only carries it: which
@@ -66,7 +66,8 @@ public enum MacFileError: Error, Sendable, Hashable {
 /// The file that goes from one Mac to another (`PLAN.md` `A50`, point 3): one JSON document. It holds account numbers and trades.
 public struct MacFile: Sendable, Hashable {
     /// The number of the form. It goes up when something that is there changes its meaning, or when a thing gets a field that an
-    /// older Keel must not lose. A new setting needs no new number: an older Keel leaves out what it does not know.
+    /// older Keel must not lose. A new setting or an optional top-level field (such as `fills` in `A247`) needs no new number:
+    /// an older Keel leaves out what it does not know and reads everything else unchanged.
     public static let form = 1
     static let mark = "app.nevorix.keel.file"
 
@@ -78,12 +79,16 @@ public struct MacFile: Sendable, Hashable {
     public let state: PersonState
     /// The imported statements. One that was removed has left a mark here, as everything else.
     public let history: StampedTable<RecordedStatement>
+    /// Every kept fill of every account, including those covered by a statement (`A247`).
+    /// Absent in files written by Keel 0.0.7 or earlier, which means "says nothing about fills" and deletes nothing on import.
+    public let fills: [KeptFill]
     /// How many things in the file could not be read, because they are broken or from a later Keel. The rest is good.
     public let leftOut: [PersonKind: Int]
 
     public init(
         keelVersion: String, macName: String, mac: MacNumber, savedAt: Date, state: PersonState,
-        history: StampedTable<RecordedStatement> = StampedTable()
+        history: StampedTable<RecordedStatement> = StampedTable(),
+        fills: [KeptFill] = []
     ) {
         self.keelVersion = keelVersion
         self.macName = macName
@@ -91,7 +96,16 @@ public struct MacFile: Sendable, Hashable {
         self.savedAt = wholeSeconds(savedAt)
         self.state = state
         self.history = history
+        self.fills = Self.canonicalFills(fills)
         leftOut = [:]
+    }
+
+    private static func canonicalFills(_ raw: [KeptFill]) -> [KeptFill] {
+        var byKey: [String: KeptFill] = [:]
+        for fill in raw where fill.isWhole {
+            byKey[fill.key] = byKey[fill.key].map { $0.joined(with: fill) } ?? fill
+        }
+        return byKey.values.sorted { ($0.account, $0.fillId) < ($1.account, $1.fillId) }
     }
 
     // MARK: - Writing
@@ -139,6 +153,7 @@ public struct MacFile: Sendable, Hashable {
         let savedAt: Date
         let content: PersonState
         let history: [String: Stamped<RecordedStatement?>]
+        let fills: [String: KeptFill]?
 
         init(_ file: MacFile) {
             keel = file.keelVersion
@@ -146,6 +161,7 @@ public struct MacFile: Sendable, Hashable {
             savedAt = file.savedAt
             content = file.state
             history = file.history.entries
+            fills = file.fills.isEmpty ? nil : Dictionary(uniqueKeysWithValues: file.fills.map { ($0.key, $0) })
         }
     }
 
@@ -187,7 +203,7 @@ public struct MacFile: Sendable, Hashable {
     private struct Content: Decodable {
         let file: MacFile
 
-        private enum CodingKeys: String, CodingKey { case keel, mac, savedAt, content, history }
+        private enum CodingKeys: String, CodingKey { case keel, mac, savedAt, content, history, fills }
 
         init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -195,16 +211,25 @@ public struct MacFile: Sendable, Hashable {
             var (state, leftOut) = try PersonState.read(from: container.superDecoder(forKey: .content))
             let history = try StampedTable<RecordedStatement>.read(from: container.superDecoder(forKey: .history)) { $0.isWhole }
             if history.leftOut > 0 { leftOut[.history] = history.leftOut }
+            var fills: [KeptFill] = []
+            if container.contains(.fills) {
+                let readFills = try readEach(KeptFill.self, from: container.superDecoder(forKey: .fills)) { key, fill in
+                    fill.key == key && fill.isWhole
+                }
+                if readFills.leftOut > 0 { leftOut[.fills] = readFills.leftOut }
+                fills = MacFile.canonicalFills(Array(readFills.values.values))
+            }
             file = MacFile(
                 keelVersion: try container.decode(String.self, forKey: .keel), macName: mac.name, mac: mac.number,
-                savedAt: try container.decode(Date.self, forKey: .savedAt), state: state, history: history.table, leftOut: leftOut
+                savedAt: try container.decode(Date.self, forKey: .savedAt), state: state, history: history.table,
+                fills: fills, leftOut: leftOut
             )
         }
     }
 
     private init(
         keelVersion: String, macName: String, mac: MacNumber, savedAt: Date, state: PersonState,
-        history: StampedTable<RecordedStatement>, leftOut: [PersonKind: Int]
+        history: StampedTable<RecordedStatement>, fills: [KeptFill], leftOut: [PersonKind: Int]
     ) {
         self.keelVersion = keelVersion
         self.macName = macName
@@ -212,6 +237,7 @@ public struct MacFile: Sendable, Hashable {
         self.savedAt = wholeSeconds(savedAt)
         self.state = state
         self.history = history
+        self.fills = fills
         self.leftOut = leftOut
     }
 }

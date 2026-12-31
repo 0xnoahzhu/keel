@@ -29,8 +29,16 @@ public final class TradeHistory {
     public struct Content: Sendable {
         public internal(set) var account: AccountNumber?
         public internal(set) var isSample = false
-        /// Newest first.
+        /// Statement trades and uncovered kept fills joined together, newest first.
         public internal(set) var trades: [RecordedTrade] = []
+        /// Trades from imported statements only, newest first (`A247`).
+        public internal(set) var statementTrades: [RecordedTrade] = []
+        /// Uncovered kept fills from `history.sqlite`, newest first (`A247`).
+        public internal(set) var keptFills: [KeptFill] = []
+        /// Trade IDs in `trades` that come from kept fills rather than imported statements (`A247`).
+        public internal(set) var keptFillIds: Set<RecordedTrade.ID> = []
+        /// Trade-date ranges completely covered by statements of `account` (`A247`).
+        public internal(set) var coveredDays: [ClosedRange<TradeDate>] = []
         /// Dividends, withholding tax and payments in lieu (`A238`), newest first.
         public internal(set) var dividends: [RecordedDividend] = []
         /// Days covered by statements imported before A238, whose dividends are not yet known.
@@ -40,9 +48,15 @@ public final class TradeHistory {
         /// IBKR's own rates of return, as far as the statements have them (`A61`).
         public internal(set) var returns: [CardReturn] = []
         public internal(set) var isUnreadable = false
-        /// Where the trades of a trade date stand in `trades`.
-        fileprivate(set) var placesByTradeDate: [TradeDate: [Int]] = [:]
-        fileprivate(set) var placeById: [RecordedTrade.ID: Int] = [:]
+        fileprivate(set) var tradesByDate: [TradeDate: [RecordedTrade]] = [:]
+        fileprivate(set) var tradeById: [RecordedTrade.ID: RecordedTrade] = [:]
+        fileprivate(set) var tradeIdByFillId: [String: RecordedTrade.ID] = [:]
+        fileprivate(set) var statementDays: Set<TradeDate> = []
+
+        /// Statement trades, falling back to `trades` when `Content` is populated directly without `statementTrades`.
+        var effectiveStatementTrades: [RecordedTrade] {
+            !statementTrades.isEmpty || !keptFills.isEmpty ? statementTrades : trades
+        }
     }
 
     /// The trades of the account on show, for everything that counts with them.
@@ -92,6 +106,11 @@ public final class TradeHistory {
     /// The person has imported into these in this run: without any statement left, the list stays empty.
     private var importedInto: Set<AccountNumber> = []
     private var loadNumber = 0
+    /// Serialized background writes of kept fills so none are lost on quit and ordering is preserved (`A247`).
+    private var fillWriteTask: Task<Void, Never>?
+    private var fillGeneration: UInt64 = 0
+    /// Only fills from a real connection (never simulated broker or sample day) enter the person's database (`A247` P2).
+    private var keepsFills: Bool { sample == nil && store?.isDemo != true }
     /// The marked days as the log knows them: while the pointer drags, nothing is written.
     private var loggedMark: ClosedRange<TradeDate>?
     private var shownTrades: HistoryTrades?
@@ -139,6 +158,9 @@ public final class TradeHistory {
     func load() async {
         loadNumber += 1
         let number = loadNumber
+        let startedFillGen = fillGeneration
+        await finishPendingWrites()
+        guard number == loadNumber else { return }
         let (next, accounts) = await read(nil)
         let others = (accounts ?? self.accounts).filter { $0 != next.account }
         let other = others.first { $0 == chosenAccount } ?? (Self.hasTrades(next, fills: store?.historyFills) ? nil : others.first)
@@ -149,6 +171,132 @@ public final class TradeHistory {
         if let accounts { self.accounts = accounts }
         revision += 1
         store?.historyChanged()
+        if fillGeneration != startedFillGen {
+            await load()
+        }
+    }
+
+    /// Writes fills from a real connection into `history.sqlite` off the main thread (`A247` P1, P2, P7).
+    func recordFills(_ executions: [OrderExecution]) {
+        guard keepsFills, !executions.isEmpty, let store else { return }
+        let marketSchedule = store.marketSchedule.hasEarlySession ? store.marketSchedule : .usEquities
+        let items = executions.compactMap { KeptFill(execution: $0, marketSchedule: marketSchedule) }
+        guard !items.isEmpty else { return }
+        fillGeneration &+= 1
+        let previous = fillWriteTask
+        let database = self.database
+        let log = self.log
+        let task = store.diskStore.trackWrite { [weak self] in
+            await previous?.value
+            let outcome: (new: Int, changed: Int)?
+            do {
+                outcome = try await database.keepFills(items)
+            } catch {
+                log.failed("keep fills", error)
+                outcome = nil
+            }
+            guard let outcome, outcome.new > 0 || outcome.changed > 0 else { return }
+            log.write(.data, "kept-fills", ["new": outcome.new, "changed": outcome.changed])
+            await self?.applyKeptFillsInMemory(items)
+        }
+        fillWriteTask = task
+    }
+
+    /// Waits until all queued kept-fill writes have finished on `TradeHistoryStore`.
+    public func finishPendingWrites() async {
+        while let pending = fillWriteTask {
+            await pending.value
+            if fillWriteTask == pending { break }
+        }
+    }
+
+    private func applyKeptFillsInMemory(_ incoming: [KeptFill]) {
+        guard !incoming.isEmpty else { return }
+        var changedAccounts = false
+        for fill in incoming where !accounts.contains(fill.account) {
+            accounts.insert(fill.account, at: 0)
+            changedAccounts = true
+        }
+        var didChangeContent = false
+        if applyKeptFills(incoming, to: &content, fallbackAccount: store?.shownAccount) { didChangeContent = true }
+        if var other = looked, applyKeptFills(incoming, to: &other, fallbackAccount: nil) {
+            looked = other
+            didChangeContent = true
+        }
+        guard didChangeContent || changedAccounts else { return }
+        revision += 1
+        store?.historyChanged()
+    }
+
+    private func applyKeptFills(_ incoming: [KeptFill], to target: inout Content, fallbackAccount: AccountNumber?) -> Bool {
+        guard !target.isSample, let account = target.account ?? fallbackAccount else { return false }
+        let own = incoming.filter { fill in
+            fill.account == account && !target.coveredDays.contains { $0.contains(fill.tradeDate) }
+        }
+        guard !own.isEmpty else { return false }
+        var updated: [KeptFill] = []
+        for fill in own {
+            if let index = target.keptFills.firstIndex(where: { $0.fillId == fill.fillId }) {
+                let merged = target.keptFills[index].joined(with: fill)
+                guard merged != target.keptFills[index] else { continue }
+                target.keptFills[index] = merged
+                updated.append(merged)
+            } else {
+                target.keptFills.insert(fill, at: 0)
+                updated.append(fill)
+            }
+        }
+        guard !updated.isEmpty else { return false }
+        if target.account == nil { target.account = account }
+        target.keptFills.sort { ($0.time, $0.fillId) > ($1.time, $1.fillId) }
+        let overlapsStatement = updated.contains { target.statementDays.contains($0.tradeDate) }
+        if overlapsStatement {
+            Self.rebuildJoined(&target)
+        } else {
+            for fill in updated {
+                if let oldId = target.tradeIdByFillId.removeValue(forKey: fill.fillId) {
+                    target.keptFillIds.remove(oldId)
+                    target.tradeById.removeValue(forKey: oldId)
+                    if let oldIdx = target.trades.firstIndex(where: { $0.id == oldId }) {
+                        let oldDay = target.trades[oldIdx].tradeDate
+                        target.trades.remove(at: oldIdx)
+                        target.tradesByDate[oldDay]?.removeAll { $0.id == oldId }
+                    }
+                }
+                var trade = fill.recordedTrade
+                while target.tradeById[trade.id] != nil { trade = trade.numbered(trade.number + 1) }
+                target.tradeById[trade.id] = trade
+                target.keptFillIds.insert(trade.id)
+                target.tradeIdByFillId[fill.fillId] = trade.id
+                if let first = target.trades.first, trade.time >= first.time {
+                    target.trades.insert(trade, at: 0)
+                } else {
+                    let place = target.trades.firstIndex { $0.time < trade.time } ?? target.trades.endIndex
+                    target.trades.insert(trade, at: place)
+                }
+                var dayTrades = target.tradesByDate[trade.tradeDate] ?? []
+                let dayPlace = dayTrades.firstIndex { $0.time < trade.time } ?? dayTrades.endIndex
+                dayTrades.insert(trade, at: dayPlace)
+                target.tradesByDate[trade.tradeDate] = dayTrades
+            }
+        }
+        return true
+    }
+
+    private static func rebuildJoined(_ target: inout Content) {
+        let joined = TradeSums.joined(statements: target.statementTrades, keptFills: target.keptFills)
+        let sorted = joined.trades.enumerated().sorted {
+            ($1.element.time, $0.offset) < ($0.element.time, $1.offset)
+        }.map(\.element)
+        target.trades = sorted
+        target.keptFillIds = Set(joined.keptFills.keys)
+        target.tradeIdByFillId = Dictionary(uniqueKeysWithValues: joined.keptFills.map { ($0.value, $0.key) })
+        target.tradesByDate = [:]
+        target.tradeById = Dictionary(minimumCapacity: sorted.count)
+        for trade in sorted {
+            target.tradesByDate[trade.tradeDate, default: []].append(trade)
+            target.tradeById[trade.id] = trade
+        }
     }
 
     /// `other`: not the account of the login.
@@ -169,16 +317,20 @@ public final class TradeHistory {
                 }
             }
             if let account = next.account {
-                next.trades = try await source.trades(account: account)
+                next.statementTrades = try await source.trades(account: account)
+                next.statementDays = Set(next.statementTrades.map(\.tradeDate))
+                next.keptFills = next.isSample ? [] : try await source.uncoveredKeptFills(account: account)
+                next.coveredDays = try await source.coveredDays(account: account)
                 next.dividends = try await source.dividends(account: account)
                 next.missingDividendDays = try await source.missingDividendDays(account: account)
                 next.statements = try await source.statements(account: account)
                 next.missingDays = try await source.missingDays(account: account)
                 next.returns = try await source.returns(account: account)
+                Self.rebuildJoined(&next)
             }
             log.write(.data, "history", [
-                "trades": next.trades.count, "dividends": next.dividends.count, "statements": next.statements.count,
-                "missingDays": next.missingDays.count, "account": next.account, "isSample": next.isSample
+                "trades": next.trades.count, "keptFills": next.keptFillIds.count, "dividends": next.dividends.count,
+                "statements": next.statements.count, "missingDays": next.missingDays.count, "account": next.account, "isSample": next.isSample
             ])
         } catch {
             log.failed("read the history", error)
@@ -187,10 +339,6 @@ public final class TradeHistory {
             next.isUnreadable = true
         }
         if accounts != nil, let keys = try? await database.recordedStatementKeys() { await store?.diskStore.noteStatements(keys) }
-        for (place, trade) in next.trades.enumerated() {
-            next.placesByTradeDate[trade.tradeDate, default: []].append(place)
-            next.placeById[trade.id] = place
-        }
         await store?.tellAboutKeptFiles(also: database.takeKeptFileNotices())
         return (next, accounts)
     }
@@ -218,6 +366,7 @@ public final class TradeHistory {
 
     /// Before Reset Keel deletes the file, and after it.
     func forgetEverything() async {
+        await finishPendingWrites()
         await database.close()
         await sampleDatabase?.close()
         loadNumber += 1
@@ -232,21 +381,34 @@ public final class TradeHistory {
     }
 
     func close() async {
+        await finishPendingWrites()
         await database.close()
         await sampleDatabase?.close()
     }
 
     public func trade(_ id: RecordedTrade.ID) -> RecordedTrade? {
         let shown = shown
-        return shown.placeById[id].map { shown.trades[$0] } ?? content.placeById[id].map { content.trades[$0] }
+        return shown.tradeById[id] ?? content.tradeById[id] ?? shownTrades?.sums.trades.first { $0.id == id }
+    }
+
+    public func isKeptFill(_ id: RecordedTrade.ID) -> Bool {
+        shown.keptFillIds.contains(id) || content.keptFillIds.contains(id) || shownTrades?.keptFillIds.contains(id) == true
     }
 
     /// Newest first.
     public func trades(on tradeDate: TradeDate) -> [RecordedTrade] {
-        (content.placesByTradeDate[tradeDate] ?? []).map { content.trades[$0] }
+        content.tradesByDate[tradeDate] ?? []
     }
 
-    func tradeCount(on tradeDate: TradeDate) -> Int { content.placesByTradeDate[tradeDate]?.count ?? 0 }
+    func statementTrades(on tradeDate: TradeDate) -> [RecordedTrade] {
+        content.effectiveStatementTrades.filter { $0.tradeDate == tradeDate }
+    }
+
+    func keptFills(on tradeDate: TradeDate) -> [KeptFill] {
+        content.keptFills.filter { $0.tradeDate == tradeDate }
+    }
+
+    func tradeCount(on tradeDate: TradeDate) -> Int { content.tradesByDate[tradeDate]?.count ?? 0 }
 
     // MARK: - What the Page Shows
 

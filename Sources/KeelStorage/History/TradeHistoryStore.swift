@@ -130,9 +130,32 @@ public actor TradeHistoryStore {
         }
     }
 
+    /// Persists fills from a real connection into the `fill` table, merging revisions and commissions (`A247`).
+    @discardableResult
+    public func keepFills(_ fills: [KeptFill]) throws -> (new: Int, changed: Int) {
+        let valid = fills.filter(\.isWhole)
+        guard !valid.isEmpty else { return (0, 0) }
+        return try database.use { connection in
+            try connection.transaction {
+                var new = 0, changed = 0
+                for fill in valid {
+                    switch try upsertFill(fill, connection) {
+                    case .inserted: new += 1
+                    case .updated: changed += 1
+                    case .unchanged: break
+                    }
+                }
+                return (new, changed)
+            }
+        }
+    }
+
     public func removeEverything(account: AccountNumber) throws {
         try database.use { connection in
-            _ = try connection.transaction { try connection.run("DELETE FROM statement WHERE account = ?", [DatabaseValue(account.text)]) }
+            _ = try connection.transaction {
+                try connection.run("DELETE FROM statement WHERE account = ?", [DatabaseValue(account.text)])
+                try connection.run("DELETE FROM fill WHERE account = ?", [DatabaseValue(account.text)])
+            }
         }
     }
 
@@ -143,10 +166,56 @@ public actor TradeHistoryStore {
 
     // MARK: - Questions
 
-    /// The accounts that have statements, the one of the last import first.
+    /// The accounts that have statements or kept fills, the one of the latest import or fill first.
     public func accounts() throws -> [AccountNumber] {
         try database.use { connection in
-            try connection.rows("SELECT account FROM statement GROUP BY account ORDER BY max(imported) DESC, max(id) DESC", []) { try AccountNumber($0.text(0)) }
+            try connection.rows(
+                """
+                SELECT account FROM (
+                    SELECT account, max(imported) AS last_at, max(id) AS last_id FROM statement GROUP BY account
+                    UNION ALL
+                    SELECT account, max(time) AS last_at, 0 AS last_id FROM fill GROUP BY account
+                ) GROUP BY account ORDER BY max(last_at) DESC, max(last_id) DESC
+                """,
+                []
+            ) { try AccountNumber($0.text(0)) }
+        }
+    }
+
+    /// All kept fills of one account, newest first, including those covered by a statement (`A247`).
+    public func keptFills(account: AccountNumber) throws -> [KeptFill] {
+        try database.use { connection in
+            try keptFills(account, connection)
+        }
+    }
+
+    /// Kept fills of one account whose trade date is covered by no statement of that account (`A247`).
+    public func uncoveredKeptFills(account: AccountNumber) throws -> [KeptFill] {
+        try database.use { connection in
+            try uncoveredKeptFills(account, connection)
+        }
+    }
+
+    /// The trade-date ranges completely covered by statements of `account` (the same rule as `missingDays(account:)`).
+    public func coveredDays(account: AccountNumber) throws -> [ClosedRange<TradeDate>] {
+        try database.use { connection in
+            coveredRanges(of: try activeStatementRows(account, connection))
+        }
+    }
+
+    /// Every kept fill of every account, in deterministic order, for export (`A247`).
+    public func allKeptFills() throws -> [KeptFill] {
+        try database.use { connection in
+            try connection.rows("SELECT \(FillRow.columns) FROM fill ORDER BY account, fill_id", []) {
+                try FillRow($0).fill
+            }
+        }
+    }
+
+    /// Number of trades that count for one account (statement trades plus uncovered kept fills deduplicated by `TradeSums.joined`).
+    public func effectiveTradeCount(account: AccountNumber) throws -> Int {
+        try database.use { connection in
+            try effectiveTrades(account, connection).count
         }
     }
 
@@ -231,32 +300,29 @@ public actor TradeHistoryStore {
     /// The days with trading between the first statement and yesterday in New York that no statement covers, earliest first.
     /// Days without trading neither make a gap nor divide one.
     public func missingDays(account: AccountNumber) throws -> [ClosedRange<TradeDate>] {
-        let statements = try statements(account: account)
-        let covered = statements.compactMap { statement -> ClosedRange<TradeDate>? in
-            // The trade date that was running when the statement was made is not complete in it.
-            let running = calendar.tradeDate(at: statement.generatedAt ?? statement.importedAt)
-            let last = min(statement.period.upperBound, running.addingCalendarDays(-1))
-            return statement.period.lowerBound <= last ? statement.period.lowerBound...last : nil
-        }
-        guard var day = statements.map(\.period.lowerBound).min() else { return [] }
-        let today = calendar.wallTimeNow.calendarDate
-        var gaps: [ClosedRange<TradeDate>] = []
-        var first: TradeDate?
-        var last: TradeDate?
-        while day < today {
-            if calendar.isTradingDay(day) {
-                if covered.contains(where: { $0.contains(day) }) {
-                    if let first, let last { gaps.append(first...last) }
-                    first = nil
-                } else {
-                    first = first ?? day
-                    last = day
+        try database.use { connection in
+            let rows = try activeStatementRows(account, connection)
+            let covered = coveredRanges(of: rows)
+            guard var day = rows.map(\.period.lowerBound).min() else { return [] }
+            let today = calendar.wallTimeNow.calendarDate
+            var gaps: [ClosedRange<TradeDate>] = []
+            var first: TradeDate?
+            var last: TradeDate?
+            while day < today {
+                if calendar.isTradingDay(day) {
+                    if covered.contains(where: { $0.contains(day) }) {
+                        if let first, let last { gaps.append(first...last) }
+                        first = nil
+                    } else {
+                        first = first ?? day
+                        last = day
+                    }
                 }
+                day = day.addingCalendarDays(1)
             }
-            day = day.addingCalendarDays(1)
+            if let first, let last { gaps.append(first...last) }
+            return gaps
         }
-        if let first, let last { gaps.append(first...last) }
-        return gaps
     }
 
     /// What was found in the file since the last call: a damaged one was put aside, a newer one is left alone.
@@ -327,10 +393,35 @@ extension TradeHistoryStore {
         ) STRICT;
         CREATE INDEX dividend_day ON dividend(account, day);
         CREATE INDEX dividend_statement ON dividend(statement);
+        """,
+        // A247: fills kept as soon as Keel hears of them on a real connection.
+        """
+        CREATE TABLE fill (
+            account TEXT NOT NULL,
+            fill_id TEXT NOT NULL,
+            exec_id TEXT NOT NULL,
+            order_id INTEGER NOT NULL,
+            time INTEGER NOT NULL,
+            trade_date INTEGER NOT NULL,
+            symbol TEXT NOT NULL,
+            conid INTEGER,
+            expiry INTEGER,
+            strike TEXT,
+            right TEXT,
+            multiplier INTEGER,
+            quantity TEXT NOT NULL,
+            price TEXT NOT NULL,
+            commission TEXT,
+            profit TEXT,
+            PRIMARY KEY (account, fill_id)
+        ) STRICT;
+        CREATE INDEX fill_account_date ON fill(account, trade_date);
+        CREATE INDEX fill_account_time ON fill(account, time);
         """
     ]
 
     fileprivate static let newestFirst = "ORDER BY time DESC, symbol, expiry, strike, right, quantity, price, number"
+    fileprivate static let fillsNewestFirst = "ORDER BY time DESC, fill_id DESC"
     fileprivate static let dividendsNewestFirst = "ORDER BY day DESC, symbol, kind, amount, number"
 }
 
@@ -470,6 +561,78 @@ private struct DividendRow {
                 DatabaseValue(dividend.day), DatabaseValue(dividend.contract.symbol),
                 .text("|" + dividend.contract.names.joined(separator: "|") + "|"),
                 DatabaseValue(dividend.contract.conId), DatabaseValue(dividend.amount)
+            ]
+        )
+    }
+}
+
+private struct FillRow {
+    static let columns = """
+        account, fill_id, exec_id, order_id, time, trade_date, symbol, conid, expiry, strike, right, multiplier, quantity, price, \
+        commission, profit
+        """
+
+    let fill: KeptFill
+
+    init(_ row: DatabaseRow) throws(DatabaseError) {
+        let account: AccountNumber
+        do {
+            account = try AccountNumber(row.text(0))
+        } catch {
+            throw .unexpectedValue(column: 0)
+        }
+        var option: RecordedContract.Option?
+        if !row.isNull(8) {
+            guard let right = OptionRight(rawValue: row.text(10)) else { throw .unexpectedValue(column: 10) }
+            option = .init(expiry: try row.day(8), strike: try row.decimal(9), right: right, multiplier: row.integer(11))
+        }
+        fill = KeptFill(
+            account: account,
+            execId: row.text(2),
+            orderId: row.integer(3),
+            contract: RecordedContract(symbol: row.text(6), conId: row.integerOrNil(7), option: option),
+            time: row.date(4),
+            tradeDate: try row.day(5),
+            signedQuantity: try row.decimal(12),
+            price: try row.decimal(13),
+            commission: try row.decimalOrNil(14),
+            realizedProfit: try row.decimalOrNil(15)
+        )
+    }
+
+    static func insert(_ fill: KeptFill, _ connection: SQLiteConnection) throws {
+        let option = fill.contract.option
+        try connection.run(
+            """
+            INSERT INTO fill (account, fill_id, exec_id, order_id, time, trade_date, symbol, conid, expiry, strike, right, multiplier,
+                quantity, price, commission, profit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                DatabaseValue(fill.account.text), DatabaseValue(fill.fillId), DatabaseValue(fill.execId), DatabaseValue(fill.orderId),
+                DatabaseValue(fill.time), DatabaseValue(fill.tradeDate), DatabaseValue(fill.contract.symbol),
+                DatabaseValue(fill.contract.conId), option.map { DatabaseValue($0.expiry) } ?? .null,
+                DatabaseValue(option?.strike), DatabaseValue(option?.right.rawValue), DatabaseValue(option?.multiplier),
+                DatabaseValue(fill.signedQuantity), DatabaseValue(fill.price), DatabaseValue(fill.commission),
+                DatabaseValue(fill.realizedProfit)
+            ]
+        )
+    }
+
+    static func update(_ fill: KeptFill, _ connection: SQLiteConnection) throws {
+        let option = fill.contract.option
+        try connection.run(
+            """
+            UPDATE fill SET exec_id = ?, order_id = ?, time = ?, trade_date = ?, symbol = ?, conid = ?, expiry = ?, strike = ?,
+                right = ?, multiplier = ?, quantity = ?, price = ?, commission = ?, profit = ?
+            WHERE account = ? AND fill_id = ?
+            """,
+            [
+                DatabaseValue(fill.execId), DatabaseValue(fill.orderId), DatabaseValue(fill.time), DatabaseValue(fill.tradeDate),
+                DatabaseValue(fill.contract.symbol), DatabaseValue(fill.contract.conId),
+                option.map { DatabaseValue($0.expiry) } ?? .null, DatabaseValue(option?.strike),
+                DatabaseValue(option?.right.rawValue), DatabaseValue(option?.multiplier),
+                DatabaseValue(fill.signedQuantity), DatabaseValue(fill.price), DatabaseValue(fill.commission),
+                DatabaseValue(fill.realizedProfit), DatabaseValue(fill.account.text), DatabaseValue(fill.fillId)
             ]
         )
     }
@@ -750,13 +913,82 @@ private extension TradeHistoryStore {
     }
 }
 
-// MARK: - Statements of another Mac (`PLAN.md` `A50`)
+// MARK: - Statements and kept fills of another Mac (`PLAN.md` `A50`, `A247`)
 
-/// The statements of the accounts that an import has touched, as they were before it.
+/// The statements and kept fills of the accounts that an import has touched, as they were before it.
 public struct StatementsBefore: Sendable {
     fileprivate let before: [(statement: RecordedStatement, importedAt: Date)]
     fileprivate let after: Set<String>
+    fileprivate let fillsBefore: [KeptFill]
+    fileprivate let fillsAfter: [String: KeptFill]
     public let accounts: Set<AccountNumber>
+}
+
+private extension TradeHistoryStore {
+    enum UpsertResult { case inserted, updated, unchanged }
+
+    func upsertFill(_ fill: KeptFill, _ connection: SQLiteConnection) throws -> UpsertResult {
+        guard fill.isWhole else { return .unchanged }
+        let existing = try connection.first(
+            "SELECT \(FillRow.columns) FROM fill WHERE account = ? AND fill_id = ?",
+            [DatabaseValue(fill.account.text), DatabaseValue(fill.fillId)]
+        ) { try FillRow($0).fill }
+        guard let existing else {
+            try FillRow.insert(fill, connection)
+            return .inserted
+        }
+        let merged = existing.joined(with: fill)
+        guard merged != existing else { return .unchanged }
+        try FillRow.update(merged, connection)
+        return .updated
+    }
+
+    func activeStatementRows(_ account: AccountNumber, _ connection: SQLiteConnection) throws -> [StatementRow] {
+        try connection.rows(
+            "SELECT id, first_day, last_day, generated, imported, rate, has_dividends FROM statement WHERE account = ? AND covered_by IS NULL",
+            [DatabaseValue(account.text)],
+            read: StatementRow.init
+        )
+    }
+
+    /// One canonical rule for what `missingDays(account:)` and kept-fill filtering call covered (`A247`).
+    /// The trade date that was running when a statement was made is not complete in it.
+    func coveredRanges(of statements: [StatementRow]) -> [ClosedRange<TradeDate>] {
+        statements.compactMap { statement -> ClosedRange<TradeDate>? in
+            let running = calendar.tradeDate(at: statement.generatedAt ?? statement.importedAt)
+            let last = min(statement.period.upperBound, running.addingCalendarDays(-1))
+            return statement.period.lowerBound <= last ? statement.period.lowerBound...last : nil
+        }
+    }
+
+    func keptFills(_ account: AccountNumber, _ connection: SQLiteConnection) throws -> [KeptFill] {
+        try connection.rows(
+            "SELECT \(FillRow.columns) FROM fill WHERE account = ? \(Self.fillsNewestFirst)",
+            [DatabaseValue(account.text)]
+        ) { try FillRow($0).fill }
+    }
+
+    func keptFills(of accounts: Set<AccountNumber>, _ connection: SQLiteConnection) throws -> [KeptFill] {
+        var result: [KeptFill] = []
+        for account in accounts.sorted() {
+            result += try keptFills(account, connection)
+        }
+        return result
+    }
+
+    func uncoveredKeptFills(_ account: AccountNumber, _ connection: SQLiteConnection) throws -> [KeptFill] {
+        let fills = try keptFills(account, connection)
+        guard !fills.isEmpty else { return [] }
+        let covered = coveredRanges(of: try activeStatementRows(account, connection))
+        guard !covered.isEmpty else { return fills }
+        return fills.filter { fill in !covered.contains { $0.contains(fill.tradeDate) } }
+    }
+
+    func effectiveTrades(_ account: AccountNumber, _ connection: SQLiteConnection) throws -> [RecordedTrade] {
+        let statementTrades = try trades(account, connection)
+        let uncovered = try uncoveredKeptFills(account, connection)
+        return TradeSums.joined(statements: statementTrades, keptFills: uncovered).trades
+    }
 }
 
 extension TradeHistoryStore {
@@ -775,10 +1007,10 @@ extension TradeHistoryStore {
         }
     }
 
-    /// Puts in the statements that are not here, takes out those of `removed`, and says for each account what that brings.
-    /// With `isTrial` everything stays as it was.
+    /// Puts in the statements and kept fills that are not here, takes out statements in `removed`, and says for each account what that brings.
+    /// Statements and kept fills are handled as one atomic transaction. With `isTrial` everything stays as it was.
     public func takeIn(
-        _ incoming: [RecordedStatement], removing removed: Set<String>, isTrial: Bool = false
+        _ incoming: [RecordedStatement], fills incomingFills: [KeptFill] = [], removing removed: Set<String>, isTrial: Bool = false
     ) throws -> (news: [TradeNews], before: StatementsBefore) {
         struct Trial: Error { let result: ([TradeNews], StatementsBefore) }
         do {
@@ -797,17 +1029,29 @@ extension TradeHistoryStore {
                         if let hereDivs = here.dividends, let incomingDivs = statement.dividends, hereDivs.count < incomingDivs.count { return true }
                         return false
                     }
-                    let accounts = Set(incoming.map(\.account)).union(removed.compactMap { known[$0]?.account })
-                    let before = try accounts.reduce(into: [:]) { $0[$1] = try trades($1, connection) }
+                    let validFills = incomingFills.filter(\.isWhole)
+                    let accounts = Set(incoming.map(\.account))
+                        .union(removed.compactMap { known[$0]?.account })
+                        .union(validFills.map(\.account))
+                    let fillsBefore = try keptFills(of: accounts, connection)
+                    let before = try accounts.reduce(into: [:]) { $0[$1] = try effectiveTrades($1, connection) }
                     try remove(removed, connection)
                     for statement in new { _ = try insert(ActivityStatement(statement), importedAt: clock.now, connection) }
+                    for fill in validFills { _ = try upsertFill(fill, connection) }
 
+                    let fillsAfter = Dictionary(uniqueKeysWithValues: try keptFills(of: accounts, connection).map { ($0.key, $0) })
                     let told = try accounts.sorted().map { account in
-                        news(for: account, from: incoming, before: before[account] ?? [], after: try trades(account, connection))
+                        news(
+                            for: account, from: incoming, fills: validFills,
+                            before: before[account] ?? [], after: try effectiveTrades(account, connection)
+                        )
                     }
                     let result = (told, StatementsBefore(
                         before: all.filter { accounts.contains($0.statement.account) },
-                        after: Set(try recorded(connection).map(\.statement.key)), accounts: accounts
+                        after: Set(try recorded(connection).map(\.statement.key)),
+                        fillsBefore: fillsBefore,
+                        fillsAfter: fillsAfter,
+                        accounts: accounts
                     ))
                     if isTrial { throw Trial(result: result) }
                     return result
@@ -818,18 +1062,45 @@ extension TradeHistoryStore {
         }
     }
 
-    /// Undoes `takeIn`. A statement that was imported or removed since then stays so.
-    public func putBack(_ old: StatementsBefore) throws {
+    /// Undoes `takeIn`. Statements and kept fills are restored as one transaction; a statement or fill heard after the import stays.
+    /// Returns a snapshot of the state right before `putBack` so a failing later step can roll back cleanly.
+    @discardableResult
+    public func putBack(_ old: StatementsBefore) throws -> StatementsBefore {
         try database.use { connection in
             try connection.transaction {
                 let now = try recorded(connection)
-                let keys = Set(now.map(\.statement.key)), former = Set(old.before.map(\.statement.key))
+                let nowFillsAll = try keptFills(of: old.accounts, connection)
+                let nowKeys = Set(now.map(\.statement.key)), former = Set(old.before.map(\.statement.key))
                 let since = now.filter { old.accounts.contains($0.statement.account) && !old.after.contains($0.statement.key) && !former.contains($0.statement.key) }
-                let removedSince = former.filter { old.after.contains($0) && !keys.contains($0) }
+                let removedSince = former.filter { old.after.contains($0) && !nowKeys.contains($0) }
                 for account in old.accounts { try connection.run("DELETE FROM statement WHERE account = ?", [DatabaseValue(account.text)]) }
                 for (statement, date) in old.before.filter({ !removedSince.contains($0.statement.key) }) + since {
                     _ = try insert(ActivityStatement(statement), importedAt: date, connection)
                 }
+
+                let nowFills = Dictionary(uniqueKeysWithValues: nowFillsAll.map { ($0.key, $0) })
+                let beforeFills = Dictionary(uniqueKeysWithValues: old.fillsBefore.map { ($0.key, $0) })
+                var restoredFills: [KeptFill] = []
+                for (key, fill) in beforeFills {
+                    if let current = nowFills[key] {
+                        restoredFills.append(current == old.fillsAfter[key] ? fill : current)
+                    } else if old.fillsAfter[key] == nil {
+                        restoredFills.append(fill)
+                    }
+                }
+                for (key, current) in nowFills where beforeFills[key] == nil && current != old.fillsAfter[key] {
+                    restoredFills.append(current)
+                }
+                for account in old.accounts { try connection.run("DELETE FROM fill WHERE account = ?", [DatabaseValue(account.text)]) }
+                for fill in restoredFills { try FillRow.insert(fill, connection) }
+
+                return StatementsBefore(
+                    before: now.filter { old.accounts.contains($0.statement.account) },
+                    after: Set(try recorded(connection).map(\.statement.key)),
+                    fillsBefore: nowFillsAll,
+                    fillsAfter: Dictionary(uniqueKeysWithValues: try keptFills(of: old.accounts, connection).map { ($0.key, $0) }),
+                    accounts: old.accounts
+                )
             }
         }
     }
@@ -885,13 +1156,18 @@ extension TradeHistoryStore {
         }
     }
 
-    private func news(for account: AccountNumber, from incoming: [RecordedStatement], before: [RecordedTrade], after: [RecordedTrade]) -> TradeNews {
+    private func news(
+        for account: AccountNumber, from incoming: [RecordedStatement], fills incomingFills: [KeptFill],
+        before: [RecordedTrade], after: [RecordedTrade]
+    ) -> TradeNews {
         let (old, now) = (Dictionary(grouping: before, by: Kind.init), Dictionary(grouping: after, by: Kind.init))
         func same(as trade: RecordedTrade, in trades: [Kind: [RecordedTrade]]) -> RecordedTrade? {
             trades[Kind(trade)]?.first { $0.number == trade.number && $0.isSame(as: trade) }
         }
         var new = 0, changed = 0, there = 0
-        let given = Dictionary(grouping: incoming.filter { $0.account == account }.flatMap(\.trades), by: Kind.init)
+        let incomingTrades = incoming.filter { $0.account == account }.flatMap(\.trades)
+            + incomingFills.filter { $0.account == account }.map(\.recordedTrade)
+        let given = Dictionary(grouping: incomingTrades, by: Kind.init)
         for trade in after {
             guard let former = same(as: trade, in: old) else {
                 new += 1

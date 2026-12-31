@@ -1854,7 +1854,7 @@ extension KeelStore {
         case .tradingDay(let date):
             payload = PeekOrderAndFillKinds.buildTradingDay(tradeDate: date, context: context)
         case .trade(let trade):
-            payload = PeekOrderAndFillKinds.buildRecordedTrade(trade, context: context)
+            payload = PeekOrderAndFillKinds.buildRecordedTrade(trade, isKeptFill: tradeHistory.isKeptFill(trade.id), context: context)
         case .alert(let id, let fallbackSym):
             if let rule = alertEngineState.rules.first(where: { $0.id == id }) {
                 let status = alertStatusLine(for: rule)

@@ -94,7 +94,7 @@ public final class AnotherMac {
             let data = file.state.data
             var trades = 0
             for account in try await store.tradeHistory.database.accounts() {
-                trades += try await store.tradeHistory.database.trades(account: account).count
+                trades += try await store.tradeHistory.database.effectiveTradeCount(account: account)
             }
             contents = Contents(lists: data.lists.count { !$0.isAutomatic }, alerts: data.alerts.count, trades: trades)
         } catch {
@@ -112,6 +112,7 @@ public final class AnotherMac {
     func makeFile() async throws(AnotherMacProblem) -> MacFile {
         guard let store else { throw .notWritten }
         await store.saveWorkspaceLayout()
+        await store.tradeHistory.finishPendingWrites()
         let person: (mac: MacNumber, state: PersonState, statements: [String: Stamped<Bool>])
         do {
             person = try await store.diskStore.personState()
@@ -119,8 +120,10 @@ public final class AnotherMac {
             throw .ownFile(error.fileName)
         }
         let recorded: [RecordedStatement]
+        let keptFills: [KeptFill]
         do {
             recorded = try await store.tradeHistory.database.recordedStatements()
+            keptFills = try await store.tradeHistory.database.allKeptFills()
         } catch {
             throw .history
         }
@@ -129,7 +132,7 @@ public final class AnotherMac {
         for statement in recorded { entries[statement.key] = Stamped(statement, person.statements[statement.key]?.stamp) }
         return MacFile(
             keelVersion: keelVersion, macName: macName(), mac: person.mac, savedAt: store.diskStore.clock.now, state: person.state,
-            history: StampedTable(entries: entries)
+            history: StampedTable(entries: entries), fills: keptFills
         )
     }
 
@@ -266,7 +269,9 @@ public final class AnotherMac {
             let history = Self.joined(own, with: file)
             let trades: [TradeNews]
             do {
-                trades = try await store.tradeHistory.database.takeIn(history.incoming, removing: history.removed, isTrial: true).news
+                trades = try await store.tradeHistory.database.takeIn(
+                    history.incoming, fills: history.fills, removing: history.removed, isTrial: true
+                ).news
             } catch {
                 throw AnotherMacProblem.history
             }
@@ -276,7 +281,7 @@ public final class AnotherMac {
         }
     }
 
-    /// Of the statements of both: which come in, and which go.
+    /// Of the statements and kept fills of both: which come in, and which statements go.
     private nonisolated static func joined(_ own: MacFile, with file: MacFile) -> StatementsToTake {
         func marks(_ table: StampedTable<RecordedStatement>) -> [String: Stamped<Bool>] {
             table.entries.mapValues { Stamped($0.value != nil, $0.stamp) }
@@ -284,7 +289,8 @@ public final class AnotherMac {
         let joined = marks(own.history).merging(marks(file.history)) { $0.joined(with: $1) }
         return StatementsToTake(
             marks: joined, incoming: file.history.things.filter { joined[$0.key]?.value == true },
-            removed: Set(joined.filter { !$0.value.value }.keys)
+            removed: Set(joined.filter { !$0.value.value }.keys),
+            fills: file.fills
         )
     }
 
@@ -395,11 +401,12 @@ public final class AnotherMac {
     }
 }
 
-/// How the statements stand after joining, which come in, and which go.
+/// How the statements and kept fills stand after joining, which come in, and which statements go.
 struct StatementsToTake: Sendable {
     let marks: [String: Stamped<Bool>]
     let incoming: [RecordedStatement]
     let removed: Set<String>
+    let fills: [KeptFill]
 }
 
 /// What an import changed, to take it back.

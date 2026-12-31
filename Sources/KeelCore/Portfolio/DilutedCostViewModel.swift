@@ -71,7 +71,10 @@ public struct DilutedCostViewModel: Sendable, Hashable, Codable {
         headText = "\(name) \(number)"
         spoken = headText
         groupTitle = localizer.string("dilutedCost.title")
-        since = history.statements.map(\.period.lowerBound).min().map {
+        let firstStatementDay = history.statements.map(\.period.lowerBound).min()
+        let firstEarlierKeptDay = history.keptFills.map(\.tradeDate).filter { $0 < today }.min()
+        let firstDay = [firstStatementDay, firstEarlierKeptDay].compactMap(\.self).min()
+        since = firstDay.map {
             localizer.slotted("dilutedCost.since", ["day": words.history.period($0...$0)])
         } ?? localizer.string("dilutedCost.since.today")
         let extraLine = words.moreLine(of: cost, extras: extras, missing: missing, hasStatements: !history.statements.isEmpty)

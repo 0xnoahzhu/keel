@@ -5,7 +5,7 @@ import KeelDomain
 
 /// A statement names no venue and no order, and the days since it can be missing: nothing is worked out from today's position.
 extension PeekOrderAndFillKinds {
-    static func buildRecordedTrade(_ trade: RecordedTrade, context: PeekBuildContext) -> PeekKindPayload {
+    static func buildRecordedTrade(_ trade: RecordedTrade, isKeptFill: Bool = false, context: PeekBuildContext) -> PeekKindPayload {
         let words = HistoryWords(localizer: context.localizer), localizer = context.localizer
         let symbol = trade.contract.symbol, option = trade.contract.option
         let name = words.instrument(trade)
@@ -123,7 +123,7 @@ extension PeekOrderAndFillKinds {
         ])
 
         let unit = option == nil ? (trade.quantity == 1 ? " share" : " shares") : (trade.quantity == 1 ? " contract" : " contracts")
-        let source = localizer.string("history.source")
+        let source = localizer.string(isKeptFill ? "history.source.keptFill" : "history.source")
         let details = [
             PeekDetailGroupViewModel(id: "g-fill", title: localizer.string("history.trade"), rows: [
                 PeekStageBuilder.textFact(id: "df-side", label: "Side", value: verb),

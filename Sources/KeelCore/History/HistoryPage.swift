@@ -78,17 +78,24 @@ struct HistoryTradesKey: Sendable, Hashable {
     }
 }
 
-/// The trades of the statements and today's fills together, with what stands behind each.
+/// The trades of the statements, uncovered kept fills, and today's fills together, with what stands behind each.
 struct HistoryTrades: Sendable {
     let key: HistoryTradesKey
     let sums: TradeSums
     let selections: [WorkspaceSelection]
     let places: [WorkspaceSelection: Int]
+    let keptFillIds: Set<RecordedTrade.ID>
 
     init(content: TradeHistory.Content, key: HistoryTradesKey) {
-        let joined = TradeSums.joined(statements: content.trades, fills: key.fills, schedule: key.schedule)
+        let joined = TradeSums.joined(
+            statements: content.effectiveStatementTrades,
+            keptFills: content.keptFills,
+            fills: key.fills,
+            schedule: key.schedule
+        )
         self.key = key
         sums = TradeSums(joined.trades)
+        keptFillIds = Set(joined.keptFills.keys)
         selections = sums.trades.map { trade in joined.fills[trade.id].map { .fill(id: $0) } ?? .trade(trade.id) }
         places = Dictionary(zip(selections, selections.indices), uniquingKeysWith: { first, _ in first })
     }

@@ -1448,12 +1448,19 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         session.flatMap(SessionKind.init(rawValue:))
     }
 
-    /// The id of the fill without the number of its correction (`0000e1a7.67501234.01.02`): the same for every report about one fill.
-    public var fillId: String {
+    /// The id of the fill without the number of its correction (`0000e1a7.67501234.01.02`) and the revision number (`0` without one).
+    public static func fillIdentity(of execId: String) -> (fillId: String, revision: Int) {
         let whole = execId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let parts = whole.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 4, parts[3].count == 2, parts[3].allSatisfy(\.isNumber) else { return whole }
-        return parts.prefix(3).joined(separator: ".")
+        guard parts.count == 4, parts[3].count == 2, parts[3].allSatisfy(\.isNumber), let revision = Int(parts[3]) else {
+            return (whole, 0)
+        }
+        return (parts.prefix(3).joined(separator: "."), revision)
+    }
+
+    /// The id of the fill without the number of its correction (`0000e1a7.67501234.01.02`): the same for every report about one fill.
+    public var fillId: String {
+        Self.fillIdentity(of: execId).fillId
     }
 
     private static func sanitizeWireDouble(_ value: Double?) -> Double? {

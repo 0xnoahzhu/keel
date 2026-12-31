@@ -1225,6 +1225,19 @@ public actor DiskStore {
         return try await operation()
     }
 
+    /// Launches `operation` in a `Task` whose tracked write scope is registered synchronously before returning,
+    /// so `waitForPendingWrites()` sees it even if shutdown begins on the very next instruction (`A247`).
+    @discardableResult
+    public nonisolated func trackWrite(
+        _ operation: @escaping @Sendable () async -> Void
+    ) -> Task<Void, Never> {
+        let token = beginWriteScope()
+        return Task {
+            defer { endWriteScope(token) }
+            await operation()
+        }
+    }
+
     /// Drains any actor-queued mutations on `DiskStore`.
     public func flush() {}
 

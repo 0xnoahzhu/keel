@@ -6122,3 +6122,6 @@
 /* A239 */
 "tradeDetail.refused.headlineOnly" = "IBKR gives only the headline of this article.";
 "tradeDetail.news.loadingArticle" = "Loading the article…";
+
+/* A247 */
+"history.source.keptFill" = "Kept by Keel when it filled; no activity statement covers this day yet.";

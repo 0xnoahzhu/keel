@@ -261,8 +261,8 @@ struct TradeHistoryStoreTests {
                 #expect(summary == (day == 10 ? StatementImportSummary(new: 2) : StatementImportSummary(alreadyThere: 2)))
             }
             await store.close()
-            // Version 3 since the dividends of `A238`.
-            let file = SQLiteDatabase(url: disk.historyDatabaseURL, migrations: ["", "", ""], clock: clock)
+            // Version 4 since kept fills of `A247`.
+            let file = SQLiteDatabase(url: disk.historyDatabaseURL, migrations: ["", "", "", ""], clock: clock)
             let counts = try file.use { connection in
                 try ["statement", "line"].map { table in try connection.first("SELECT count(*) FROM \(table)") { $0.integer(0) } }
             }

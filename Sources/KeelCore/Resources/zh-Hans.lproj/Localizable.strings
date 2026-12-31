@@ -6122,3 +6122,6 @@
 /* A239 */
 "tradeDetail.refused.headlineOnly" = "IBKR 仅提供这篇文章的标题。";
 "tradeDetail.news.loadingArticle" = "正在加载文章…";
+
+/* A247 */
+"history.source.keptFill" = "成交时由 Keel 记下；这一天尚未导入活动报表。";

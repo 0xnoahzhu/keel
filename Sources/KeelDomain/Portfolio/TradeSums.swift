@@ -211,23 +211,63 @@ public struct TradeSums: Sendable {
     }
 }
 
-// MARK: - The Trades of the Statements and Today's Fills
+// MARK: - The Trades of the Statements, Kept Fills, and Today's Fills
 
 public struct JoinedTrades: Sendable {
     public let trades: [RecordedTrade]
-    /// The fill behind a trade that no statement has yet.
+    /// The live fill behind a trade that no statement has yet (`OrderExecution.id`).
     public let fills: [RecordedTrade.ID: String]
+    /// The kept fill behind a trade that no statement has yet and that is not among live fills (`KeptFill.fillId`).
+    public let keptFills: [RecordedTrade.ID: String]
+
+    public init(trades: [RecordedTrade], fills: [RecordedTrade.ID: String], keptFills: [RecordedTrade.ID: String] = [:]) {
+        self.trades = trades
+        self.fills = fills
+        self.keptFills = keptFills
+    }
 }
 
 extension TradeSums {
     /// A trade that a statement has and that is among today's fills counts once, as the statement says it: that figure is IBKR's last
     /// word. A statement has one line for an order, IB Gateway one fill for each part of it, so the parts are compared together.
     public static func joined(statements: [RecordedTrade], fills: [OrderExecution], schedule: SessionSchedule = .usEquities) -> JoinedTrades {
-        guard !fills.isEmpty else { return JoinedTrades(trades: statements, fills: [:]) }
-        let own = fills.map { (id: $0.id, order: $0.orderId, trade: RecordedTrade(fill: $0, schedule: schedule)) }
+        joined(statements: statements, keptFills: [], fills: fills, schedule: schedule)
+    }
+
+    /// Joins statement trades, uncovered kept fills from `history.sqlite`, and live fills (`A247`).
+    /// A live fill wins over a kept fill with the same `fillId`; a matching statement trade wins over both.
+    public static func joined(
+        statements: [RecordedTrade],
+        keptFills: [KeptFill],
+        fills: [OrderExecution] = [],
+        schedule: SessionSchedule = .usEquities
+    ) -> JoinedTrades {
+        guard !fills.isEmpty || !keptFills.isEmpty else { return JoinedTrades(trades: statements, fills: [:], keptFills: [:]) }
+        enum Source { case live(String), kept(String) }
+        struct Candidate {
+            let source: Source
+            let order: Int
+            let trade: RecordedTrade
+        }
+        let liveFillIds = Set(fills.map(\.fillId))
+        var own: [Candidate] = fills.map {
+            Candidate(source: .live($0.id), order: $0.orderId, trade: RecordedTrade(fill: $0, schedule: schedule))
+        }
+        for kept in keptFills where !liveFillIds.contains(kept.fillId) {
+            own.append(Candidate(source: .kept(kept.fillId), order: kept.orderId, trade: kept.recordedTrade))
+        }
+        guard !own.isEmpty else { return JoinedTrades(trades: statements, fills: [:], keptFills: [:]) }
+
         let first = own.map(\.trade.time).min() ?? .distantFuture
-        // The clock of a statement has no parts of a second.
-        var lines = statements.filter { $0.time >= first.addingTimeInterval(-1) }
+        // Bucket candidate statement lines by UTC day so a year of kept fills matches in O(N) without missing renamed stocks or midnight boundaries.
+        func bucket(of time: Date) -> Int64 { Int64(floor(time.timeIntervalSince1970 / 86_400.0)) }
+        var linesByBucket: [Int64: [RecordedTrade]] = [:]
+        var known = Set<RecordedTrade.ID>()
+        let earliest = first.addingTimeInterval(-1)
+        for line in statements where line.time >= earliest {
+            linesByBucket[bucket(of: line.time), default: []].append(line)
+            known.insert(line.id)
+        }
         var isRecorded = Set<Int>()
         let halfACent = Decimal(sign: .plus, exponent: -3, significand: 5)
 
@@ -237,18 +277,35 @@ extension TradeSums {
             let quantity = trades.reduce(Decimal.zero) { $0 + $1.signedQuantity }
             guard quantity != 0 else { return false }
             let average = trades.reduce(Decimal.zero) { $0 + $1.signedQuantity * $1.price } / quantity
-            guard let line = lines.firstIndex(where: { line in
-                line.account == one.account && line.signedQuantity == quantity && line.contract.isSame(as: one.contract)
-                    && line.time >= start.addingTimeInterval(-1) && line.time <= end.addingTimeInterval(1) && abs(line.price - average) < halfACent
-            }) else { return false }
-            lines.remove(at: line)
-            isRecorded.formUnion(parts)
-            return true
+            let lowTime = start.addingTimeInterval(-1), highTime = end.addingTimeInterval(1)
+            let lowBucket = bucket(of: lowTime), highBucket = bucket(of: highTime)
+            for dayBucket in lowBucket...highBucket {
+                guard var bucketLines = linesByBucket[dayBucket] else { continue }
+                if let index = bucketLines.firstIndex(where: { line in
+                    line.account == one.account && line.signedQuantity == quantity && line.contract.isSame(as: one.contract)
+                        && line.time >= lowTime && line.time <= highTime && abs(line.price - average) < halfACent
+                }) {
+                    bucketLines.remove(at: index)
+                    linesByBucket[dayBucket] = bucketLines
+                    isRecorded.formUnion(parts)
+                    return true
+                }
+            }
+            return false
         }
-        struct Order: Hashable { let id: Int, contract: RecordedContract, side: OrderSide }
+        struct Order: Hashable {
+            let account: AccountNumber
+            let id: Int
+            let contract: RecordedContract
+            let side: OrderSide
+            let tradeDate: TradeDate
+        }
         // An order that was not sent through this connection has the number 0: then each fill is looked for alone.
         let orders = Dictionary(grouping: own.indices.filter { own[$0].order != 0 }) {
-            Order(id: own[$0].order, contract: own[$0].trade.contract, side: own[$0].trade.side)
+            Order(
+                account: own[$0].trade.account, id: own[$0].order, contract: own[$0].trade.contract,
+                side: own[$0].trade.side, tradeDate: own[$0].trade.tradeDate
+            )
         }
         for parts in orders.values.sorted(by: { ($0.first ?? 0) < ($1.first ?? 0) }) {
             // An order that went on after the statement was written stands there with its first fills only.
@@ -257,16 +314,19 @@ extension TradeSums {
         }
         for part in own.indices where !isRecorded.contains(part) { _ = find([part]) }
 
-        var known = Set(statements.lazy.filter { $0.time >= first.addingTimeInterval(-1) }.map(\.id)), ids: [RecordedTrade.ID: String] = [:]
+        var ids: [RecordedTrade.ID: String] = [:], keptIds: [RecordedTrade.ID: String] = [:]
         var added: [RecordedTrade] = []
         for part in own.indices where !isRecorded.contains(part) {
             var trade = own[part].trade
             while known.contains(trade.id) { trade = trade.numbered(trade.number + 1) }
             known.insert(trade.id)
-            ids[trade.id] = own[part].id
+            switch own[part].source {
+            case .live(let id): ids[trade.id] = id
+            case .kept(let fillId): keptIds[trade.id] = fillId
+            }
             added.append(trade)
         }
-        return JoinedTrades(trades: added + statements, fills: ids)
+        return JoinedTrades(trades: added + statements, fills: ids, keptFills: keptIds)
     }
 }
 

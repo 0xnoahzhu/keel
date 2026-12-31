@@ -1082,6 +1082,7 @@ public final class KeelStore {
         await broker.disconnect()
         // An order that was on its way has its question on the disk before Keel is gone.
         await questionsAreKept()
+        await tradeHistory.finishPendingWrites()
         await tradeHistory.close()
         bumpVersion()
     }
@@ -3955,6 +3956,7 @@ public final class KeelStore {
             liveUnshownOpenOrders = unshown
             liveCompletedOrders = completed
             liveExecutions = executions
+            tradeHistory.recordFills(executions)
             break
         }
         for contract in livePositions.map(\.contract) + liveOpenOrders.map(\.contract) + liveCompletedOrders.map(\.order.contract) {
@@ -4036,6 +4038,7 @@ public final class KeelStore {
         guard account == shownAccount else { return logLateAnswer("readTodaysLists", account: account) }
         let known = Set(executions.map(\.fillId))
         liveExecutions = (liveExecutions.filter { !known.contains($0.fillId) } + executions).sorted { $0.timestamp > $1.timestamp }
+        tradeHistory.recordFills(executions)
         liveCompletedOrders = completed
         settlePreviewSelection()
         bumpVersion()
@@ -4111,6 +4114,7 @@ public final class KeelStore {
 
         case .outageRecovered(let summary):
             lastOutageRecovery = summary
+            tradeHistory.recordFills(liveExecutions)
             alertLinesAreOpen(kept: summary.subscriptionsPreservedByGateway)
             await tellOfRecovery(summary)
             await refreshNotificationsAndUndoState()
@@ -4343,9 +4347,12 @@ public final class KeelStore {
         case .executionRecorded(let execution):
             orderThreads.fillCame(execution, isAgain: false)
             registerContract(execution.contract)
-            if !liveExecutions.contains(where: { $0.execId == execution.execId }) {
+            if let place = liveExecutions.firstIndex(where: { $0.fillId == execution.fillId }) {
+                liveExecutions[place] = execution
+            } else {
                 liveExecutions.insert(execution, at: 0)
             }
+            tradeHistory.recordFills([execution])
             let verb = (execution.side == .buy) ? "Bought" : "Sold"
             await deliverCategoryNotification(
                 preferenceKind: .fill,
@@ -4381,6 +4388,7 @@ public final class KeelStore {
             } else {
                 liveExecutions.insert(execution, at: 0)
             }
+            tradeHistory.recordFills([execution])
 
         case .orderChangeRefused(_, let orderId, let code, let reason):
             orderThreads.told("change-refused", orderId: orderId, ["by": "IBKR", "code": code, "why": reason])

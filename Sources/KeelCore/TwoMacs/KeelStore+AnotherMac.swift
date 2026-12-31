@@ -59,7 +59,9 @@ extension KeelStore {
         let filesBefore = try await ownFiles()
         let statementsBefore: StatementsBefore
         do {
-            statementsBefore = try await tradeHistory.database.takeIn(statements.incoming, removing: statements.removed).before
+            statementsBefore = try await tradeHistory.database.takeIn(
+                statements.incoming, fills: statements.fills, removing: statements.removed
+            ).before
         } catch {
             throw .history
         }
@@ -68,7 +70,7 @@ extension KeelStore {
         do {
             own = try await ownState()
         } catch {
-            try? await tradeHistory.database.putBack(statementsBefore)
+            _ = try? await tradeHistory.database.putBack(statementsBefore)
             throw error
         }
         let hereBefore = await diskStore.personDataHere
@@ -81,7 +83,7 @@ extension KeelStore {
         } catch {
             for part in PersonPart.allCases { try? await diskStore.putBack(part, from: filesBefore) }
             await diskStore.stopTakingOver(own.state, here: hereBefore, statements: own.statements)
-            try? await tradeHistory.database.putBack(statementsBefore)
+            _ = try? await tradeHistory.database.putBack(statementsBefore)
             await readAgain(PersonPart.allCases)
             await showWhatWasTaken()
             throw (error as? PersonFileProblem).map { .ownFile($0.fileName) } ?? .ownFile(fileName(of: error))
@@ -122,18 +124,20 @@ extension KeelStore {
         var unchanged: [PersonPart] = []
         for part in PersonPart.allCases where await diskStore.isSame(part, as: receipt.filesAfter) { unchanged.append(part) }
         await diskStore.beginTakingOver()
+        var historyRollback: StatementsBefore?
         do {
             for part in unchanged { try await diskStore.putBack(part, from: receipt.filesBefore) }
             await readAgain(unchanged)
             _ = try await put(target, over: PersonPart.allCases.filter { !unchanged.contains($0) })
             if unchanged.contains(.alerts) { await showAlerts(await alertsHere(target.alerts)) }
             do {
-                try await tradeHistory.database.putBack(receipt.statements)
+                historyRollback = try await tradeHistory.database.putBack(receipt.statements)
             } catch {
                 throw AnotherMacProblem.history
             }
             try await diskStore.endTakingOver(state, here: target, statements: marks)
         } catch {
+            if let historyRollback { _ = try? await tradeHistory.database.putBack(historyRollback) }
             for part in PersonPart.allCases { try? await diskStore.putBack(part, from: filesNow) }
             await diskStore.stopTakingOver(now.state, here: hereNow, statements: now.statements)
             await readAgain(PersonPart.allCases)

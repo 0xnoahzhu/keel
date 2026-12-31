@@ -27,6 +27,9 @@ Check: Diluted cost = Avg cost − everything realized with the stock ÷ shares 
 
 **The explanation,** at most ten lines: one line for each round (from no shares to no shares) with its days, average prices without commission and what it earned after commissions; the round of the shares held now with what was paid less what was received; the sum; the line of what is not counted. With more than five closed rounds the last four keep their lines and the older ones become one.
 
+## Fills that Keel keeps (`A247`, 2026-12-31)
+A fill counts from the moment Keel hears of it and stays: it is kept in `history.sqlite` (table `fill`), with its commission and corrections. A day that an imported statement covers counts as the statement says it. A fill that IB still lists today counts as IB's. So the number stays the next day without a statement, as long as Keel heard of every fill since the last one; otherwise the sum does not fit the position and the dash stands with its reason, as before.
+
 ## Cases
 | Case | What Keel shows |
 |---|---|

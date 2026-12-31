@@ -109,18 +109,26 @@ public final class CardDesk {
             account: isOther ? history.account : store.shownAccount, today: today, namedDay: namedDay, schedule: schedule
         )
         if let kept, kept.key == key { return kept.book }
-        // Use the same statement+fill deduplication as History (`TradeSums.joined`), keeping closing codes for `CardClosings`.
-        let joined = TradeSums.joined(statements: history.trades, fills: fills, schedule: schedule)
-        let addedFillIDs = Set(joined.fills.values)
+        // Use the same statement + kept-fill + live-fill deduplication as History (`TradeSums.joined`), keeping closing codes for `CardClosings`.
+        let joined = TradeSums.joined(
+            statements: history.effectiveStatementTrades,
+            keptFills: history.keptFills,
+            fills: fills,
+            schedule: schedule
+        )
         var turnedTrades: [RecordedTrade.ID: Decimal] = [:]
-        let new = fills.compactMap { fill -> RecordedTrade? in
-            guard addedFillIDs.contains(fill.id) else { return nil }
-            let trade = RecordedTrade(fill, tradeDate: schedule.tradeDate(at: fill.timestamp))
-            guard let trade else { return nil }
-            turnedTrades[trade.id] = turned[fill.id]
+        let allTrades = joined.trades.map { trade -> RecordedTrade in
+            if let fillId = joined.fills[trade.id] {
+                turnedTrades[trade.id] = turned[fillId]
+                return RecordedTrade(
+                    account: trade.account, contract: trade.contract, time: trade.time, tradeDate: trade.tradeDate,
+                    signedQuantity: trade.signedQuantity, price: trade.price, amount: trade.amount, commission: trade.commission,
+                    realizedProfit: trade.realizedProfit, codes: [trade.realizedProfit == nil ? "O" : "C"], number: trade.number
+                )
+            }
             return trade
         }
-        let book = CardBook(trades: history.trades + new, returns: history.returns, turned: turnedTrades, today: today, namedDay: namedDay, schedule: schedule)
+        let book = CardBook(trades: allTrades, returns: history.returns, turned: turnedTrades, today: today, namedDay: namedDay, schedule: schedule)
         kept = (key, book)
         settled = [:]
         return book
