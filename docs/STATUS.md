@@ -1,8 +1,12 @@
 # Keel: where the work stands
 
-**As of 1:15 AM on 2026-12-29 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
+**As of 5:30 PM on 2026-12-30 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
 ## In short
+
+**0.0.7 is out** since 5:24 PM on 2026-12-30 (`457b081a`), 0.0.6 since 4:16 PM the same day (`4bd662b5`). Both are signed and notarized, with a disk image and a zip. What each version brought stands in `CHANGELOG.md`; in short, since 0.0.1: updates that wait for Restart to Update, intraday charts with all hours (`A243`), cancels and fills told at once (`A242`), column edges that follow the pointer (`A241`), the text of a headline in the preview (`A239`), the diluted cost with options and dividends (`A238`), marks of orders that never wrap and a last column that can stand further left (`A245`). The whole set of 5,234 tests passed on the commit of 0.0.7 (one test of the auxiliary windows only alone).
+
+Open after 0.0.7: the text of a headline has not been seen on a real Gateway; the sign of the limit offset of TRAIL LIMIT and SNAP is not proven, so they are not for the live account yet; the division of the 1 and 4 hour candles has not been looked at on the owner's data; the live account has no subscription for SPX, NDX, RUT and VIX, so they are delayed; scrolling the positions stands at the limit of its own test (`A143`, 2.0 ms a frame); a table dragged wider than the window is shown at the window's width again after a restart.
 
 **0.0.1 is made a third time on 2026-12-29** (the owner: "Once development is done it is of course for the live account"): the second one closed every live login. Now the owner's Keel connects to a live account as to a paper one (`A223`); copies opened for reading only and rehearsals stay on paper. It is released from the commit `chore(release): 0.0.1`, the first one of its kind (`A224`). The whole set of 5,044 tests passed on `2cddf829` (one test of option lines passed only alone, as before). Not tried: a real live login, which only the owner can make.
 
