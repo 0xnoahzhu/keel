@@ -75,7 +75,7 @@ struct DamagedFileTests {
                 let read = try #require(try await disk.readKept(Page.self, at: url, defaults: Page(), newestVersion: 1))
                 #expect(read.rows.map(\.id) == [1, 3])
                 #expect(read.frame == page.frame && read.width == 42)
-                #expect(try names(beside: url).filter { $0.contains(".damaged-2026-") }.count == copies)
+                #expect(try names(beside: url).filter { $0.contains(/\.damaged-\d{4}-\d{2}-\d{2}-\d{6}/) }.count == copies)
                 #expect(await disk.takeKeptFileNotices().count == 1)
                 #expect(try await disk.readKept(Page.self, at: url, defaults: Page(), newestVersion: 1) == read)
                 #expect(await disk.takeKeptFileNotices().isEmpty)

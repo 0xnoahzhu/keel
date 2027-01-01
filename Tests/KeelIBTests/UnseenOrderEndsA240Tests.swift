@@ -104,12 +104,7 @@ struct UnseenOrderEndsA240Tests {
             await store.open()
         }
 
-        func drain(_ rounds: Int = 20) async {
-            for _ in 0..<rounds { await Task.yield() }
-            try? await Task.sleep(for: .milliseconds(2))
-            await store.flushBrokerEvents()
-            for _ in 0..<10 { await Task.yield() }
-        }
+        func drain() async { await settle(store, gateway, log) }
 
         @discardableResult
         func stepClock(upTo maxSeconds: Double, step: Double = 0.25, until stop: () async -> Bool = { false }) async -> Double {

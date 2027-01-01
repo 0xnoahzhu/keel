@@ -90,23 +90,14 @@ struct SilentFinishedOrdersA237Tests {
         }
 
         /// Yields enough turns for in-memory transports, actors and `KeelStore` event processing to drain without moving the clock.
-        func drain(_ rounds: Int = 20) async {
-            for _ in 0..<rounds {
-                await Task.yield()
-            }
-            try? await Task.sleep(for: .milliseconds(2))
-            await store.flushBrokerEvents()
-            for _ in 0..<10 {
-                await Task.yield()
-            }
-        }
+        func drain() async { await settle(store, gateway, log) }
 
         /// Waits for an immediate asynchronous event without advancing `TestClock`.
         @discardableResult
         func waitWithoutAdvancing(rounds: Int = 2_000, until stop: () async -> Bool) async -> Bool {
             for _ in 0..<rounds {
                 if await stop() { return true }
-                await drain(5)
+                await drain()
             }
             return await stop()
         }
@@ -409,7 +400,7 @@ struct SilentFinishedOrdersA237Tests {
                 }
             }
             extraTasks.append(t)
-            await desk.drain(15)
+            await desk.drain()
         }
 
         await desk.gateway.holdBackOrders(false)
@@ -867,8 +858,11 @@ struct SilentFinishedOrdersA237Tests {
 
     @Test("P4: moments (a) after 1100, (b) after 1102 while finished orders are silent, (c) start while silent, (d) after all is there all agree")
     func fourConnectionMomentsAgreeEverywhere() async throws {
+        // Drop the short option so an option-assignment notice cannot preempt the connection capsule in `store.notice`.
+        var stockScenario = WireScenarioBuilder.paperDay()
+        stockScenario.positions.removeAll { $0.conId == 767_929_910 }
         // Moment (c): start while finished orders are silent.
-        let startDesk = try await Desk()
+        let startDesk = try await Desk(scenario: stockScenario)
         await startDesk.gateway.holdBackFinishedOrders(true)
         var startDone = false
         let startTask = Task { @MainActor in
@@ -913,9 +907,6 @@ struct SilentFinishedOrdersA237Tests {
         await startDesk.end()
 
         // Moments (a), (b), (d): connected -> 1100 -> 1102 with silent finished orders -> recovered & list arrives.
-        // Drop the short option so an option-assignment notice cannot preempt the connection capsule in `store.notice`.
-        var stockScenario = WireScenarioBuilder.paperDay()
-        stockScenario.positions.removeAll { $0.conId == 767_929_910 }
         let desk = try await Desk(scenario: stockScenario)
         let (done, _, connectTask) = await desk.connectWithin(2.0)
         try #require(done)

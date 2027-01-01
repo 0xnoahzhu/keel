@@ -88,12 +88,7 @@ struct KnownEndsAndFilledOrdersA242Tests {
             await store.open()
         }
 
-        func drain(_ rounds: Int = 20) async {
-            for _ in 0..<rounds { await Task.yield() }
-            try? await Task.sleep(for: .milliseconds(2))
-            await store.flushBrokerEvents()
-            for _ in 0..<10 { await Task.yield() }
-        }
+        func drain() async { await settle(store, gateway, log) }
 
         @discardableResult
         func stepClock(upTo maxSeconds: Double, step: Double = 0.25, until stop: () async -> Bool = { false }) async -> Double {
@@ -122,9 +117,7 @@ struct KnownEndsAndFilledOrdersA242Tests {
         /// clock, and the first question for the orders of others waits behind them.
         func waitUntilListed(_ permIds: [Int64]) async {
             _ = await stepClock(upTo: 10.0, step: 0.25) {
-                if permIds.allSatisfy({ id in self.store.liveOpenOrders.contains { $0.permId == Int(id) } }) { return true }
-                try? await Task.sleep(for: .milliseconds(50))
-                return false
+                permIds.allSatisfy { id in self.store.liveOpenOrders.contains { $0.permId == Int(id) } }
             }
         }
 
