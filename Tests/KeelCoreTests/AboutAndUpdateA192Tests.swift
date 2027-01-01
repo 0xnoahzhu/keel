@@ -124,6 +124,13 @@ struct AboutAndUpdateA192Tests {
         #expect(idleNeverEn.releaseNotes.isEmpty && idleNeverEn.releaseNotesTitle == nil)
         #expect(idleNeverEn.allVersionsTitle == "All Versions on GitHub")
         #expect(idleNeverEn.copyrightText == "\u{00A9} 2026 Keel")
+        // The year is the one of today (owner, 2027-01-01: it still said 2026).
+        for localizer in [en, zh] {
+            let nextYear = AboutPagePresentation.build(
+                currentVersion: v001, state: .idle(lastCheckedAt: nil), localizer: localizer, now: nowDate.addingTimeInterval(40 * 86_400)
+            )
+            #expect(nextYear.copyrightText == "\u{00A9} 2027 Keel")
+        }
 
         let idleNeverZh = AboutPagePresentation.build(currentVersion: v001, state: .idle(lastCheckedAt: nil), localizer: zh, now: nowDate)
         #expect(idleNeverZh.versionText == "\u{7248}\u{672C} 0.0.1") // Version 0.0.1

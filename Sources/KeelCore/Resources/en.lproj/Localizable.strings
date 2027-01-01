@@ -6055,7 +6055,7 @@
 "about.reopening" = "Opening again…";
 "about.newIn" = "New in {v}";
 "about.allVersions" = "All Versions on GitHub";
-"about.copyright" = "© 2026 Keel";
+"about.copyright" = "© {year} Keel";
 "about.lostOne" = "The order you were writing will be lost";
 "about.lostMany" = "The {n} orders you were writing will be lost";
 

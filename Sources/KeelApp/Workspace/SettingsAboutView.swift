@@ -12,7 +12,7 @@ import KeelUI
 /// 2. Optional unsent-order warning card (built & tested; shown only when `model.lostOrdersWarning != nil`).
 /// 3. Optional `New in X.Y.Z` plain-text highlights card with neutral dot markers (omitted when empty).
 /// 4. `All Versions on GitHub` external link row.
-/// 5. Centered `© 2026 Keel` copyright line.
+/// 5. Centered copyright line with the year of today.
 @MainActor
 final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface, SettingsSectionCard {
     private(set) var model: AboutPagePresentation

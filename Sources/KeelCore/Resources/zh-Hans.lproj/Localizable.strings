@@ -6055,7 +6055,7 @@
 "about.reopening" = "正在重新打开…";
 "about.newIn" = "{v} 新增内容";
 "about.allVersions" = "GitHub 上的所有版本";
-"about.copyright" = "© 2026 Keel";
+"about.copyright" = "© {year} Keel";
 "about.lostOne" = "正在填写的订单将会丢失";
 "about.lostMany" = "正在填写的 {n} 笔订单将会丢失";
 

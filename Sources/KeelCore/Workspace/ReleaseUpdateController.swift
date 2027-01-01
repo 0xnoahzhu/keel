@@ -242,7 +242,7 @@ public struct AboutPagePresentation: Sendable, Hashable {
             releaseNotes: releaseNotes,
             allVersionsTitle: localizer.string("about.allVersions"),
             allVersionsURL: ReleaseHostPolicy.allReleasesPageURL,
-            copyrightText: localizer.string("about.copyright")
+            copyrightText: localizer.slotted("about.copyright", ["year": String(Calendar(identifier: .gregorian).component(.year, from: now))])
         )
     }
 }
