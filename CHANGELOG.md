@@ -3,6 +3,10 @@
 What changed in each released version of Keel, newest first.
 Release notes in English and Simplified Chinese stay on GitHub.
 
+## 0.0.9 - 2027-01-01
+
+- The year at the foot of Settings, About follows the date.
+
 ## 0.0.8 - 2026-12-31
 
 - Every fill is saved the moment it happens; Diluted cost stays the next day.
