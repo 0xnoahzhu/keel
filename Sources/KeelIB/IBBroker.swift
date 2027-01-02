@@ -1170,6 +1170,8 @@ public actor IBBroker: KeelBroker {
                 outage?.hadPositions = false
             }
             await upstreamRestored(summary)
+        case .marketDataLinesRenewed(let since):
+            marketDataLinesRenewed(since: since)
         case .farmStatusUpdated(let status):
             let before = farms.first { $0.name == status.name }?.connectivity
             let historyBefore = farms.historyFarm?.connectivity

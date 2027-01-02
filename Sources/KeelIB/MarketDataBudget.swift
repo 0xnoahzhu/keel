@@ -1097,6 +1097,7 @@ public struct MarketDataBudget: Sendable {
     /// IB Gateway kept all active subscriptions alive under their existing `reqId`s.
     public mutating func buildFullRestoreReplayRequests(
         resetDynamicError101Ceiling: Bool = true,
+        includeRefusedQuotes: Bool = true,
         allocateReqId: () -> Int32
     ) -> [IBRequest] {
         if resetDynamicError101Ceiling {
@@ -1104,12 +1105,14 @@ public struct MarketDataBudget: Sendable {
         }
 
         var requests: [IBRequest] = []
-        waitingQuoteLines += refusedQuoteLines.map { line in
-            var line = line
-            line.reqId = nil
-            return line
+        if includeRefusedQuotes {
+            waitingQuoteLines += refusedQuoteLines.map { line in
+                var line = line
+                line.reqId = nil
+                return line
+            }
+            refusedQuoteLines = []
         }
-        refusedQuoteLines = []
 
         // What is looked at is asked for first; the order of age stays as it is.
         for idx in activeQuoteLines.indices.sorted(by: { place(activeQuoteLines[$0]) < place(activeQuoteLines[$1]) }) {

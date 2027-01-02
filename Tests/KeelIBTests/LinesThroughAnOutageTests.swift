@@ -55,15 +55,16 @@ struct LinesThroughAnOutageTests {
     @Test("IN2-7: a replay that has left whole is not repeated by the next 1102")
     func wholeReplay() {
         var book = IBOutageBook()
+        let moment = Date(timeIntervalSince1970: 1_800_000_000)
         let first = book.beginReplay()
         book.endReplay(first)
-        book.serversLost()
-        let isBrokenOff = book.serversBack()
+        book.serversLost(at: moment)
+        let isBrokenOff = book.serversReturned().wasBrokenOff
         #expect(!isBrokenOff)
         let second = book.beginReplay()
-        book.serversLost()
+        book.serversLost(at: moment)
         book.endReplay(second)
-        let (now, later) = (book.serversBack(), book.serversBack())
+        let (now, later) = (book.serversReturned().wasBrokenOff, book.serversReturned().wasBrokenOff)
         #expect(now && !later)
     }
 

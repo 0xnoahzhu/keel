@@ -484,6 +484,8 @@ public enum IBClientEvent: Sendable, Equatable {
     case depthUnsubscribedExchangesNoted(reqId: Int32, target: IBSubscriptionTarget?, exchanges: [String], message: String)
     case connectivityLost(code: Int, lostAt: Date, message: String)
     case connectivityRestored(summary: BrokerOutageRecoverySummary, replayedRequests: [IBRequest])
+    /// The safety net ended and asked for the market data lines again after silence (`A250`).
+    case marketDataLinesRenewed(since: Date)
     case heartbeatTimedOut(missedCount: Int, at: Date)
     /// The connection is lost, right before the state says so: the moment of the last message that came (`A99`).
     case outageBegan(at: Date)
@@ -753,7 +755,9 @@ public actor IBClient {
     private(set) var frameConnection: IBFrameConnection?
     var connectionGeneration: UInt64 = 0
     /// Asks for every line again after 1101, beside the loop that reads.
-    private var restoreReplayTask: Task<Void, Never>?
+    var restoreReplayTask: Task<Void, Never>?
+    /// Checks sixty seconds after a kept `1102` or a `2104` whether watched lines got a real price (`A250`).
+    var silentLineCheckTask: Task<Void, Never>?
     /// Who waits for the answer to a request (`IBClient+Answers.swift`).
     var answerWaiters: [UUID: IBAnswerWaiter] = [:]
 
@@ -801,7 +805,7 @@ public actor IBClient {
     /// The number of every line as it was last told.
     private var announcedLines: [IBLineOwner: Int32?] = [:]
     /// The lines whose request has gone out, and the ones whose request waits for its turn.
-    private var writtenLines: Set<Int32> = []
+    var writtenLines: Set<Int32> = []
     /// Lines ended while IB's servers were away. The Gateway can have let that go unheard, and after 1102 they would run on.
     private var endedInOutage: [IBRequest] = []
     private var waitingLineRequests: [Int32: Task<Void, any Error>] = [:]
@@ -1113,6 +1117,8 @@ public actor IBClient {
         heartbeatsSentCount = 0
         farmStatusesByName.removeAll()
         farmOrder.removeAll()
+        cancelSilentLineCheck()
+        outages.connectionEnded()
         competitionTask?.cancel()
         competitionTask = nil
         ceilingTask?.cancel()
@@ -1671,7 +1677,7 @@ public actor IBClient {
     }
 
     /// Tells who has got a line, another line or none since the last time. Follows every change of the budget at once.
-    private func announceLines() {
+    func announceLines() {
         let numbers = marketDataBudget.lineNumbers
         let before = announcedLines
         announcedLines = numbers
@@ -1809,6 +1815,7 @@ public actor IBClient {
         )
         if marketDataBudget.quoteEntry(for: target) == nil {
             quoteSnapshotsByTargetKey.removeValue(forKey: target.key)
+            outages.forgetLine(targetKey: target.key)
         }
         announceLines()
         if state.isConnectedToGateway, !requests.isEmpty {
@@ -2697,9 +2704,14 @@ public actor IBClient {
 
         case .tickPrice(let tickPrice):
             handleQuoteTick(reqId: tickPrice.reqId) { $0.applyTickPrice(tickPrice) }
-            if tickPrice.rawPrice ?? 0 > 0, let kind = tickPrice.tickKind,
-               [.bid, .ask, .last, .delayedBid, .delayedAsk, .delayedLast, .close, .delayedClose].contains(kind) {
-                await priceCame(overLine: tickPrice.reqId)
+            if tickPrice.rawPrice ?? 0 > 0, let kind = tickPrice.tickKind {
+                if [.bid, .ask, .last, .delayedBid, .delayedAsk, .delayedLast].contains(kind),
+                   let entry = marketDataBudget.quoteEntry(forReqId: tickPrice.reqId) {
+                    outages.noteRealPrice(targetKey: entry.target.key, reqId: tickPrice.reqId, at: clock.now)
+                }
+                if [.bid, .ask, .last, .delayedBid, .delayedAsk, .delayedLast, .close, .delayedClose].contains(kind) {
+                    await priceCame(overLine: tickPrice.reqId)
+                }
             }
             if tickPrice.rawPrice ?? 0 > 0, marketDataBudget.refusedQuoteGivesPrices(reqId: tickPrice.reqId) {
                 writtenLines.insert(tickPrice.reqId)
@@ -3094,7 +3106,8 @@ public actor IBClient {
             emit(.connectivityLost(code: classified.code, lostAt: lostInstant, message: classified.message))
             // What was asked before the loss gets no answer any more (`GATEWAY-FACTS.md`): nobody waits for it.
             failAllOneShotWaiters(with: IBClientError.classifiedGatewayError(classified))
-            outages.serversLost()
+            cancelSilentLineCheck()
+            outages.serversLost(at: clock.now)
             await pacing.forgetOpenHistory()
 
         case .connectivityRestoredDataLost:
@@ -3307,9 +3320,11 @@ public actor IBClient {
     }
 
     private func handleUpstreamRestored(subscriptionsPreservedByGateway keptByGateway: Bool) async {
-        // The lines were being asked for again when the servers went away once more: nobody has kept what was never asked for.
-        let wasBrokenOff = outages.serversBack()
-        let subscriptionsPreservedByGateway = keptByGateway && !wasBrokenOff
+        // The lines were being asked for again when the servers went away once more, or a price farm broke:
+        // nobody has kept what was never asked for or what the price farm dropped (`A96`, `A250`).
+        cancelSilentLineCheck()
+        let back = outages.serversReturned()
+        let subscriptionsPreservedByGateway = keptByGateway && !back.wasBrokenOff && !back.priceFarmBroke
         let restoredAt = clock.now
         let lostAt = outageLostAt ?? restoredAt
         let attempts = max(1, outageRetryAttempts == 0 ? 1 : outageRetryAttempts)
@@ -3318,7 +3333,7 @@ public actor IBClient {
         outageRetryAttempts = 0
         log.write(.gateway, "ibkr-back", [
             "connection": logbook.connection, "lostAt": lostAt, "away": restoredAt.timeIntervalSince(lostAt), "keptTheLines": subscriptionsPreservedByGateway,
-            "brokeOffAReplay": wasBrokenOff
+            "brokeOffAReplay": back.wasBrokenOff, "priceFarmBroke": back.priceFarmBroke
         ])
 
         if var snap = state.session {
@@ -3344,6 +3359,7 @@ public actor IBClient {
             // `1102`: Gateway maintained all market-data, depth, tick-by-tick, live-bar, and scanner subscriptions!
             restoreReplayTask = nil
             lastReplayRequestCount = 0
+            scheduleSilentLineCheck(lossAt: lostAt, reason: "1102")
             emit(.connectivityRestored(summary: summary, replayedRequests: []))
             await emitBudgetSnapshot()
             return
@@ -3372,7 +3388,7 @@ public actor IBClient {
     }
 
     /// Whether a line that is asked for again is still wanted: its reader can have gone while the pacing held the request up.
-    private func isStillWanted(_ request: IBRequest) -> Bool {
+    func isStillWanted(_ request: IBRequest) -> Bool {
         switch request {
         case .reqMktData(let line): marketDataBudget.quoteEntry(forReqId: line.reqId) != nil
         case .reqMktDepth(let line): marketDataBudget.depthEntry(forReqId: line.reqId) != nil
@@ -3397,6 +3413,7 @@ public actor IBClient {
     /// `onSameConnection`: after `1101` the lines of the account may run on, for IB names only the market data as lost. Each of them is
     /// ended before it is asked for under its new number: IB allows two summaries at a time.
     private func replayAllActiveSubscriptions(onSameConnection: Bool = false, replay: Int? = nil) async throws -> [IBRequest] {
+        cancelSilentLineCheck()
         let replay = replay ?? outages.beginReplay()
         var requests: [IBRequest] = []
 
@@ -3484,7 +3501,7 @@ public actor IBClient {
         return requests
     }
 
-    private func outagesEndReplay(_ number: Int) { outages.endReplay(number) }
+    func outagesEndReplay(_ number: Int) { outages.endReplay(number) }
 
     // MARK: - Session Metadata & Teardown Helpers
 
@@ -3493,12 +3510,12 @@ public actor IBClient {
         for farm in IBErrorClassifier.farmsNamedOnReturn(in: message) {
             // What is there on demand counts as there.
             if farm.connectivity == .connected, farmStatusesByName[farm.name]?.connectivity == .connected { continue }
-            recordFarmStatus(farm)
+            recordFarmStatus(farm, fromReturn: true)
             emit(.farmStatusUpdated(farm))
         }
     }
 
-    private func recordFarmStatus(_ status: BrokerDataFarmStatus) {
+    private func recordFarmStatus(_ status: BrokerDataFarmStatus, fromReturn: Bool = false) {
         log.writeWhenChanged(.gateway, "farm", of: status.name, [
             "farm": status.name, "state": String(describing: status.connectivity), "code": status.statusCode
         ])
@@ -3507,6 +3524,13 @@ public actor IBClient {
         }
         farmStatusesByName[status.name] = status
         updateSessionFarms()
+        if status.sendsPrices, status.connectivity == .broken {
+            cancelSilentLineCheck()
+        }
+        if let brokeAt = outages.farmStatus(status, at: clock.now, fromReturn: fromReturn),
+           case .connected = state {
+            scheduleSilentLineCheck(lossAt: brokeAt, reason: "2104")
+        }
     }
 
     private func orderedFarms() -> [BrokerDataFarmStatus] {
@@ -3595,7 +3619,7 @@ public actor IBClient {
         }
     }
 
-    private func emitBudgetSnapshot() async {
+    func emitBudgetSnapshot() async {
         let snapshot = await currentDataBudget()
         emit(.budgetUpdated(snapshot))
     }
@@ -3624,6 +3648,7 @@ public actor IBClient {
 
         restoreReplayTask?.cancel()
         restoreReplayTask = nil
+        cancelSilentLineCheck()
         competitionTask?.cancel()
         competitionTask = nil
         ceilingTask?.cancel()
@@ -3695,6 +3720,7 @@ public actor IBClient {
         startedDepthLines.removeAll()
         hasPriceSinceRefusal = false
         endedInOutage = []
+        outages.clearRealPrices()
     }
 
     /// What was asked while IBKR's servers were away gets no answer either: nobody waits a minute for it (A114).

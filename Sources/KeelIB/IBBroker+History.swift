@@ -557,6 +557,20 @@ extension IBBroker {
         }
     }
 
+    /// The safety net ended and asked for the market data lines again after silence (`A250`): running candles fill their hole since the
+    /// loss, and tapes expect earlier prints again without duplicating what already arrived.
+    func marketDataLinesRenewed(since lossAt: Date) {
+        for (key, line) in barLines where line.isComplete {
+            if line.stoodStillAt == nil { barLines[key]?.stoodStillAt = lossAt }
+            barLines[key]?.isReplaying = true
+            barLines[key]?.waitsToAsk = false
+            limitReplay(key, line: line.id)
+        }
+        for id in tapeLines.keys where tapeLines[id]?.isHeld == true {
+            tapeLines[id]?.awaitsEarlier = true
+        }
+    }
+
     func expectBarHistories() {
         forget(.bars)
         for key in barLines.keys where barLines[key]?.isComplete == true && barLines[key]?.stoodStillAt == nil {

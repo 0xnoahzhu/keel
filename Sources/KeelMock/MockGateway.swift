@@ -176,6 +176,8 @@ public actor MockGateway {
         /// `mdoff`: news without quotes.
         let isNewsOnly: Bool
         let isDelayed: Bool
+        /// Set after an `A250` outage: this old line carries only mark price (`37`) and shortable shares (`89`).
+        var carriesOnlyStanding = false
     }
 
     struct DepthLine {
@@ -729,10 +731,55 @@ public actor MockGateway {
         timePassed()
     }
 
+    /// Marks every currently open quote line so it carries only mark price (`37`) and shortable shares (`89`), while any line asked for
+    /// anew is alive (`A250`). With `sendStanding`, sends each open line's standing figures once (no bid, ask, last or size).
+    public func silenceOpenQuotes(sendStanding: Bool = false) {
+        for id in sessions.keys.sorted() {
+            guard let quotes = sessions[id]?.quotes else { continue }
+            for (reqId, var line) in quotes.sorted(by: { $0.key < $1.key }) {
+                line.carriesOnlyStanding = true
+                sessions[id]?.quotes[reqId] = line
+                if sendStanding { sendStandingFigures(reqId, line, to: id) }
+            }
+        }
+        flush()
+    }
+
+    /// Plays the `A250` outage: `1100`, price farms break (`2103`) and come back (`2119`, `2104`) before `1102` ("data maintained"),
+    /// every open line gets its standing figures again (no bid, ask, last or size), and from then on those old lines carry only mark
+    /// price (`37`) and shortable shares (`89`) while a line asked for anew is alive.
+    public func outageWithSilentOldLines(withoutHistory: Bool = false) {
+        loseServer()
+        for place in market.farmMessages.indices where market.farmMessages[place].code == 2_104 {
+            let name = market.farmMessages[place].text.split(separator: ":").last.map(String.init) ?? "usfarm"
+            let broken = (2_103, "Market data farm connection is broken:\(name)")
+            market.farmMessages[place] = broken
+            notify(broken.0, broken.1)
+        }
+        notify(2_119, "Market data farm is connecting:usfarm")
+        for place in market.farmMessages.indices where market.farmMessages[place].code == 2_103 {
+            let name = market.farmMessages[place].text.split(separator: ":").last.map(String.init) ?? "usfarm"
+            let ok = (2_104, "Market data farm connection is OK:\(name)")
+            market.farmMessages[place] = ok
+            notify(ok.0, ok.1)
+        }
+        silenceOpenQuotes(sendStanding: true)
+        isServerLost = false
+        if withoutHistory { losesHistory() }
+        let farms = Self.namesOfFarms(withoutHistory: withoutHistory)
+        for id in sessions.keys.sorted() {
+            refuse(id, -1, 1102, "Connectivity between IBKR and Trader Workstation has been restored - data maintained.\(farms)")
+        }
+        carryOut(untold)
+        untold = []
+        timePassed()
+        flush()
+    }
+
     /// A line that was kept says once where its instrument stands now, a pause of its trading included: nobody asks for it again.
     private func tellWhatStands(to id: Int) {
         guard !hasCompetitor, !isPriceFarmLost else { return }
-        for (reqId, line) in (sessions[id]?.quotes ?? [:]).sorted(by: { $0.key < $1.key }) {
+        for (reqId, line) in (sessions[id]?.quotes ?? [:]).sorted(by: { $0.key < $1.key }) where !line.carriesOnlyStanding {
             sendQuote(reqId, line, to: id, parts: [.book, .trade])
         }
     }

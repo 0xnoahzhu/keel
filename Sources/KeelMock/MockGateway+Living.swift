@@ -242,8 +242,12 @@ extension MockGateway {
                     living?.toldOptions[key] = price
                 }
                 guard moved[stock] == true else { continue }
-                let isTraded = line.legs.isEmpty && WirePath.noise(UInt64(option.id), UInt64(second)) < 0.12
-                sendQuote(reqId, line, to: id, parts: isTraded ? [.book, .model, .trade, .day] : [.book, .model])
+                if line.carriesOnlyStanding {
+                    sendMarkAndShortable(reqId, line, to: id)
+                } else {
+                    let isTraded = line.legs.isEmpty && WirePath.noise(UInt64(option.id), UInt64(second)) < 0.12
+                    sendQuote(reqId, line, to: id, parts: isTraded ? [.book, .model, .trade, .day] : [.book, .model])
+                }
             }
             for (reqId, line) in (sessions[id]?.bars ?? [:]).sorted(by: { $0.key < $1.key }) where (reqId + second) % 5 == 0 {
                 guard let option = market.instrument(line.conId, at: now), option.option != nil,

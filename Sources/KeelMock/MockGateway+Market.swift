@@ -130,6 +130,27 @@ extension MockGateway {
         for message in quote(reqId, line, instrument, parts) { send(message, to: id) }
     }
 
+    /// Standing figures alone (no bid, ask, last, size or volume): generic extras plus mark price (`37`) when requested (`A250`).
+    func sendStandingFigures(_ reqId: Int, _ line: QuoteLine, to id: Int) {
+        guard let instrument = instrument(of: line) else { return }
+        sendQuote(reqId, line, to: id, parts: [.extras])
+        guard !line.isDelayed else { return }
+        if line.extras.contains(221) || line.extras.contains(232) {
+            send(WireMessage("TickPrice", ["reqId": reqId, "tickType": 37, "price": instrument.quote.mark, "size": Decimal(0), "attrMask": 0]), to: id)
+        }
+    }
+
+    /// Only mark price (`37`) and shortable shares (`89`), as old lines carried after the `A250` outage.
+    func sendMarkAndShortable(_ reqId: Int, _ line: QuoteLine, to id: Int) {
+        guard !line.isDelayed, let instrument = instrument(of: line) else { return }
+        if line.extras.contains(221) || line.extras.contains(232) {
+            send(WireMessage("TickPrice", ["reqId": reqId, "tickType": 37, "price": instrument.quote.mark, "size": Decimal(0), "attrMask": 0]), to: id)
+        }
+        if line.extras.contains(236) {
+            send(WireMessage("TickSize", ["reqId": reqId, "tickType": 89, "size": Decimal(instrument.shortableShares)]), to: id)
+        }
+    }
+
     private func sendUncounted(_ trade: WirePrint, _ reqId: Int, _ line: QuoteLine, to id: Int) {
         guard let instrument = instrument(of: line), !line.isDelayed else { return }
         send(WireMessage("TickSize", ["reqId": reqId, "tickType": 8, "size": instrument.quote.volume]), to: id)
@@ -497,14 +518,20 @@ extension MockGateway {
             for (reqId, line) in session.quotes.sorted(by: { $0.key < $1.key }) {
                 let touches = line.conId == conId || line.legs.contains { $0.conId == conId }
                 if touches {
-                    if let trade, !trade.countsAsLast {
+                    if line.carriesOnlyStanding {
+                        sendMarkAndShortable(reqId, line, to: id)
+                    } else if let trade, !trade.countsAsLast {
                         sendUncounted(trade, reqId, line, to: id)
                     } else {
                         sendQuote(reqId, line, to: id, parts: trade == nil ? [.book] : [.trade, .day])
                     }
                 } else if living == nil, ([line.conId] + line.legs.map(\.conId)).contains(where: { market.instrument($0)?.option?.underlying == conId }) {
                     // An option has no trade when its underlying has one, but its quote and its greeks move.
-                    sendQuote(reqId, line, to: id, parts: [.book, .model])
+                    if line.carriesOnlyStanding {
+                        sendMarkAndShortable(reqId, line, to: id)
+                    } else {
+                        sendQuote(reqId, line, to: id, parts: [.book, .model])
+                    }
                 }
             }
             guard let instrument = market.instrument(conId, at: clock.now) else { continue }

@@ -9,6 +9,7 @@ package enum RehearsalCommands {
         drop                                the socket ends; a new one is taken
         server off | on | on lost           1100; 1102; 1101
         server on nohistory                 1102 that names ushmds as missing: no question for history is answered until `history on`
+        server silent [nohistory]           1100, price farms break and return with standing figures, 1102; old lines stay silent
         data off | on                       2103; 2104
         history off | on                    2105 and every question fails; 2106
         profit off | on                     the profit of the account does not come; it comes
@@ -64,6 +65,10 @@ package enum RehearsalCommands {
         case "drop":
             await gateway.dropConnections()
         case "server":
+            if rest.first == "silent" {
+                await gateway.outageWithSilentOldLines(withoutHistory: rest.dropFirst().first == "nohistory")
+                break
+            }
             let isOn = try isOn(rest)
             let how = rest.dropFirst().first
             guard isOn else {

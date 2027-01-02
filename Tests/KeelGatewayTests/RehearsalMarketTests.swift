@@ -208,7 +208,7 @@ struct RehearsalMarketTests {
         #expect(await gateway.isHistoryLost)
         #expect(await RehearsalCommands.run("history on", on: gateway) == "ok")
         #expect(await !gateway.isHistoryLost)
-        for word in ["server off", "server on lost", "compete on", "compete off", "news NVDA Something happened", "bulletin A word of IBKR", "sleep", "wake"] {
+        for word in ["server off", "server on lost", "server silent", "compete on", "compete off", "news NVDA Something happened", "bulletin A word of IBKR", "sleep", "wake"] {
             #expect(await RehearsalCommands.run(word, on: gateway) == "ok", "\(word)")
         }
         await gateway.refuse(1, 7, 100, "Max rate of messages per second has been exceeded")
